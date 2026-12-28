@@ -60,6 +60,10 @@ begin
 
     execute 'revoke all on function public.store_telegram_bot_token(text) from public';
     execute 'revoke all on function public.read_telegram_bot_token() from public';
+    if exists (select 1 from pg_roles where rolname = 'anon') then
+      execute 'revoke all on function public.store_telegram_bot_token(text) from anon, authenticated';
+      execute 'revoke all on function public.read_telegram_bot_token() from anon, authenticated';
+    end if;
 
     if exists (select 1 from pg_roles where rolname = 'teles_fx_app') then
       execute 'grant execute on function public.store_telegram_bot_token(text) to teles_fx_app';
