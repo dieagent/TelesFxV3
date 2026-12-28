@@ -1,11 +1,40 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { keyboardFromCopy } from "@/lib/copy/keyboard";
 import { renderCopy } from "@/lib/copy/store";
-import type { CopyLists, CopyValues } from "@/lib/copy/types";
+import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
 import { resolveButtonIcons } from "@/lib/emoji/resolve";
+import { sql, sqlOne } from "@/lib/db";
 import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
-import { sendRichDesk } from "@/copy/sendRich";
+import { editRichDesk, sendRichDesk } from "@/copy/sendRich";
 import { renderRich } from "@/copy/renderRich";
+
+function looksLikeHome(buttons: CopyButton[][]): boolean {
+  return buttons.flat().some((button) => button.callback_data === "hub:sig" || button.callback_data === "hub:mkt" || button.callback_data === "hub:vip");
+}
+
+function withDeskNav(buttons: CopyButton[][], home: boolean): CopyButton[][] {
+  const flat = buttons.flat();
+  const hasBack = flat.some((button) => button.callback_data === "nav:back" || /back/i.test(button.text));
+  const hasHome = flat.some((button) => button.callback_data === "nav:home" || /home|menu|main desk/i.test(button.text));
+  if (home || looksLikeHome(buttons) || (hasBack && hasHome)) return buttons;
+  const row: CopyButton[] = [];
+  if (!hasBack) row.push({ text: "Back", callback_data: "nav:back" });
+  if (!hasHome) row.push({ text: "Home", callback_data: "nav:home" });
+  return row.length ? [...buttons, row] : buttons;
+}
+
+async function rememberDeskMessage(chatId: number, messageId: number): Promise<void> {
+  await sql(
+    `insert into chat_nav_state (chat_id, last_bot_message_id, updated_at)
+     values ($1,$2, now())
+     on conflict (chat_id) do update set last_bot_message_id = excluded.last_bot_message_id, updated_at = now()`,
+    [chatId, messageId],
+  ).catch(() => undefined);
+}
+
+async function deleteQuiet(bot: Bot, chatId: number, messageId: number): Promise<void> {
+  await bot.api.deleteMessage(chatId, messageId).catch(() => undefined);
+}
 
 export async function sendCopy(
   bot: Bot,
@@ -22,7 +51,41 @@ export async function sendCopy(
     ctx.callbackQuery && ctx.chat?.type !== "private"
       ? { callback_query_id: ctx.callbackQuery.id }
       : undefined;
-  await sendCopyToChat(bot, chatId, key, values, lists, locale, extra, ephemeral, threadParams(ctx));
+  const prepared = await renderPrepared(key, values, lists, locale, extra, String(chatId));
+  const sourceButtons = extra ? keyboardButtons(extra) : prepared.buttons;
+  const buttons = withDeskNav(sourceButtons, key === "menu.main" || key === "menu.main_owner");
+  const input = {
+    situation: key,
+    chatId,
+    values,
+    lists,
+    buttons,
+    fallbackHtml: prepared.fallbackHtml,
+  };
+  const tapped = ctx.callbackQuery?.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message : null;
+  const invoice = Boolean(tapped && "invoice" in tapped && tapped.invoice);
+  if (ctx.callbackQuery && tapped && ctx.chat?.type === "private" && !invoice) {
+    const edited = await editRichDesk(bot, chatId, tapped.message_id, input);
+    if (edited) {
+      await rememberDeskMessage(chatId, tapped.message_id);
+      return;
+    }
+  }
+  const sentId = await sendRichDesk(bot, chatId, input, {
+    ephemeral_message_parameters: ephemeral,
+    ...threadParams(ctx),
+  });
+  if (ctx.chat?.type === "private" && sentId) {
+    if (tapped && !invoice && tapped.message_id !== sentId) await deleteQuiet(bot, chatId, tapped.message_id);
+    const state = await sqlOne<{ last_bot_message_id: number | null }>(
+      "select last_bot_message_id from chat_nav_state where chat_id = $1",
+      [chatId],
+    ).catch(() => null);
+    if (state?.last_bot_message_id && state.last_bot_message_id !== sentId && state.last_bot_message_id !== tapped?.message_id) {
+      await deleteQuiet(bot, chatId, state.last_bot_message_id);
+    }
+    await rememberDeskMessage(chatId, sentId);
+  }
 }
 
 export async function sendCopyToChat(
@@ -42,12 +105,22 @@ export async function sendCopyToChat(
     chatId,
     values,
     lists,
-    buttons: prepared.buttons,
+    buttons: extra ? keyboardButtons(extra) : prepared.buttons,
     fallbackHtml: prepared.fallbackHtml,
   }, {
     ephemeral_message_parameters: ephemeral,
     ...thread,
   });
+}
+
+function keyboardButtons(keyboard: InlineKeyboard): CopyButton[][] {
+  return keyboard.inline_keyboard.map((row) =>
+    row.map((button) => ({
+      text: button.text,
+      callback_data: "callback_data" in button ? button.callback_data : undefined,
+      url: "url" in button ? button.url : undefined,
+    })),
+  );
 }
 
 async function renderPrepared(

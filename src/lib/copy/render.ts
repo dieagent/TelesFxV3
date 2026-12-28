@@ -20,6 +20,19 @@ function displayValue(name: string, raw: string | number | null | undefined, htm
   if (raw === null || raw === undefined || raw === "") return "not stored";
   let text = String(raw);
   if (/^(undefined|null|stale|—)$/i.test(text.trim())) return "not stored";
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) {
+      text = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      }).format(date) + " IST";
+    }
+  }
   if (LONG_TEXT_KEYS.has(name)) text = trimOwnerText(text);
   if (name.endsWith("_url") || name === "referral_link") text = safeUrl(text);
   return html ? escapeHtml(text) : text;

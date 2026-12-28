@@ -8,7 +8,18 @@ export function displayCopyValue(raw: string | number | null | undefined, html =
   if (raw === null || raw === undefined) return "not stored";
   const text = String(raw).trim();
   if (!text || BANNED.test(text)) return "not stored";
-  if (/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) return "time unavailable";
+  if (/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
+    const date = new Date(text);
+    if (Number.isNaN(date.getTime())) return "time unavailable";
+    return `${new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(date)} IST`;
+  }
   return html ? escapeHtml(text) : text;
 }
 

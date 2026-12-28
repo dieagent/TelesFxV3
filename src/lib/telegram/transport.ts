@@ -3,6 +3,12 @@ import type { TelegramTransport } from "@/lib/broadcast/queue";
 import { cachedBotToken } from "@/lib/telegram/token";
 import { htmlToBlocks } from "@/copy/blocks";
 
+let boundBot: Bot | null = null;
+
+export function bindTransportBot(bot: Bot): void {
+  boundBot = bot;
+}
+
 export function botTransport(bot: Bot): TelegramTransport {
   return {
     async sendMessage(chatId, html) {
@@ -44,5 +50,5 @@ export function botTransport(bot: Bot): TelegramTransport {
 export function optionalBotTransport(): TelegramTransport | null {
   const token = cachedBotToken();
   if (!token) return null;
-  return botTransport(new Bot(token));
+  return botTransport(boundBot ?? new Bot(token));
 }
