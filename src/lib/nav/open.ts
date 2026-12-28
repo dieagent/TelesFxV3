@@ -1,5 +1,6 @@
 import type { Bot, Context } from "grammy";
-import { isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { isOwnerAsync, type Timeframe } from "@/lib/config";
+import { CHART_TIMEFRAMES } from "@/lib/market/aggregate";
 import { sql } from "@/lib/db";
 import { setLocale } from "@/lib/users";
 import { PARENT, screenForCallback } from "@/lib/nav/callbacks";
@@ -43,6 +44,11 @@ export async function handleNavCallback(
     await openScreen(bot, ctx, "home", base);
     return true;
   }
+  if (data === "own:home" || data === "menu:owner") {
+    const { openOwnerPanel } = await import("@/owner-panel");
+    await openOwnerPanel(bot, ctx);
+    return true;
+  }
   if (data === "nav:back") {
     const chatId = ctx.chat?.id;
     const previous = chatId ? await previousScreen(chatId) : null;
@@ -54,6 +60,14 @@ export async function handleNavCallback(
     const locale = data.startsWith("lang:") ? data.slice(5) : data.slice(9);
     await setLocale(base.userId, locale);
     await openScreen(bot, ctx, "settings.language", { ...base, locale });
+    return true;
+  }
+  if (data.startsWith("notify:")) {
+    const { notificationKeyFromCallback } = await import("@/owner-panel/notifications");
+    const { toggleNotificationPref } = await import("@/notifications/store");
+    const key = notificationKeyFromCallback(data);
+    if (key) await toggleNotificationPref(base.userId, key);
+    await openScreen(bot, ctx, "settings.notify", base);
     return true;
   }
   if (data.startsWith("tz:")) {
@@ -77,7 +91,7 @@ export async function handleNavCallback(
     let levels = chatPrefs.levels;
     if (data.startsWith("cht:tf:")) timeframe = data.slice(7).toUpperCase() as Timeframe;
     if (data.startsWith("chart:")) timeframe = data.slice(6).toUpperCase() as Timeframe;
-    if (!TIMEFRAMES.includes(timeframe)) timeframe = "H1";
+    if (!(CHART_TIMEFRAMES as readonly string[]).includes(timeframe)) timeframe = "H1";
     if (data === "cht:ind") indicators = !indicators;
     if (data === "cht:lvl") levels = !levels;
     await saveChartPrefs(ctx.chat?.id, { timeframe, indicators, levels });
@@ -115,7 +129,7 @@ async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Time
     [chatId],
   ).catch(() => null);
   return {
-    timeframe: row?.prefs?.timeframe && TIMEFRAMES.includes(row.prefs.timeframe) ? row.prefs.timeframe : "H1",
+    timeframe: row?.prefs?.timeframe && (CHART_TIMEFRAMES as readonly string[]).includes(row.prefs.timeframe) ? row.prefs.timeframe : "H1",
     indicators: row?.prefs?.indicators !== false,
     levels: row?.prefs?.levels !== false,
   };

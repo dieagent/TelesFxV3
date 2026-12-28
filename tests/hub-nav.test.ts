@@ -7,6 +7,9 @@ import { DEFAULT_MENU } from "@/lib/nav/config";
 import { PARENT, deepLinkScreen, screenForCallback } from "@/lib/nav/callbacks";
 import { parseStartPayload } from "@/lib/referrals";
 import { auditMenuTree, walkMenuTree } from "@/lib/nav/audit";
+import { upsertTelegramUser } from "@/lib/users";
+import { buildScreen } from "@/lib/nav/screens";
+import { CHART_TIMEFRAMES } from "@/lib/market/views";
 
 describe("hub navigation and market display", () => {
   it("formats gold to 2 decimals and never uses the word stale in display helpers", () => {
@@ -48,5 +51,24 @@ describe("hub navigation and market display", () => {
     expect(progress.bar).toHaveLength(12);
     expect(progress.pct).toBe(75);
     expect(progress.pips).toBe(50);
+  });
+
+  it("keeps the chart menu on the market-data timeframe list", () => {
+    expect([...CHART_TIMEFRAMES]).toEqual(["M5", "M15", "M30", "H1", "H4", "D1"]);
+  });
+
+  it("links Me settings notifications to the owner-panel screen", async () => {
+    const user = await upsertTelegramUser({ telegramUserId: 88111, firstName: "Notify" });
+    const linked = await buildScreen("settings.notify", {
+      userId: user.id,
+      telegramUserId: 88111,
+      firstName: "Notify",
+      locale: "en",
+      owner: false,
+    });
+    expect(linked.html).toContain("Notifications");
+    expect(linked.buttons.flat().some((button) => button.callback_data === "notify:promos")).toBe(true);
+    expect(linked.buttons.flat().some((button) => button.callback_data === "nav:back")).toBe(true);
+    expect(linked.buttons.flat().some((button) => button.callback_data === "nav:home")).toBe(true);
   });
 });
