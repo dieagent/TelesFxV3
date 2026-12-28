@@ -24,6 +24,7 @@ import { verifiedStats } from "@/lib/signals/stats";
 import { formatDeskTime } from "@/lib/time/display";
 import { marketStatusLabel } from "@/lib/market/status";
 import { formatGoldPrice } from "@/lib/format/price";
+import { loadDeskHomeValues } from "@/lib/nav/homeValues";
 
 export type ScreenContext = {
   userId: string;
@@ -146,13 +147,6 @@ async function loadSnapshot(): Promise<MarketSnapshotView | null> {
   }
 }
 
-function snapshotDirection(snapshot: MarketSnapshotView | null): string {
-  if (!snapshot || snapshot.raw.change == null) return "flat";
-  if (snapshot.raw.change > 0) return "up";
-  if (snapshot.raw.change < 0) return "down";
-  return "flat";
-}
-
 async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const snapshot = await loadSnapshot();
   const membership = await currentMembership(ctx.userId);
@@ -182,18 +176,22 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
     : "Free desk";
   const hubs = enabledButtons(menu.home.hubs);
   const footer = enabledButtons(menu.home.footer);
+  const ctaStyle = ctaKey === "free" || ctaKey === "expiring" ? "success" as const : "primary" as const;
   const buttons: CopyButton[][] = [
-    [{ text: cta.label, callback_data: cta.callback, style: "primary" as const }],
+    [{ text: cta.label, callback_data: cta.callback, style: ctaStyle }],
     ...chunk(hubs.map((item) => ({ text: item.label, callback_data: item.callback, icon_key: item.emoji })), 2),
     footer.length ? footer.map((item) => ({ text: item.label, callback_data: item.callback, icon_key: item.emoji })) : [],
   ].filter((row) => row.length);
   if (ctx.owner) buttons.push([{ text: "Owner panel", callback_data: "own:home" }]);
+  const desk = await loadDeskHomeValues(ctx.userId, ctx.firstName);
   const html = [
-    `<h3>{e:gold} TELES FX V3</h3>`,
-    `<p>Hey <b>${escapeText(ctx.firstName)}</b>. ${escapeText(snapshot?.session ?? "session unavailable")} session.</p>`,
-    `<blockquote><b>XAUUSD</b> <code>${snapshot?.price ?? "unavailable"}</code> · ${escapeText(snapshotDirection(snapshot))}<br>${escapeText(snapshot?.statusLabel ?? "Price unavailable")}<br>${escapeText(badge)}</blockquote>`,
-    `<details><summary>How to read this desk</summary><p>Price is the latest stored quote, shown to 2 decimals. When gold is shut, the desk says market closed and keeps the last real price. Signals stay research records, not orders.</p></details>`,
-    `<footer>TELES FX V3 · trading intelligence</footer>`,
+    `<p>{e:welcome} Welcome, <b>${escapeText(ctx.firstName)}</b>.</p>`,
+    `<table bordered compact><tr><th>Live Gold</th><th>Now</th></tr><tr><td>XAUUSD</td><td>${escapeText(desk.price)}</td></tr><tr><td>Updated</td><td>${escapeText(desk.price_time)}</td></tr><tr><td>Session</td><td>${escapeText(desk.session)}</td></tr><tr><td>Bias</td><td>${escapeText(desk.bias)}</td></tr></table>`,
+    `<p><b>Signal</b><br>${escapeText(desk.signal_line)}</p>`,
+    `<p><b>VIP</b><br>${escapeText(badge)}. ${escapeText(desk.vip_cta)}</p>`,
+    `<details><summary>How signals work</summary><p>A signal is a research record with entry, stop, and targets. It is not an order.</p></details>`,
+    `<details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details>`,
+    `<footer>TELES FX V3 · trading intelligence · times in IST</footer>`,
   ].join("");
   return {
     id: "home",
@@ -202,11 +200,8 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
     buttons,
     situation: "home",
     values: {
-      first_name: ctx.firstName,
-      price: snapshot?.price ?? "unavailable",
-      market_status: snapshot?.statusLabel ?? "Price unavailable",
+      ...desk,
       membership_status: badge,
-      session: snapshot?.session ?? "session unavailable",
     },
   };
 }
@@ -474,7 +469,7 @@ async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
     return screen(id, `<h3>VIP › Plans</h3><p>No subscription price is configured yet. The desk will not invent a Stars price.</p>`, []);
   }
   const table = settings.plans.map((plan) => `<tr><td>${escapeText(plan.name)}</td><td>${plan.starsPrice} Stars</td><td>${plan.durationDays ?? "open"} days</td></tr>`).join("");
-  const buttons = settings.plans.map((plan) => [{ text: `Buy ${plan.name}`, callback_data: `mem:pay:${plan.code}`, style: "primary" as const }]);
+  const buttons = settings.plans.map((plan) => [{ text: `Buy ${plan.name}`, callback_data: `mem:pay:${plan.code}`, style: "success" as const }]);
   return screen(id, `<h3>VIP › ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>Status: <b>${membershipIsActive(membership) ? "VIP active" : "Free desk"}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, undefined, {
     membership_status: membershipIsActive(membership) ? "VIP active" : "Free desk",
     plan_rows: settings.plans.map((plan) => `${plan.name}: ${plan.starsPrice} Stars`).join(" · "),
@@ -488,7 +483,7 @@ async function vipStatus(ctx: ScreenContext): Promise<DeskScreen> {
   const membership = await currentMembership(ctx.userId);
   const prefs = await loadDeskPrefs(ctx.userId);
   if (!membershipIsActive(membership)) {
-    return screen("vip.status", `<h3>VIP › Status</h3><p>VIP is not active on this account.</p>`, [[{ text: "See plans", callback_data: "vip:plans" }]]);
+    return screen("vip.status", `<h3>VIP › Status</h3><p>VIP is not active on this account.</p>`, [[{ text: "See plans", callback_data: "vip:plans", style: "success" }]]);
   }
   const until = membership?.expires_at ? formatDeskTime(membership.expires_at, prefs.timezone) : "open";
   return screen("vip.status", `<h3>VIP › Status</h3><p>VIP is active until <b>${escapeText(until)}</b>.</p>`, [[{ text: "Renew", callback_data: "vip:renew" }]]);

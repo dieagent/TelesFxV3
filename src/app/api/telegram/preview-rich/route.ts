@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getBotAsync } from "@/lib/bot/bot";
 import { sendCopyToChat } from "@/lib/copy/send";
-import { presentChat } from "@/lib/nav/present";
+import { presentPreviewChat } from "@/lib/nav/present";
 import { buildScreen } from "@/lib/nav/screens";
 import { sqlOne } from "@/lib/db";
 import { formatDeskTime } from "@/lib/time/display";
@@ -20,14 +20,17 @@ export async function POST(request: Request) {
   const owner = await sqlOne<{ user_id: string }>(
     "select user_id::text as user_id from telegram_accounts where telegram_user_id = 7049127887",
   );
+  const { loadDeskHomeValues } = await import("@/lib/nav/homeValues");
+  const startValues = await loadDeskHomeValues(owner?.user_id ?? "0", "Teles Official Ads");
+  await sendCopyToChat(bot, ownerId, "onboarding.welcome", startValues);
   const home = await buildScreen("home", {
     userId: owner?.user_id ?? "0",
     telegramUserId: ownerId,
-    firstName: "Teles",
+    firstName: "Teles Official Ads",
     locale: "en",
     owner: true,
   });
-  await presentChat(bot, ownerId, home);
+  await presentPreviewChat(bot, ownerId, home);
   await sendCopyToChat(bot, ownerId, "vip.plans", {
     membership_status: "preview",
     plan_rows: "Prices stay unset until the owner configures them.",

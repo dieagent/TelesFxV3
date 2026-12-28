@@ -17,6 +17,7 @@ export async function sendRichDesk(
     return message.message_id;
   } catch (error) {
     console.error("sendRichMessage blocks failed", input.situation, safeErrorMessage(error));
+    await enqueueOwnerLog("errors", `Rich blocks failed for ${input.situation}. ${safeErrorMessage(error)}`).catch(() => undefined);
     if (isCustomEmojiError(error)) {
       await noteCustomEmojiFallback(error);
       try {

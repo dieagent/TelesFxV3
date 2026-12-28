@@ -118,7 +118,9 @@ function register(bot: Bot) {
       await ensurePrivateDeskTopics(bot, ctx.chat.id, user.id);
     }
     if (!user.risk_accepted_at) {
-      await sendCopy(bot, ctx, "onboarding.welcome", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
+      const { loadDeskHomeValues } = await import("@/lib/nav/homeValues");
+      const values = await loadDeskHomeValues(user.id, ctx.from.first_name ?? "trader");
+      await sendCopy(bot, ctx, "onboarding.welcome", values, {}, user.locale);
       return;
     }
     const { deepLinkScreen } = await import("@/lib/nav/callbacks");

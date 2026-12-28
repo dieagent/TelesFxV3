@@ -48,8 +48,16 @@ describe("rich copy library", () => {
     expect(isHighlightSituation("signal.tp3_hit")).toBe(true);
     const home = loadVariants().variants.find((row) => row.situation === "home");
     const hub = loadVariants().variants.find((row) => row.situation === "hub.market");
-    expect(home?.body.startsWith("<h1>")).toBe(true);
+    expect(home?.body.startsWith("<h1>")).toBe(false);
+    expect(home?.body).toContain("<footer>TELES FX V3");
+    expect(home?.body).toContain("{price_time}");
+    expect(home?.body).toContain("How signals work");
     expect(hub?.body.startsWith("<h3>")).toBe(true);
+    expect(hub?.body).toContain("Market");
+    for (const row of loadVariants().variants) {
+      expect(row.body).not.toContain("Structure first");
+      expect(row.body).not.toMatch(/<h[13]>[^<]*Clean levels/);
+    }
   });
 
   it("fills missing values without em-dash or undefined", () => {
