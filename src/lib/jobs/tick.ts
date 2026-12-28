@@ -134,6 +134,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
         getChat: (chatId) => bot.api.getChat(chatId),
         createForumTopic: (chatId, name) => bot.api.createForumTopic(chatId, name),
         sendMessage: (chatId, text, other) => bot.api.sendMessage(chatId, text, other),
+        sendRichMessage: (chatId, rich, other) => bot.api.sendRichMessage(chatId, rich, other),
         sendPhoto: async (chatId, photo, other) => {
           const { InputFile } = await import("grammy");
           return bot.api.sendPhoto(chatId, new InputFile(photo, "owner-log.png"), other);

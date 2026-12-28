@@ -137,13 +137,10 @@ export function registerMembershipHandlers(bot: Bot) {
       api: api(),
     });
     const invite = await issueVipInvite({ api: api(), userId: user.id });
-    const lines = [
-      "<h2>Payment verified</h2>",
-      `<p>Membership is active. Payment id <code>${escapeHtml(result.paymentId)}</code>.</p>`,
-    ];
-    if (invite.link) lines.push(`<p>VIP invite: ${escapeHtml(invite.link)}</p>`);
-    else if (invite.reason) lines.push(`<p>VIP invite pending: ${escapeHtml(invite.reason)}</p>`);
-    await sendRichOrHtml(bot, ctx.chat.id, lines.join(""));
+    await sendCopy(bot, ctx, "payment.success", {
+      payment_id: result.paymentId,
+      invite_link: invite.link ?? invite.reason ?? "invite pending",
+    });
   });
 
   bot.on("message:refunded_payment", async (ctx) => {
@@ -151,7 +148,7 @@ export function registerMembershipHandlers(bot: Bot) {
     if (!refund) return;
     await applyRefund({ chargeId: refund.telegram_payment_charge_id, telegramUserId: ctx.from?.id, api: api() });
     if (ctx.chat?.id) {
-      await sendRichOrHtml(bot, ctx.chat.id, "<p>Refund recorded. VIP access from that payment is closed.</p>");
+      await sendCopy(bot, ctx, "payment.refund", {});
     }
   });
 
