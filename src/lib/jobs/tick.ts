@@ -12,14 +12,14 @@ import { monitorOpenSignals } from "@/lib/signals/monitor";
 import { formatApprovalCard } from "@/lib/signals/format";
 import { loadTargets } from "@/lib/signals/store";
 import { optionalBotTransport } from "@/lib/telegram/transport";
-import { Bot, InlineKeyboard } from "grammy";
+import { InlineKeyboard } from "grammy";
 import { runMembershipJobs } from "@/lib/membership/jobs";
 import { grammyTelegram } from "@/lib/membership/telegram";
 
 async function notifyOwners(publicId: string): Promise<void> {
   const token = await resolveBotToken();
   if (!token) return;
-  const bot = new Bot(token);
+  const bot = getBot();
   const signal = await sqlOne<{
     public_id: string;
     direction: string;
