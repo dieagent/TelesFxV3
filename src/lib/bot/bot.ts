@@ -77,9 +77,9 @@ async function deskValues(userId: string, firstName: string): Promise<Record<str
   let price = "unavailable";
   let marketStatus = "unavailable";
   try {
-    const { quote, stale } = await loadQuote();
-    price = formatPrice(quote.mid);
-    marketStatus = stale ? "updated earlier" : "live";
+    const loaded = await loadQuote();
+    price = formatPrice(loaded.quote.mid);
+    marketStatus = loaded.statusLabel;
   } catch {
     price = "unavailable";
   }

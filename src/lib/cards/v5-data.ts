@@ -71,17 +71,19 @@ async function overlayLive(
   context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D" },
 ): Promise<void> {
   if (kind === "live_price") {
-    const { quote } = await loadQuote();
+    const loaded = await loadQuote();
+    const { quote } = loaded;
+    const { loadSessionDayStats } = await import("@/lib/market/views");
+    const stats = await loadSessionDayStats(quote.mid);
     const { candles } = await loadCandles("H1", 24);
     const closes = candles.filter((candle) => candle.complete).map((candle) => candle.close);
     card.price = quote.mid;
-    card.previousClose = closes[0] ?? quote.mid;
-    card.high = closes.length ? Math.max(...closes) : quote.mid;
-    card.low = closes.length ? Math.min(...closes) : quote.mid;
+    card.previousClose = stats.dayOpen ?? closes[0] ?? quote.mid;
+    card.high = stats.dayHigh ?? (closes.length ? Math.max(...closes) : quote.mid);
+    card.low = stats.dayLow ?? (closes.length ? Math.min(...closes) : quote.mid);
     card.series = closes.length ? closes : [quote.mid];
     card.session = sessionLabel();
-    const { goldMarketClock } = await import("@/lib/market/hours");
-    card.status = goldMarketClock().closed ? "MARKET CLOSED" : "LIVE";
+    card.status = loaded.statusLabel.toUpperCase();
     card.price = Number(quote.mid.toFixed(2));
     card.symbol = "XAUUSD";
     return;

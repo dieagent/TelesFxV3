@@ -4,11 +4,12 @@ import { renderLiveCard } from "@/lib/cards/renderLive";
 import type { CopyButton } from "@/lib/copy/types";
 import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
 import { sql, sqlOne } from "@/lib/db";
-import { fetchCalendar, fetchNews } from "@/lib/market/biquote";
-import { loadCandles } from "@/lib/market/service";
+import { fetchNews } from "@/lib/market/biquote";
+import { loadChartCandles } from "@/lib/market/service";
 import { loadMarketPulse } from "@/lib/market/pulse";
+import { loadCalendarWeekView } from "@/lib/market/calendar";
+import { loadMarketMoodView } from "@/lib/market/mood";
 import { confirmedSwings, lastSwing, structureBias } from "@/lib/analysis/structure";
-import { atr } from "@/lib/analysis/indicators";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { referralDashboard } from "@/lib/membership/reports";
@@ -20,7 +21,8 @@ import { progressLines } from "@/lib/nav/progress";
 import type { DeskScreen } from "@/lib/nav/types";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
 import { verifiedStats } from "@/lib/signals/stats";
-import { formatDeskDay, formatDeskTime } from "@/lib/time/display";
+import { formatDeskTime } from "@/lib/time/display";
+import { marketStatusLabel } from "@/lib/market/status";
 
 export type ScreenContext = {
   userId: string;
@@ -316,7 +318,7 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
   let resistance = "level unavailable";
   let why = "Candle history was not available for this view.";
   try {
-    const { candles } = await loadCandles(timeframe, 80);
+    const { candles } = await loadChartCandles(timeframe, 80);
     const swings = confirmedSwings(candles);
     bias = structureBias(swings);
     const low = lastSwing(swings, "low");
@@ -362,65 +364,47 @@ function tfRow(frames: string[], active?: string): CopyButton[] {
   }));
 }
 
-async function moodScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const prefs = await loadDeskPrefs(ctx.userId);
-  const pulse = await loadMarketPulse(prefs.timezone);
-  let bias = "unavailable";
-  let volatility = "unavailable";
-  let support = "unavailable";
-  let resistance = "unavailable";
-  try {
-    const { candles } = await loadCandles("H1", 80);
-    const swings = confirmedSwings(candles);
-    bias = structureBias(swings);
-    const ranges = atr(candles.map((c) => c.high), candles.map((c) => c.low), candles.map((c) => c.close), 14);
-    const lastAtr = [...ranges].reverse().find((value) => value !== null);
-    if (lastAtr != null) volatility = formatPrice(lastAtr);
-    const low = lastSwing(swings, "low");
-    const high = lastSwing(swings, "high");
-    if (low) support = formatPrice(low.price);
-    if (high) resistance = formatPrice(high.price);
-  } catch {
-    // Keep graceful fallbacks.
-  }
-  let events = "No high-impact event is stored for the next stretch.";
-  try {
-    const rows = await fetchCalendar(6);
-    if (rows.length) {
-      events = rows.slice(0, 4).map((event) => `${formatDeskTime(event.time, prefs.timezone)} · ${escapeText(event.name)}`).join("<br>");
-    }
-  } catch {
-    events = "Calendar feed is quiet. No event was invented.";
-  }
-  const html = `<h3>Market › Mood</h3><table bordered><tr><th>Session</th><td>${escapeText(pulse.session)}</td></tr><tr><th>Status</th><td>${escapeText(pulse.status)}</td></tr><tr><th>Bias</th><td>${escapeText(bias)}</td></tr><tr><th>Volatility</th><td>${escapeText(volatility)}</td></tr><tr><th>Support</th><td>${escapeText(support)}</td></tr><tr><th>Resistance</th><td>${escapeText(resistance)}</td></tr></table><details><summary>Upcoming high-impact events</summary><p>${events}</p></details>`;
+async function moodScreen(_ctx: ScreenContext): Promise<DeskScreen> {
+  const mood = await loadMarketMoodView();
+  const bias = [mood.trend.H1, mood.trend.H4, mood.trend.D1].every((value) => value === "unavailable")
+    ? "unavailable"
+    : `H1 ${mood.trend.H1} · H4 ${mood.trend.H4} · D1 ${mood.trend.D1}`;
+  const volatility = mood.volatility.label === "unavailable"
+    ? "unavailable"
+    : `${mood.volatility.label}${mood.volatility.atrLabel ? ` · ATR ${mood.volatility.atrLabel}` : ""}`;
+  const support = mood.levels?.s1 != null ? formatPrice(mood.levels.s1) : "unavailable";
+  const resistance = mood.levels?.r1 != null ? formatPrice(mood.levels.r1) : "unavailable";
+  const events = mood.nextHighImpactEvents.length
+    ? mood.nextHighImpactEvents.map((event) => `${escapeText(event.timeLabel)} · ${escapeText(event.name)}`).join("<br>")
+    : "No high-impact event is stored for the next stretch.";
+  const summary = mood.summary ? `<p>${escapeText(mood.summary)}</p>` : "";
+  const html = `<h3>Market › Mood</h3>${summary}<table bordered><tr><th>Session</th><td>${escapeText(mood.session)}</td></tr><tr><th>Status</th><td>${escapeText(mood.status === "unavailable" ? "unavailable" : marketStatusLabel(mood.status))}</td></tr><tr><th>Bias</th><td>${escapeText(bias)}</td></tr><tr><th>Volatility</th><td>${escapeText(volatility)}</td></tr><tr><th>Support</th><td>${escapeText(support)}</td></tr><tr><th>Resistance</th><td>${escapeText(resistance)}</td></tr></table><details><summary>Upcoming high-impact events</summary><p>${events}</p></details>`;
   return screen("market.mood", html, [[{ text: "Refresh", callback_data: "mkt:mood" }]]);
 }
 
 async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const prefs = await loadDeskPrefs(ctx.userId);
-  let events: Awaited<ReturnType<typeof fetchCalendar>> = [];
+  let week;
   try {
-    events = await fetchCalendar(12);
+    week = await loadCalendarWeekView({ timeZone: prefs.timezone });
   } catch {
     return screen("market.calendar", `<h3>Market › Calendar</h3><p>The calendar feed is quiet. No event was invented.</p>`, []);
   }
-  if (!events.length) {
-    return screen("market.calendar", `<h3>Market › This week</h3><p>No high-impact event is listed right now.</p>`, []);
+  if (!week.eventCount) {
+    return screen("market.calendar", `<h3>Market › This week</h3><p>No event is listed for ${escapeText(week.weekRange)}.</p>`, []);
   }
-  const times = events.map((event) => Date.parse(event.time)).filter((value) => Number.isFinite(value));
-  const range = times.length
-    ? `${formatDeskDay(new Date(Math.min(...times)), prefs.timezone)} to ${formatDeskDay(new Date(Math.max(...times)), prefs.timezone)}`
-    : "This week";
-  const groups = new Map<string, typeof events>();
-  for (const event of events) {
-    const day = formatDeskDay(event.time, prefs.timezone);
-    groups.set(day, [...(groups.get(day) ?? []), event]);
-  }
-  const details = [...groups.entries()].map(([day, rows]) => {
-    const table = rows.map((event) => `<tr><td>${formatDeskTime(event.time, prefs.timezone)}</td><td>${escapeText(event.currency ?? event.countryCode)}</td><td>${escapeText(event.name)}</td></tr>`).join("");
-    return `<details><summary>${escapeText(day)}</summary><table bordered><tr><th>Time</th><th>Ccy</th><th>Event</th></tr>${table}</table></details>`;
+  const details = week.days.map((day) => {
+    const table = day.events.map((event) => {
+      const extras = [
+        event.forecast != null ? `Forecast ${event.forecast}` : null,
+        event.previous != null ? `Previous ${event.previous}` : null,
+        event.actual != null ? `Actual ${event.actual}` : null,
+      ].filter(Boolean).join(" · ");
+      return `<tr><td>${escapeText(event.timeLabel)}</td><td>${escapeText(event.impactLabel)}</td><td>${escapeText(event.currency)}</td><td>${escapeText(event.name)}${extras ? `<br>${escapeText(extras)}` : ""}</td></tr>`;
+    }).join("");
+    return `<details><summary>${escapeText(day.label)}</summary><table bordered><tr><th>Time</th><th>Impact</th><th>Ccy</th><th>Event</th></tr>${table}</table></details>`;
   }).join("");
-  return screen("market.calendar", `<h3>Market › This week</h3><p>${escapeText(range)}</p>${details}`, []);
+  return screen("market.calendar", `<h3>Market › This week</h3><p>${escapeText(week.weekRange)} · ${escapeText(week.timezone)}</p>${details}`, []);
 }
 
 async function newsScreen(ctx: ScreenContext): Promise<DeskScreen> {

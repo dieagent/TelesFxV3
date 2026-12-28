@@ -12,7 +12,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "backtest": "tsx scripts/backtest-xauusd.ts"
+    "backtest": "tsx scripts/backtest-xauusd.ts",
+    "feed-health": "tsx scripts/check-feed-health.ts"
   },
   "engines": {
     "node": ">=22"

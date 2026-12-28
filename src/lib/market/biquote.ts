@@ -1,15 +1,12 @@
 import { TIMEFRAME_TO_BIQUOTE, type Timeframe } from "@/lib/config";
+import { fetchJson } from "@/lib/market/http";
 import type { CalendarEvent, Candle, MarketDataProvider, NewsItem, Quote } from "@/lib/market/types";
 import { aliasFor } from "@/lib/market/validate";
 
 const BASE = "https://biquote.io";
 
 async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { headers: { accept: "application/json" }, cache: "no-store" });
-  if (!response.ok) {
-    throw new Error(`biquote ${response.status} for ${url}`);
-  }
-  return (await response.json()) as T;
+  return fetchJson<T>(url);
 }
 
 export class BiquoteProvider implements MarketDataProvider {
@@ -88,20 +85,21 @@ export class BiquoteProvider implements MarketDataProvider {
   }
 }
 
-export async function fetchCalendar(limit = 8): Promise<CalendarEvent[]> {
-  const rows = await getJson<Array<{
-    id: string;
-    time: string;
-    countryCode: string;
-    currency: string | null;
-    name: string;
-    importance: string;
-    actual: number | null;
-    forecast: number | null;
-    previous: number | null;
-    source?: string;
-  }>>(`${BASE}/api/calendar?countries=US,EU,GB&importance=high&limit=${limit}`);
-  return rows.map((row) => ({
+type CalendarRow = {
+  id: string;
+  time: string;
+  countryCode: string;
+  currency: string | null;
+  name: string;
+  importance: string;
+  actual: number | null;
+  forecast: number | null;
+  previous: number | null;
+  source?: string;
+};
+
+function mapCalendarRow(row: CalendarRow): CalendarEvent {
+  return {
     id: row.id,
     time: row.time,
     countryCode: row.countryCode,
@@ -112,7 +110,28 @@ export async function fetchCalendar(limit = 8): Promise<CalendarEvent[]> {
     forecast: row.forecast,
     previous: row.previous,
     source: row.source || "biquote",
-  }));
+  };
+}
+
+export async function fetchCalendar(limit = 8): Promise<CalendarEvent[]> {
+  const rows = await getJson<CalendarRow[]>(`${BASE}/api/calendar?countries=US,EU,GB&importance=high&limit=${limit}`);
+  return rows.map(mapCalendarRow);
+}
+
+export async function fetchCalendarRange(input: {
+  from: string;
+  to: string;
+  countries?: string;
+  importance?: string;
+}): Promise<CalendarEvent[]> {
+  const params = new URLSearchParams({
+    from: input.from,
+    to: input.to,
+    countries: input.countries ?? "US,EU,GB,JP,CN,AU,CA,CH",
+  });
+  if (input.importance) params.set("importance", input.importance);
+  const rows = await getJson<CalendarRow[]>(`${BASE}/api/calendar?${params.toString()}`);
+  return rows.map(mapCalendarRow);
 }
 
 export async function fetchNews(limit = 5): Promise<NewsItem[]> {

@@ -13,7 +13,7 @@ export async function templatedMarketBrief(): Promise<string> {
   const { quote } = await loadQuote();
   return [
     "TELES FX market brief (rule-based, no AI)",
-    `XAUUSD mid ${quote.mid} at ${quote.sourceTimestamp} from ${quote.provider}/${quote.sourceLabel}.`,
+    `XAUUSD mid ${quote.mid.toFixed(2)} at ${quote.sourceTimestamp} from ${quote.provider}/${quote.sourceLabel}.`,
     summarizeEvidence(frames),
     "This brief explains stored readings only. It does not set entry, stop, or targets.",
   ].join("\n");
@@ -52,7 +52,7 @@ export async function ruleBasedDeskAnswer(question: string): Promise<string> {
   const { quote } = await loadQuote();
   return [
     "Rule-based desk reply. AI is off or unavailable.",
-    `Latest stored-source quote: XAUUSD mid ${quote.mid}, bid ${quote.bid}, ask ${quote.ask}, time ${quote.sourceTimestamp}.`,
+    `Latest stored-source quote: XAUUSD mid ${quote.mid.toFixed(2)}, bid ${quote.bid?.toFixed(2) ?? "n/a"}, ask ${quote.ask?.toFixed(2) ?? "n/a"}, time ${quote.sourceTimestamp}.`,
     `Your question was recorded: ${question.slice(0, 240)}`,
     "Ask the owner desk for account, payment, or signal decisions.",
   ].join("\n");

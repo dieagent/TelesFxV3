@@ -1,7 +1,9 @@
 import { sql, sqlOne } from "@/lib/db";
-import { fetchCalendar } from "@/lib/market/biquote";
 import { loadCandles, loadQuote } from "@/lib/market/service";
 import { sessionLabel } from "@/lib/sessions";
+import { formatAbsoluteTime } from "@/lib/format/time";
+import { loadDisplayTimeZone } from "@/lib/settings/display";
+import { loadCalendarWeekView } from "@/lib/market/calendar";
 import { verifiedStats } from "@/lib/signals/stats";
 import type {
   AnnouncementCardData,
@@ -17,7 +19,7 @@ import type {
   ResultCardData,
 } from "@/lib/cards/types";
 
-function num(value: string | number | null | undefined, digits = 3): string {
+function num(value: string | number | null | undefined, digits = 2): string {
   if (value === null || value === undefined || value === "") return "unavailable";
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed.toFixed(digits) : "unavailable";
@@ -25,6 +27,7 @@ function num(value: string | number | null | undefined, digits = 3): string {
 
 export async function livePriceCard(): Promise<PriceCardData> {
   const { quote } = await loadQuote();
+  const timeZone = await loadDisplayTimeZone();
   const { candles } = await loadCandles("H1", 24);
   const closes = candles.filter((candle) => candle.complete).map((candle) => candle.close);
   const first = closes[0];
@@ -39,7 +42,7 @@ export async function livePriceCard(): Promise<PriceCardData> {
     changeLabel: change === null ? "change unavailable" : `${change >= 0 ? "+" : ""}${change.toFixed(2)}% · 24 H1 closes`,
     positive: change === null ? null : change >= 0,
     source: `${quote.provider}/${quote.sourceLabel}`,
-    timestamp: quote.sourceTimestamp,
+    timestamp: formatAbsoluteTime(quote.sourceTimestamp, timeZone) ?? quote.sourceTimestamp,
     points: closes,
   };
 }
@@ -48,11 +51,11 @@ export async function liveCalendarCard(): Promise<CalendarCardData> {
   const now = new Date();
   let events: CalendarCardData["events"] = [];
   try {
-    const rows = await fetchCalendar(4);
-    events = rows.map((row) => ({
-      time: row.time.slice(11, 16) + " UTC",
-      title: `${row.countryCode} ${row.name}`,
-      importance: row.importance,
+    const week = await loadCalendarWeekView({ now, highImpactOnly: true });
+    events = week.days.flatMap((day) => day.events).slice(0, 4).map((row) => ({
+      time: row.timeLabel,
+      title: `${row.currency} ${row.name}`,
+      importance: row.impact,
     }));
   } catch {
     events = [];
@@ -143,7 +146,7 @@ export async function livePerformanceCard(period: "24H" | "7D" | "30D"): Promise
   return {
     sample: false,
     period,
-    headline: points.at(-1)!.toFixed(3),
+      headline: points.at(-1)!.toFixed(2),
     changeLabel: `${change >= 0 ? "+" : ""}${change.toFixed(2)}% over stored quotes`,
     positive: change >= 0,
     points,
@@ -275,7 +278,7 @@ export async function liveResultCard(): Promise<ResultCardData> {
     entry: num(signal.entry),
     exit: num(event?.price),
     moveLabel: move,
-    timestamp: signal.closed_at ?? "timestamp unavailable",
+    timestamp: signal.closed_at ? (formatAbsoluteTime(signal.closed_at, await loadDisplayTimeZone()) ?? signal.closed_at) : "timestamp unavailable",
     signalId: signal.public_id,
   };
 }
