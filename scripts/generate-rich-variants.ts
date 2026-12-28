@@ -287,13 +287,123 @@ function sit(key: string, highlight: boolean, emoji: string, titles: string[], l
   return { key, highlight, emoji, titles, lines, placeholders };
 }
 
+const SCREEN_HEADING: Record<string, string> = {
+  home: "",
+  "menu.main": "",
+  "onboarding.welcome": "",
+  "onboarding.risk_ack": "Risk note",
+  "hub.signals": "Signals",
+  "hub.market": "Market",
+  "hub.vip": "VIP",
+  "hub.me": "Me",
+  academy: "Academy",
+  "academy.lesson": "Lesson",
+  support: "Support",
+  "signals.today": "Signals today",
+  "signals.results": "Results",
+  "signals.alerts": "Price alerts",
+  "signals.empty": "No active signal",
+  "signal.detail": "Signal detail",
+  "signal.new": "New XAUUSD signal",
+  "signal.update": "Signal update",
+  "signal.tp1_hit": "TP1 hit",
+  "signal.tp2_hit": "TP2 hit",
+  "signal.tp3_hit": "TP3 hit",
+  "signal.sl_hit": "Stop hit",
+  "signal.breakeven": "Breakeven",
+  "signal.closed": "Signal closed",
+  "summary.daily": "Daily signal summary",
+  "summary.weekly": "Weekly signal summary",
+  "summary.performance": "Performance",
+  "summary.intro": "Summary",
+  milestone: "Milestone",
+  streak: "Streak",
+  "market.price": "Live price",
+  "market.close": "Market closed",
+  "market.closed": "Market closed",
+  "market.open": "Market open",
+  "market.charts": "Charts",
+  "market.chart": "Chart",
+  "market.mood": "Market mood",
+  "market.calendar": "Calendar",
+  "market.news": "News",
+  "vip.plans": "VIP plans",
+  "vip.status": "VIP status",
+  "vip.benefits": "VIP benefits",
+  "vip.welcome": "VIP welcome",
+  "vip.checkout": "VIP checkout",
+  "vip.expiring": "VIP ending soon",
+  "vip.expired": "VIP ended",
+  "payment.success": "Payment verified",
+  "payment.fail": "Payment failed",
+  "payment.refund": "Refund recorded",
+  "referral.hub": "Referrals",
+  "referral.earned": "Commission recorded",
+  "referral.payout": "Payout update",
+  "leaderboard.post": "Leaderboard",
+  "me.profile": "Profile",
+  "me.stats": "My stats",
+  "me.settings": "Settings",
+  "settings.language": "Language",
+  "settings.notify": "Notifications",
+  "settings.timezone": "Timezone",
+  "owner.home": "Owner panel",
+  "owner.log": "Owner log",
+  "error.generic": "Desk error",
+  "error.empty": "Nothing stored",
+  "menu.unknown_command": "Unknown command",
+  cooldown: "Cooldown",
+  "news.alert": "News alert",
+  reengage: "Desk reminder",
+};
+
+const HOME_WELCOME = [
+  "Welcome, {first_name}.",
+  "Good to see you, {first_name}.",
+  "{first_name}, the Gold desk is open.",
+  "Hello {first_name}. Here is your desk.",
+  "Welcome back, {first_name}.",
+  "{first_name}, live Gold is on this screen.",
+  "Hi {first_name}. Price, signal, and VIP are below.",
+  "Welcome in, {first_name}.",
+  "{first_name}, this is your XAUUSD desk.",
+  "Hello {first_name}. The latest stored quote is below.",
+  "Welcome, {first_name}. Signals stay on the card.",
+  "{first_name}, open a hub when you are ready.",
+];
+
+function deskHomeBody(index: number): string {
+  const welcome = HOME_WELCOME[index % HOME_WELCOME.length];
+  const footer = `<footer>TELES FX V3 · trading intelligence · times in IST</footer>`;
+  const details = `<details><summary>How signals work</summary><p>A signal is a research record with entry, stop, and targets. It is not an order. Win rate uses only decided closed signals.</p></details><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details>`;
+  const gets = `<p><b>What you get</b></p><ul><li>{e:gold} Live XAUUSD price, session, and bias</li><li>{e:new_signal} Signals with entry, stop, and targets</li><li>{e:vip} VIP membership in Telegram Stars</li><li>{e:referral} Referrals and stored rewards</li></ul>`;
+  const snapshotTable = `<table bordered compact><tr><th>Live Gold</th><th>Now</th></tr><tr><td>XAUUSD</td><td>{price}</td></tr><tr><td>Updated</td><td>{price_time}</td></tr><tr><td>Session</td><td>{session}</td></tr><tr><td>Bias</td><td>{bias}</td></tr><tr><td>Market</td><td>{market_status}</td></tr></table>`;
+  const snapshotList = `<ul><li>{e:gold} XAUUSD {price}</li><li>{e:time} Updated {price_time}</li><li>{e:session_open} {session} session</li><li>{e:analysis} Bias {bias}</li><li>{e:chart_up} {market_status}</li></ul>`;
+  const signal = `<p><b>Signal</b><br>{signal_line}</p>`;
+  const vip = `<p><b>VIP</b><br>{membership_status}. {vip_cta}</p>`;
+  const layout = index % 4;
+  if (layout === 0) {
+    return `<p>{e:welcome} ${welcome}</p>${snapshotTable}${signal}${vip}${gets}${details}${footer}`;
+  }
+  if (layout === 1) {
+    return `<p>{e:welcome} ${welcome}</p>${snapshotList}${vip}${signal}${gets}${details}${footer}`;
+  }
+  if (layout === 2) {
+    return `<p>{e:welcome} ${welcome}</p><blockquote><b>XAUUSD {price}</b><br>Updated {price_time}<br>{session} session · bias {bias}<br>{market_status}</blockquote>${signal}${vip}${gets}${details}${footer}`;
+  }
+  return `<p>{e:welcome} ${welcome}</p>${snapshotTable}${gets}${signal}${vip}${details}${footer}`;
+}
+
 function layoutBody(situation: Situation, index: number): string {
-  const title = situation.titles[index % situation.titles.length];
+  if (situation.key === "home" || situation.key === "menu.main" || situation.key === "onboarding.welcome") {
+    return deskHomeBody(index);
+  }
+  const title = SCREEN_HEADING[situation.key] ?? situation.titles[0];
   const size = situation.highlight ? 1 : 3;
   const layout = LAYOUTS[index % LAYOUTS.length];
   const emoji = `{e:${situation.emoji}}`;
   const alt = index % 2 === 0 ? `{e:gold}` : `{e:${situation.emoji}}`;
-  const heading = `<h${size}>${emoji} ${title}</h${size}>`;
+  const heading = title ? `<h${size}>${emoji} ${title}</h${size}>` : "";
   const line = situation.lines[index % situation.lines.length];
   const second = situation.lines[(index + 1) % situation.lines.length];
   const third = situation.lines[(index + 2) % situation.lines.length];
@@ -307,10 +417,10 @@ function layoutBody(situation: Situation, index: number): string {
     return `${heading}<p>${line}</p><ul><li>${alt} ${second}</li><li>{e:ok} ${third}</li><li>{e:shield} Stored rows only</li></ul>${risk}${footer}`;
   }
   if (layout === "details") {
-    return `${heading}<p>${line}</p><blockquote><b>${title}</b><br>${second}</blockquote><details><summary>More on this screen</summary><p>${third}</p><p>Open a button. Back and Home stay last.</p></details>${footer}`;
+    return `${heading}<p>${line}</p><blockquote>${second}</blockquote><details><summary>More on this screen</summary><p>${third}</p><p>Open a button. Back and Home stay last.</p></details>${footer}`;
   }
   if (layout === "quote") {
-    return `${heading}<blockquote><b>${title}</b><br>${line}<br>${second}</blockquote><p>${third}</p>${risk}${footer}`;
+    return `${heading}<blockquote>${line}<br>${second}</blockquote><p>${third}</p>${risk}${footer}`;
   }
   if (layout === "pull") {
     return `${heading}<p>${line}</p><aside>${second}<cite>TELES FX V3</cite></aside><p>${third}</p><hr/>${risk}${footer}`;
@@ -335,7 +445,7 @@ for (const situation of SITUATIONS) {
 
 const root = process.cwd();
 mkdirSync(path.join(root, "content/copy"), { recursive: true });
-writeFileSync(path.join(root, "content/copy/variants.en.json"), JSON.stringify({ generated_at: "seed", count: rows.length, variants: rows }, null, 2));
+writeFileSync(path.join(root, "content/copy/variants.en.json"), JSON.stringify({ generated_at: "seed", seed: "rich-home-2", count: rows.length, variants: rows }, null, 2));
 
 writeFileSync(
   path.join(root, "supabase/migrations/20261229007000_rich_copy_variants_1.sql"),

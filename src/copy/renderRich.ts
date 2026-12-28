@@ -1,7 +1,7 @@
 import { InputFile } from "grammy";
 import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
-import { resolveButtonIcons, resolveEmoji } from "@/lib/emoji/resolve";
+import { resolveButtonIcons, resolveEmoji, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { buttonsToBlocks, clampHeadingSizes, countBlocks, htmlToBlocks, maxTableColumns, resolveRichText, type RichBlock } from "@/copy/blocks";
 import { fillRichTemplate, sanitizeRendered } from "@/copy/fill";
 import { headingSizeFor, isHighlightSituation } from "@/copy/situations";
@@ -69,7 +69,7 @@ export async function renderRich(situation: string, data: Omit<RenderRichInput, 
   return {
     situation,
     variantId: picked.variantId,
-    html: filled,
+    html: await resolveEmojiHtml(filled),
     blocks,
     media,
   };

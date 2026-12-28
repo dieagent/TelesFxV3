@@ -17,11 +17,13 @@ export async function ensureCopyVariantsSeeded(): Promise<void> {
 }
 
 async function seedCopyVariants(): Promise<void> {
+  const file = JSON.parse(readFileSync(path.join(process.cwd(), "content/copy/variants.en.json"), "utf8")) as VariantFile & { seed?: string };
+  const seed = file.seed ?? "rich-v1";
+  const stored = await sqlOne<{ value: string }>("select value #>> '{}' as value from system_settings where key = 'copy_variants_seed'").catch(() => null);
   const existing = await sqlOne<{ n: string }>(
     "select count(*)::text as n from copy_variants where variant_id like 'r%'",
   ).catch(() => null);
-  if (Number(existing?.n ?? 0) >= 200) return;
-  const file = JSON.parse(readFileSync(path.join(process.cwd(), "content/copy/variants.en.json"), "utf8")) as VariantFile;
+  if (stored?.value === seed && Number(existing?.n ?? 0) >= 200) return;
   await sql("update copy_variants set enabled = false, updated_at = now() where variant_id ~ '^[vwt][0-9]{2}$'").catch(() => undefined);
   const chunkSize = 40;
   for (let i = 0; i < file.variants.length; i += chunkSize) {
@@ -39,4 +41,9 @@ async function seedCopyVariants(): Promise<void> {
       params,
     );
   }
+  await sql(
+    `insert into system_settings (key, value, updated_at) values ('copy_variants_seed', to_jsonb($1::text), now())
+     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [seed],
+  ).catch(() => undefined);
 }

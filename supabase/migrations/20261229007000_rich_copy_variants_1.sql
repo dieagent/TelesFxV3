@@ -5,4 +5,4 @@
 update copy_variants
    set enabled = false,
        updated_at = now()
- where variant_id ~ '^[vwt][0-9]{2}$';
+ where variant_id !~ '^r[0-9]+$';

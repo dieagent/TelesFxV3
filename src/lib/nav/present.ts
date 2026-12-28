@@ -87,6 +87,8 @@ async function sendScreen(
     return message.message_id;
   } catch (error) {
     console.error("rich blocks send failed", safeErrorMessage(error));
+    const { enqueueOwnerLog } = await import("@/lib/owner-log");
+    await enqueueOwnerLog("errors", `Rich blocks send failed. ${safeErrorMessage(error)}`).catch(() => undefined);
     if (isCustomEmojiError(error)) {
       try {
         const message = await bot.api.sendRichMessage(chatId, { blocks: stripCustomEmojiBlocks(prepared.blocks as never) as never }, thread);

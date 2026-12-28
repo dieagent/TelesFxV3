@@ -69,7 +69,9 @@ function membershipKeyboard(settings: Awaited<ReturnType<typeof loadCommercialSe
   if (active) {
     keyboard.text(label(settings, "vipInvite"), "mem:invite").row();
     if (billingMode === "subscription") {
-      keyboard.text(autoRenew ? label(settings, "cancelRenewal") : label(settings, "resumeRenewal"), autoRenew ? "mem:cancel" : "mem:resume").row();
+      const renewButton = keyboard.text(autoRenew ? label(settings, "cancelRenewal") : label(settings, "resumeRenewal"), autoRenew ? "mem:cancel" : "mem:resume");
+      if (autoRenew) renewButton.danger();
+      renewButton.row();
     }
   }
   keyboard.text(label(settings, "back"), "menu:home");
