@@ -7,7 +7,6 @@ import {
   deniedScreen,
   errorScreen,
   renderPanelScreen,
-  settingsJsonScreen,
   signalWaitScreen,
   userViewScreen,
 } from "@/owner-panel/screens";
@@ -23,13 +22,14 @@ import {
 } from "@/owner-panel/signals";
 import { previewBroadcastCard, queueOwnerBroadcast, sendBroadcastBatch } from "@/owner-panel/broadcast";
 import {
-  saveCopyVariant,
   setPublicationEnabled,
   setPublishMode,
-  settingsSnapshot,
-  updateJsonSetting,
+  saveCopyVariantRow,
+  toggleCopyVariant,
+  updateMenuConfig,
   updatePlanPrice,
   updateReferralPercent,
+  upsertEmojiPool,
 } from "@/owner-panel/settings";
 import { extendUserVip, grantUserVip, revokeUserVip, setUserBanned } from "@/owner-panel/users";
 
@@ -208,26 +208,48 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
   }
   if (data === "op:set:card") return go("set:card", "set");
   if (data === "op:set:menu") {
-    const snap = await settingsSnapshot();
-    session.wait = "json:menu_config";
+    session.wait = "menu_config";
+    session.screen = "set:menu";
     await savePanelSession(ctx.from.id, session);
-    await presentPanelScreen(bot, ctx, await settingsJsonScreen(t(copy, "settings_menu"), snap.menu));
+    await show(bot, ctx, session);
     return;
   }
   if (data === "op:set:emoji") {
-    const snap = await settingsSnapshot();
-    session.wait = "json:emoji_vibe_pools";
+    session.wait = "emoji_pool";
+    return go("set:emoji", "set", { wait: "emoji_pool" });
+  }
+  if (data === "op:set:ea") {
+    session.wait = "emoji_pool";
     await savePanelSession(ctx.from.id, session);
-    await presentPanelScreen(bot, ctx, await settingsJsonScreen(t(copy, "settings_emoji"), snap.emoji));
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_emoji"), "Send key custom_emoji_id weight.", "op:set:emoji"));
+    return;
+  }
+  if (data.startsWith("op:set:ek:")) {
+    session.wait = "emoji_pool";
+    session.copyKey = data.slice(10);
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_emoji"), `Send custom_emoji_id and weight for ${session.copyKey}.`, "op:set:emoji"));
     return;
   }
   if (data === "op:set:copy") return go("set:copy", "set");
-  if (data.startsWith("op:set:ck:")) {
-    session.wait = "copy_body";
+  if (data === "op:set:ca") {
+    session.wait = "copy_variant";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_copy"), "Send situation variant_id and the body.", "op:set:copy"));
+    return;
+  }
+  if (data.startsWith("op:set:cs:")) return go(`set:cs:${data.slice(10)}`, "set:copy");
+  if (data.startsWith("op:set:ce:")) {
+    session.wait = "copy_variant";
     session.copyKey = data.slice(10);
     await savePanelSession(ctx.from.id, session);
-    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_copy"), `Send the new body for ${session.copyKey}.`, "op:set:copy"));
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_copy"), `Send variant_id and body for ${session.copyKey}.`, "op:set:copy"));
     return;
+  }
+  if (data.startsWith("op:set:ct:")) {
+    const [, , , situation, variantId] = data.split(":");
+    if (situation && variantId) await toggleCopyVariant(situation, variantId);
+    return go(`set:cs:${situation}`, "set:copy");
   }
   if (data === "op:set:pub") return go("set:pub", "set");
   if (data === "op:set:man") {
@@ -420,28 +442,52 @@ export async function consumeOwnerPanelText(bot: Bot, ctx: Context): Promise<boo
     return true;
   }
 
-  if (session.wait?.startsWith("json:")) {
+  if (session.wait === "menu_config") {
     try {
-      await updateJsonSetting(session.wait.slice(5), text, ctx.from.id);
+      await updateMenuConfig(text, ctx.from.id);
     } catch {
       await fail(t(copy, "settings_json_prompt"));
       return true;
     }
     session.wait = undefined;
-    session.screen = "set";
+    session.screen = "set:menu";
     await show(bot, ctx, session);
     return true;
   }
 
-  if (session.wait === "copy_body" && session.copyKey) {
+  if (session.wait === "emoji_pool") {
+    const parts = text.split(/\s+/);
+    const key = session.copyKey && parts.length < 3 ? session.copyKey : parts[0];
+    const customEmojiId = session.copyKey && parts.length < 3 ? parts[0] : parts[1];
+    const weight = Number(session.copyKey && parts.length < 3 ? parts[1] ?? "1" : parts[2] ?? "1");
     try {
-      await saveCopyVariant(session.copyKey, text, ctx.from.id);
+      if (!key || !customEmojiId) throw new Error("missing");
+      await upsertEmojiPool(key, customEmojiId, Number.isFinite(weight) ? weight : 1);
     } catch {
-      await fail("That copy key could not be saved.");
+      await fail("Send key custom_emoji_id weight. The id must already be in emoji_library.");
       return true;
     }
     session.wait = undefined;
-    session.screen = "set:copy";
+    session.copyKey = undefined;
+    session.screen = "set:emoji";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "copy_variant") {
+    const parts = text.split(/\s+/);
+    const situation = session.copyKey ?? parts[0];
+    const variantId = session.copyKey ? parts[0] : parts[1];
+    const body = session.copyKey ? parts.slice(1).join(" ") : parts.slice(2).join(" ");
+    try {
+      if (!situation || !variantId || !body) throw new Error("missing");
+      await saveCopyVariantRow(situation, variantId, body);
+    } catch {
+      await fail("Send situation variant_id and the body.");
+      return true;
+    }
+    session.wait = undefined;
+    session.screen = `set:cs:${situation}`;
     await show(bot, ctx, session);
     return true;
   }

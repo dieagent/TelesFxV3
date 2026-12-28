@@ -1,5 +1,5 @@
 import { Bot } from "grammy";
-import { env } from "@/lib/config";
+import { resolveBotToken } from "@/lib/telegram/token";
 import { sql, sqlOne } from "@/lib/db";
 import { sessionLabel } from "@/lib/sessions";
 import { loadNotificationCopy, notificationLabel } from "@/notifications/copy";
@@ -17,7 +17,7 @@ export async function maybeNotifyMarketOpen(now = new Date()): Promise<number> {
   );
   if (!last || last === label || label === "Off hours") return 0;
 
-  const token = env("TELEGRAM_BOT_TOKEN");
+  const token = await resolveBotToken();
   if (!token) return 0;
   const rows = await sql<{ telegram_user_id: string }>(
     `select a.telegram_user_id::text as telegram_user_id

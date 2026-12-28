@@ -25,18 +25,24 @@ export async function loadNotificationDefaults(): Promise<NotificationPrefs> {
 export async function loadNotificationPrefs(userId: string): Promise<NotificationPrefs> {
   const defaults = await loadNotificationDefaults();
   try {
-    const row = await sqlOne<NotificationPrefs>(
-      `select new_signals, tp_sl_hits, market_open, vip_expiry, promos
-       from notification_settings where user_id = $1`,
+    const row = await sqlOne<{
+      notify_new_signal: boolean;
+      notify_tp_sl: boolean;
+      notify_market_open: boolean;
+      notify_vip_expiry: boolean;
+      notify_promos: boolean | null;
+    }>(
+      `select notify_new_signal, notify_tp_sl, notify_market_open, notify_vip_expiry, notify_promos
+       from user_desk_prefs where user_id = $1`,
       [userId],
     );
     if (!row) return defaults;
     return {
-      new_signals: asBool(row.new_signals, defaults.new_signals),
-      tp_sl_hits: asBool(row.tp_sl_hits, defaults.tp_sl_hits),
-      market_open: asBool(row.market_open, defaults.market_open),
-      vip_expiry: asBool(row.vip_expiry, defaults.vip_expiry),
-      promos: asBool(row.promos, defaults.promos),
+      new_signals: asBool(row.notify_new_signal, defaults.new_signals),
+      tp_sl_hits: asBool(row.notify_tp_sl, defaults.tp_sl_hits),
+      market_open: asBool(row.notify_market_open, defaults.market_open),
+      vip_expiry: asBool(row.notify_vip_expiry, defaults.vip_expiry),
+      promos: asBool(row.notify_promos, defaults.promos),
     };
   } catch {
     return defaults;
@@ -45,14 +51,15 @@ export async function loadNotificationPrefs(userId: string): Promise<Notificatio
 
 export async function saveNotificationPrefs(userId: string, prefs: NotificationPrefs): Promise<void> {
   await sql(
-    `insert into notification_settings (user_id, new_signals, tp_sl_hits, market_open, vip_expiry, promos, updated_at)
-     values ($1,$2,$3,$4,$5,$6, now())
+    `insert into user_desk_prefs (
+       user_id, notify_new_signal, notify_tp_sl, notify_market_open, notify_vip_expiry, notify_promos, updated_at
+     ) values ($1,$2,$3,$4,$5,$6, now())
      on conflict (user_id) do update set
-       new_signals = excluded.new_signals,
-       tp_sl_hits = excluded.tp_sl_hits,
-       market_open = excluded.market_open,
-       vip_expiry = excluded.vip_expiry,
-       promos = excluded.promos,
+       notify_new_signal = excluded.notify_new_signal,
+       notify_tp_sl = excluded.notify_tp_sl,
+       notify_market_open = excluded.notify_market_open,
+       notify_vip_expiry = excluded.notify_vip_expiry,
+       notify_promos = excluded.notify_promos,
        updated_at = now()`,
     [userId, prefs.new_signals, prefs.tp_sl_hits, prefs.market_open, prefs.vip_expiry, prefs.promos],
   );

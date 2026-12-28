@@ -4,6 +4,9 @@ import { presentNotificationScreen } from "@/notifications/present";
 import { buildNotificationScreen } from "@/notifications/screens";
 import { toggleNotificationPref } from "@/notifications/store";
 import { NOTIFICATION_KEYS, type NotificationKey } from "@/notifications/types";
+import { notificationKeyFromCallback, notificationSettingsScreen } from "@/owner-panel/notifications";
+
+export { notificationSettingsScreen };
 
 export { filterTelegramIds, loadNotificationPrefs, telegramUserWants, toggleNotificationPref, userWantsNotification } from "@/notifications/store";
 export { formatIst } from "@/notifications/time";
@@ -35,10 +38,18 @@ export function registerNotificationSettings(bot: Bot): void {
 
   bot.on("callback_query:data", async (ctx, next) => {
     const data = ctx.callbackQuery.data;
-    if (data !== "ns:home" && !data.startsWith("ns:")) return next();
+    const notifyKey = notificationKeyFromCallback(data);
+    if (data !== "ns:home" && !data.startsWith("ns:") && !notifyKey) return next();
     await ctx.answerCallbackQuery();
     if (data === "ns:home") {
       await showNotificationSettings(bot, ctx);
+      return;
+    }
+    const user = await userFromCtx(ctx);
+    if (notifyKey) {
+      await toggleNotificationPref(user.id, notifyKey);
+      const { openScreen } = await import("@/lib/nav/open");
+      await openScreen(bot, ctx, "settings.notify", { userId: user.id });
       return;
     }
     if (data.startsWith("ns:t:")) {
@@ -47,7 +58,6 @@ export function registerNotificationSettings(bot: Bot): void {
         await showNotificationSettings(bot, ctx);
         return;
       }
-      const user = await userFromCtx(ctx);
       await toggleNotificationPref(user.id, key);
       await showNotificationSettings(bot, ctx);
     }

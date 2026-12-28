@@ -7,7 +7,9 @@ import { previewText } from "@/owner-panel/present";
 import { parsePrice, saveManualSignal, validateDraft } from "@/owner-panel/signals";
 import { audienceChatIds, queueOwnerBroadcast, broadcastProgress } from "@/owner-panel/broadcast";
 import { grantUserVip, setUserBanned, findUsers } from "@/owner-panel/users";
-import { updateReferralPercent, setPublishMode } from "@/owner-panel/settings";
+import { saveCopyVariantRow, setPublishMode, updateReferralPercent, upsertEmojiPool } from "@/owner-panel/settings";
+import { notificationSettingsScreen } from "@/owner-panel/notifications";
+import { importEmojiPack } from "@/lib/emoji/import";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import { loadOwnerPanelCopy } from "@/owner-panel/copy";
 import { sqlOne } from "@/lib/db";
@@ -35,6 +37,8 @@ describe("owner panel", () => {
       await renderPanelScreen({ screen: "set:card", back: "set" }),
       await renderPanelScreen({ screen: "set:pub", back: "set" }),
       await renderPanelScreen({ screen: "set:copy", back: "set" }),
+      await renderPanelScreen({ screen: "set:emoji", back: "set" }),
+      await renderPanelScreen({ screen: "set:menu", back: "set" }),
       await renderPanelScreen({ screen: "usr", back: "home" }),
       await deniedScreen(),
     ];
@@ -106,5 +110,40 @@ describe("owner panel", () => {
     expect((await loadSignalSettings()).publishMode).toBe("manual");
     const view = await renderPanelScreen({ screen: "usr:v:88103", back: "usr" });
     expect(view.buttons).toEqual(expect.arrayContaining(["Grant VIP", "Extend VIP", "Revoke VIP", "Ban"]));
+  });
+
+  it("edits emoji_map pools and copy_variants rows", async () => {
+    await importEmojiPack({
+      setName: "OwnerPanelPack",
+      title: "Owner panel",
+      stickers: [{ custom_emoji_id: "9001", emoji: "👋", format: "static" }],
+    });
+    await upsertEmojiPool("welcome", "9001", 3);
+    const pool = await sqlOne<{ weight: number }>(
+      "select weight from emoji_map where key = 'welcome' and custom_emoji_id = '9001'",
+    );
+    expect(pool?.weight).toBe(3);
+    await saveCopyVariantRow("welcome", "owner-a", "Hello from the desk");
+    const variant = await sqlOne<{ body: string }>(
+      "select body from copy_variants where situation = 'welcome' and variant_id = 'owner-a'",
+    );
+    expect(variant?.body).toBe("Hello from the desk");
+    const emojiScreen = await renderPanelScreen({ screen: "set:emoji", back: "set" });
+    expect(emojiScreen.html).toContain("welcome");
+    expect(emojiScreen.html).toContain("9001");
+    const copyScreen = await renderPanelScreen({ screen: "set:copy", back: "set" });
+    expect(copyScreen.html).toContain("welcome");
+  });
+
+  it("exposes the Me settings notification screen for hub navigation", async () => {
+    const user = await upsertTelegramUser({ telegramUserId: 88104, firstName: "Prefs" });
+    const linked = await notificationSettingsScreen({ userId: user.id });
+    expect(linked.html).toContain("Notifications");
+    expect(linked.buttons.flat().some((button) => button.callback_data === "notify:promos")).toBe(true);
+    const stored = await sqlOne<{ notify_promos: boolean }>(
+      "select notify_promos from user_desk_prefs where user_id = $1",
+      [user.id],
+    );
+    expect(stored).toBeNull();
   });
 });

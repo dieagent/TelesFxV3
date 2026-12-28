@@ -1,6 +1,12 @@
 import { InlineKeyboard } from "grammy";
 import { escapeHtml } from "@/lib/bot/format";
-import { formatIst } from "@/notifications/time";
+import { formatDeskTime } from "@/lib/time/display";
+
+function formatIst(value: string | Date | null | undefined): string {
+  if (!value) return "—";
+  const formatted = formatDeskTime(value, "Asia/Kolkata");
+  return formatted === "time unavailable" ? "—" : formatted;
+}
 import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { loadOwnerStats, recentReferralRows } from "@/owner-panel/stats";
 import { historySignals, openSignals, pendingSignals, renderSignalPreview, signalDetail } from "@/owner-panel/signals";
@@ -452,18 +458,66 @@ export async function settingsJsonScreen(title: string, value: unknown, back = "
   );
 }
 
-export async function settingsCopyScreen(): Promise<PanelScreen> {
+export async function settingsMenuScreen(): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   const snap = await settingsSnapshot();
-  const keyboard = new InlineKeyboard();
-  for (const key of ["menu.main", "signal.list_active", "admin.denied", "settings.notifications"]) {
-    keyboard.text(key, `op:set:ck:${key}`).row();
-  }
-  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
   return screen(
-    `<h2>${escapeHtml(t(copy, "settings_copy"))}</h2><p>Pick a copy key, then send the replacement body.</p>${table(["Variant"], Object.entries(snap.variants as Record<string, string>).map(([key, value]) => [`${key}: ${value}`]))}`,
-    keyboard,
+    `<h2>${escapeHtml(t(copy, "settings_menu"))}</h2><pre>${escapeHtml(JSON.stringify(snap.menu, null, 2))}</pre><p>${escapeHtml(t(copy, "settings_json_prompt"))}</p><details><summary>Stored menu</summary><p>This editor writes the existing menu_config setting used by hub navigation.</p></details>`,
+    nav(copy, "op:set"),
   );
+}
+
+export async function settingsEmojiScreen(): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const pools = await settingsSnapshot().then((snap) => snap.emoji);
+  const library = await (await import("@/owner-panel/settings")).listEmojiLibrary();
+  const keyboard = new InlineKeyboard();
+  const keys = [...new Set(pools.map((row) => row.key))].slice(0, 8);
+  for (const key of keys) keyboard.text(key, `op:set:ek:${key}`).row();
+  keyboard.text("Add pool row", "op:set:ea").row();
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
+  const html = [
+    `<h2>${escapeHtml(t(copy, "settings_emoji"))}</h2>`,
+    pools.length
+      ? table(["Key", "Emoji", "Id", "Weight"], pools.slice(0, 12).map((row) => [row.key, row.emoji ?? "—", row.custom_emoji_id, String(row.weight)]))
+      : `<p>No emoji_map rows yet. Import a pack with /emojipack, then add a pool row.</p>`,
+    `<details><summary>Library sample</summary><p>${library.map((row) => `${escapeHtml(row.emoji)} ${escapeHtml(row.custom_emoji_id)}`).join("<br>") || "Library is empty."}</p></details>`,
+    `<p>Send <code>key custom_emoji_id weight</code> to add or update a pool row.</p>`,
+  ].join("");
+  return screen(html, keyboard);
+}
+
+export async function settingsCopyScreen(): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const situations = await (await import("@/owner-panel/settings")).listCopySituations();
+  const variants = await (await import("@/owner-panel/settings")).listCopyVariants();
+  const keyboard = new InlineKeyboard();
+  for (const row of situations.slice(0, 8)) keyboard.text(`${row.situation} (${row.n})`, `op:set:cs:${row.situation}`).row();
+  keyboard.text("Add variant", "op:set:ca").row();
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
+  const html = [
+    `<h2>${escapeHtml(t(copy, "settings_copy"))}</h2>`,
+    variants.length
+      ? table(["Situation", "Variant", "On"], variants.slice(0, 12).map((row) => [row.situation, row.variant_id, row.enabled ? "yes" : "no"]))
+      : `<p>No copy_variants rows yet. Add a situation and variant body.</p>`,
+    `<details><summary>Rotation</summary><p>Enabled variants rotate per chat from the copy_variants table.</p></details>`,
+  ].join("");
+  return screen(html, keyboard);
+}
+
+export async function settingsCopySituationScreen(situation: string): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const variants = (await (await import("@/owner-panel/settings")).listCopyVariants()).filter((row) => row.situation === situation);
+  const keyboard = new InlineKeyboard();
+  for (const row of variants.slice(0, 8)) {
+    keyboard.text(`${row.variant_id} · ${row.enabled ? "on" : "off"}`, `op:set:ct:${situation}:${row.variant_id}`).row();
+  }
+  keyboard.text("Edit body", `op:set:ce:${situation}`).row();
+  keyboard.text(t(copy, "back"), "op:set:copy").text(t(copy, "home"), "op:home");
+  const html = variants.length
+    ? `<h2>${escapeHtml(situation)}</h2>${variants.map((row) => `<details><summary>${escapeHtml(row.variant_id)}</summary><p>${escapeHtml(row.body)}</p></details>`).join("")}`
+    : `<h2>${escapeHtml(situation)}</h2><p>No variants stored for this situation.</p>`;
+  return screen(html, keyboard);
 }
 
 export async function usersHubScreen(): Promise<PanelScreen> {
@@ -568,12 +622,17 @@ export async function renderPanelScreen(session: PanelSession): Promise<PanelScr
       return settingsPublishScreen();
     case "set:copy":
       return settingsCopyScreen();
+    case "set:emoji":
+      return settingsEmojiScreen();
+    case "set:menu":
+      return settingsMenuScreen();
     case "usr":
       return usersHubScreen();
     default:
       if (session.screen.startsWith("sig:v:")) return signalViewScreen(session.screen.slice(6));
       if (session.screen.startsWith("usr:v:")) return userViewScreen(Number(session.screen.slice(6)));
       if (session.screen.startsWith("bc:st:")) return broadcastProgressScreen(session.screen.slice(6));
+      if (session.screen.startsWith("set:cs:")) return settingsCopySituationScreen(session.screen.slice(7));
       if (session.screen === "usr:res") return usersResultScreen(session.userQuery ?? "");
       return homeScreen();
   }
