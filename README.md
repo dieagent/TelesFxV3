@@ -7,7 +7,7 @@ Premium Telegram trading-intelligence and signal-distribution bot for TELES ADS.
 - Telegram webhook bot with onboarding, rich/HTML menus, referrals, alerts, academy, calendar, news, and an owner desk
 - Provider-agnostic XAUUSD market data, defaulting to the live biquote feed with a Swissquote quote cross-check
 - Genuine candlestick PNG charts from provider candles
-- Deterministic indicators, structure, risk validation, and signal lifecycle rules
+- Deterministic multi-timeframe signal engine, publication gate, owner approval, monitor, verified stats, and backtest harness
 - Owner dashboard that reads stored rows only
 - Schema for membership, commissions, broadcasts, and audit logs
 

@@ -29,3 +29,82 @@ export function structureBias(swings: Swing[]): "bullish" | "bearish" | "neutral
   if (lowerHigh && lowerLow) return "bearish";
   return "neutral";
 }
+
+export type StructureEvent = {
+  kind: "BOS" | "CHOCH";
+  direction: "bullish" | "bearish";
+  level: number;
+  time: string;
+};
+
+export function lastSwing(swings: Swing[], kind: "high" | "low"): Swing | null {
+  return [...swings].reverse().find((swing) => swing.kind === kind) ?? null;
+}
+
+export function detectStructureEvent(
+  candles: Candle[],
+  swings: Swing[],
+  priorBias: "bullish" | "bearish" | "neutral",
+): StructureEvent | null {
+  const closed = candles.filter((candle) => candle.complete);
+  const last = closed.at(-1);
+  if (!last) return null;
+  const swingHigh = lastSwing(swings, "high");
+  const swingLow = lastSwing(swings, "low");
+  if (swingHigh && last.close > swingHigh.price) {
+    return {
+      kind: priorBias === "bearish" ? "CHOCH" : "BOS",
+      direction: "bullish",
+      level: swingHigh.price,
+      time: last.openTime,
+    };
+  }
+  if (swingLow && last.close < swingLow.price) {
+    return {
+      kind: priorBias === "bullish" ? "CHOCH" : "BOS",
+      direction: "bearish",
+      level: swingLow.price,
+      time: last.openTime,
+    };
+  }
+  return null;
+}
+
+export function equalLevels(prices: number[], tolerance: number): number[][] {
+  const groups: number[][] = [];
+  const used = new Set<number>();
+  for (let i = 0; i < prices.length; i += 1) {
+    if (used.has(i)) continue;
+    const group = [prices[i]];
+    used.add(i);
+    for (let j = i + 1; j < prices.length; j += 1) {
+      if (used.has(j)) continue;
+      if (Math.abs(prices[j] - prices[i]) <= tolerance) {
+        group.push(prices[j]);
+        used.add(j);
+      }
+    }
+    if (group.length >= 2) groups.push(group);
+  }
+  return groups;
+}
+
+export function rangeBounds(candles: Candle[], lookback = 20): { high: number; low: number; width: number } | null {
+  const closed = candles.filter((candle) => candle.complete).slice(-lookback);
+  if (closed.length < 8) return null;
+  const high = Math.max(...closed.map((candle) => candle.high));
+  const low = Math.min(...closed.map((candle) => candle.low));
+  return { high, low, width: high - low };
+}
+
+export function isRejectionCandle(candle: Candle, side: "support" | "resistance"): boolean {
+  const range = candle.high - candle.low;
+  if (range <= 0) return false;
+  const body = Math.abs(candle.close - candle.open);
+  if (side === "support") {
+    const lowerWick = Math.min(candle.open, candle.close) - candle.low;
+    return lowerWick >= range * 0.4 && candle.close >= candle.open && body <= range * 0.6;
+  }
+  const upperWick = candle.high - Math.max(candle.open, candle.close);
+  return upperWick >= range * 0.4 && candle.close <= candle.open && body <= range * 0.6;
+}

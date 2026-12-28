@@ -35,6 +35,17 @@ export function isQuoteStale(quote: Quote, maxAgeSeconds: number, now = Date.now
   return quoteAgeSeconds(quote, now) > maxAgeSeconds;
 }
 
+export function isExpectedMarketGap(previousOpen: string, nextOpen: string, timeframe: Timeframe): boolean {
+  const prev = new Date(previousOpen);
+  const next = new Date(nextOpen);
+  const gap = next.getTime() - prev.getTime();
+  if (gap <= STEP_MS[timeframe] * 3) return false;
+  const prevDay = prev.getUTCDay();
+  const nextDay = next.getUTCDay();
+  const weekendOrHoliday = (prevDay === 4 || prevDay === 5 || prevDay === 6) && (nextDay === 0 || nextDay === 1);
+  return weekendOrHoliday && gap <= 96 * 3_600_000;
+}
+
 export function validateCandles(candles: Candle[], timeframe: Timeframe): string[] {
   const issues: string[] = [];
   const seen = new Set<string>();
@@ -51,7 +62,7 @@ export function validateCandles(candles: Candle[], timeframe: Timeframe): string
     seen.add(candle.openTime);
     if (i > 0) {
       const gap = Date.parse(candle.openTime) - Date.parse(ordered[i - 1].openTime);
-      if (gap > STEP_MS[timeframe] * 3 && timeframe !== "D1") {
+      if (gap > STEP_MS[timeframe] * 3 && timeframe !== "D1" && !isExpectedMarketGap(ordered[i - 1].openTime, candle.openTime, timeframe)) {
         issues.push(`gap before ${candle.openTime}`);
       }
     }
