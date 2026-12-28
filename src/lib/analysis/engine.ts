@@ -45,7 +45,7 @@ export function summarizeEvidence(frames: TimeframeEvidence[]): string {
   const lines = frames.map((frame) => {
     const rsiText = frame.rsi === null ? "RSI n/a" : `RSI ${frame.rsi.toFixed(1)}`;
     const adxText = frame.adx === null ? "ADX n/a" : `ADX ${frame.adx.toFixed(1)}`;
-    return `${frame.timeframe}: ${frame.bias}, close ${frame.close.toFixed(3)}, ${rsiText}, ${adxText}`;
+    return `${frame.timeframe}: ${frame.bias}, close ${frame.close.toFixed(2)}, ${rsiText}, ${adxText}`;
   });
   lines.push(`Session: ${sessionLabel()}`);
   return lines.join("\n");

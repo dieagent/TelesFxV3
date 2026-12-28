@@ -189,8 +189,8 @@ export function evaluateTrendContinuation(ctx: StrategyContext): StrategyOutcome
     atr: m15e.atr,
     extraTarget: extra,
     invalidation: direction === "LONG"
-      ? `H1 close below pullback swing ${swing.price.toFixed(3)}`
-      : `H1 close above pullback swing ${swing.price.toFixed(3)}`,
+      ? `H1 close below pullback swing ${swing.price.toFixed(2)}`
+      : `H1 close above pullback swing ${swing.price.toFixed(2)}`,
     reasonCodes: [
       direction === "LONG" ? "H4_BULLISH_STRUCTURE" : "H4_BEARISH_STRUCTURE",
       direction === "LONG" ? "H1_CLOSE_ABOVE_EMA50" : "H1_CLOSE_BELOW_EMA50",
@@ -245,7 +245,7 @@ export function evaluatePullbackEntry(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? h1e.lastSwingHigh : h1e.lastSwingLow,
-    invalidation: direction === "LONG" ? `H1 close through pullback origin ${origin.toFixed(3)}` : `H1 close through pullback origin ${origin.toFixed(3)}`,
+    invalidation: direction === "LONG" ? `H1 close through pullback origin ${origin.toFixed(2)}` : `H1 close through pullback origin ${origin.toFixed(2)}`,
     reasonCodes: [
       direction === "LONG" ? "H1_BULLISH_TREND" : "H1_BEARISH_TREND",
       "PULLBACK_EMA_ZONE",
@@ -298,7 +298,7 @@ export function evaluateBreakoutRetest(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? bounds.high + bounds.width : bounds.low - bounds.width,
-    invalidation: direction === "LONG" ? `H1 close back below ${level.toFixed(3)}` : `H1 close back above ${level.toFixed(3)}`,
+    invalidation: direction === "LONG" ? `H1 close back below ${level.toFixed(2)}` : `H1 close back above ${level.toFixed(2)}`,
     reasonCodes: [
       direction === "LONG" ? "H1_BULL_BREAK" : "H1_BEAR_BREAK",
       "RETEST_HELD",
@@ -350,7 +350,7 @@ export function evaluateLiquiditySweep(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? h1e.lastSwingHigh : h1e.lastSwingLow,
-    invalidation: direction === "LONG" ? `Close below sweep low ${extreme.toFixed(3)}` : `Close above sweep high ${extreme.toFixed(3)}`,
+    invalidation: direction === "LONG" ? `Close below sweep low ${extreme.toFixed(2)}` : `Close above sweep high ${extreme.toFixed(2)}`,
     reasonCodes: [
       direction === "LONG" ? "EQUAL_LOWS_SWEPT" : "EQUAL_HIGHS_SWEPT",
       "CLOSE_BACK_INSIDE",
@@ -410,7 +410,7 @@ export function evaluateRangeBound(ctx: StrategyContext): StrategyOutcome {
     tp3: null,
     rewardRisk: Math.round(rewardRisk * 100) / 100,
     confidence: confidenceScore([h1e.adx <= ctx.adxRangeMax, nearLow || nearHigh, rejection, bounds.width >= h1e.atr * 1.2]),
-    invalidation: direction === "LONG" ? `H1 close below range low ${bounds.low.toFixed(3)}` : `H1 close above range high ${bounds.high.toFixed(3)}`,
+    invalidation: direction === "LONG" ? `H1 close below range low ${bounds.low.toFixed(2)}` : `H1 close above range high ${bounds.high.toFixed(2)}`,
     reasonCodes: ["ADX_RANGE", direction === "LONG" ? "RANGE_LOW_REJECTION" : "RANGE_HIGH_REJECTION"],
     evidence: { bounds, h1: h1e, session: sessionLabel(ctx.now) },
   };

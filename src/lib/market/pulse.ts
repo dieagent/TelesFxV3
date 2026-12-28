@@ -1,9 +1,10 @@
 import { formatPrice } from "@/lib/bot/format";
 import { goldMarketClock } from "@/lib/market/hours";
-import { loadCandles, loadQuote } from "@/lib/market/service";
+import { loadMarketSnapshotView } from "@/lib/market/views";
 import type { Quote } from "@/lib/market/types";
 import { sessionLabel } from "@/lib/sessions";
 import { formatDeskTime, relativeAge } from "@/lib/time/display";
+import type { MarketDataStatus } from "@/lib/market/status";
 
 export type MarketPulse = {
   quote: Quote | null;
@@ -19,83 +20,71 @@ export type MarketPulse = {
   changePct: string | null;
   closed: boolean;
   delayed: boolean;
+  dataStatus: MarketDataStatus | "unavailable";
 };
 
 export async function loadMarketPulse(timeZone = "Asia/Kolkata"): Promise<MarketPulse> {
   const clock = goldMarketClock();
-  let quote: Quote | null = null;
-  let delayed = false;
   try {
-    const loaded = await loadQuote();
-    quote = loaded.quote;
-    delayed = loaded.stale;
+    const snapshot = await loadMarketSnapshotView();
+    const price = snapshot.price ?? "unavailable";
+    const closed = snapshot.status === "market_closed" || clock.closed;
+    const delayed = snapshot.status === "delayed";
+    const direction = snapshot.raw.change == null ? "flat" : snapshot.raw.change > 0 ? "up" : snapshot.raw.change < 0 ? "down" : "flat";
+    const status = snapshot.statusLabel;
+    const statusLine = closed
+      ? `Market closed, last price ${price}`
+      : delayed
+        ? `${price} · Delayed`
+        : `${price} · Live · ${snapshot.session}`;
+    return {
+      quote: {
+        provider: snapshot.source.split("/")[0] ?? "market",
+        symbol: "XAUUSD",
+        bid: snapshot.raw.bid,
+        ask: snapshot.raw.ask,
+        mid: snapshot.raw.mid,
+        spread: snapshot.raw.spread,
+        sourceTimestamp: snapshot.raw.sourceTimestamp,
+        receivedAt: snapshot.raw.sourceTimestamp,
+        sourceLabel: snapshot.source,
+        stale: snapshot.status !== "live",
+      },
+      price,
+      direction,
+      session: snapshot.session,
+      status,
+      statusLine,
+      updated: snapshot.updatedCombined
+        ?? `${relativeAge(snapshot.raw.sourceTimestamp)} · ${formatDeskTime(snapshot.raw.sourceTimestamp, timeZone)}`,
+      dayHigh: snapshot.dayHigh,
+      dayLow: snapshot.dayLow,
+      change: snapshot.change,
+      changePct: snapshot.changePct,
+      closed,
+      delayed,
+      dataStatus: snapshot.status,
+    };
   } catch {
-    quote = null;
-  }
-
-  const stats = await dayStats().catch(() => null);
-  const session = sessionLabel();
-  if (!quote) {
     return {
       quote: null,
       price: "unavailable",
       direction: "flat",
-      session,
+      session: sessionLabel(),
       status: clock.closed ? "Market closed" : "Price unavailable",
       statusLine: clock.closed ? "Market closed" : "Price feed is quiet",
       updated: "update time unavailable",
-      dayHigh: stats?.high ?? null,
-      dayLow: stats?.low ?? null,
-      change: stats?.change ?? null,
-      changePct: stats?.changePct ?? null,
+      dayHigh: null,
+      dayLow: null,
+      change: null,
+      changePct: null,
       closed: clock.closed,
       delayed: true,
+      dataStatus: "unavailable",
     };
   }
-
-  const price = formatPrice(quote.mid);
-  const direction = quote.direction === "DOWN" ? "down" : quote.direction === "UP" ? "up" : stats?.direction ?? "flat";
-  let status = "Live";
-  if (clock.closed) status = "Market closed, last price";
-  else if (delayed) status = relativeAge(quote.sourceTimestamp);
-  const statusLine = clock.closed
-    ? `Market closed, last price ${price}`
-    : delayed
-      ? `${price} · ${relativeAge(quote.sourceTimestamp)}`
-      : `${price} · Live · ${session}`;
-
-  return {
-    quote,
-    price,
-    direction,
-    session,
-    status,
-    statusLine,
-    updated: `${relativeAge(quote.sourceTimestamp)} · ${formatDeskTime(quote.sourceTimestamp, timeZone)}`,
-    dayHigh: stats?.high ?? (quote.dayHigh != null ? formatPrice(quote.dayHigh) : null),
-    dayLow: stats?.low ?? (quote.dayLow != null ? formatPrice(quote.dayLow) : null),
-    change: stats?.change ?? null,
-    changePct: stats?.changePct ?? (quote.dayChangePct != null ? `${quote.dayChangePct.toFixed(2)}%` : null),
-    closed: clock.closed,
-    delayed,
-  };
 }
 
-async function dayStats(): Promise<{ high: string; low: string; change: string; changePct: string; direction: string } | null> {
-  const { candles } = await loadCandles("H1", 30);
-  const usable = candles.filter((candle) => Number.isFinite(candle.high) && Number.isFinite(candle.low));
-  if (usable.length < 2) return null;
-  const high = Math.max(...usable.map((candle) => candle.high));
-  const low = Math.min(...usable.map((candle) => candle.low));
-  const first = usable[0].open;
-  const last = usable.at(-1)?.close ?? first;
-  const change = last - first;
-  const pct = first ? (change / first) * 100 : 0;
-  return {
-    high: formatPrice(high),
-    low: formatPrice(low),
-    change: `${change >= 0 ? "+" : ""}${formatPrice(change)}`,
-    changePct: `${pct >= 0 ? "+" : ""}${pct.toFixed(2)}%`,
-    direction: change > 0 ? "up" : change < 0 ? "down" : "flat",
-  };
+export function pulsePrice(value: number | null | undefined): string {
+  return formatPrice(value);
 }

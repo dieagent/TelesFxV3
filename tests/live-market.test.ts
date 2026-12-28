@@ -13,6 +13,10 @@ describe.skipIf(!live)("live market feeds", () => {
     expect(quote.sourceTimestamp).toBeTruthy();
     const candles = await provider.getCandles("XAUUSD", "M15", 20);
     expect(candles.length).toBeGreaterThan(5);
+    for (const timeframe of ["M5", "M15", "M30", "H1", "H4", "D1"] as const) {
+      const frame = await provider.getCandles("XAUUSD", timeframe, 5);
+      expect(frame.length).toBeGreaterThan(1);
+    }
     const png = await renderCandleChart({
       symbol: "XAUUSD",
       timeframe: "M15",

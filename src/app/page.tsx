@@ -1,13 +1,13 @@
 import { sqlOne } from "@/lib/db";
-import { loadQuote } from "@/lib/market/service";
+import { loadMarketSnapshotView } from "@/lib/market/views";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   let quoteLine = "Market quote unavailable.";
   try {
-    const { quote, stale, disagreement } = await loadQuote();
-    quoteLine = `XAUUSD mid ${quote.mid.toFixed(3)} · bid ${quote.bid?.toFixed(3) ?? "n/a"} · ask ${quote.ask?.toFixed(3) ?? "n/a"} · ${quote.sourceTimestamp} · ${quote.provider}/${quote.sourceLabel}${stale ? " · stale" : ""}${disagreement ? " · cross-check disagreement" : ""}`;
+    const snapshot = await loadMarketSnapshotView();
+    quoteLine = `XAUUSD mid ${snapshot.price ?? "n/a"} · bid ${snapshot.bid ?? "n/a"} · ask ${snapshot.ask ?? "n/a"} · ${snapshot.updatedCombined ?? snapshot.updatedAt ?? ""} · ${snapshot.source} · ${snapshot.statusLabel}`;
   } catch (error) {
     quoteLine = `Market quote unavailable: ${error instanceof Error ? error.message : "error"}`;
   }

@@ -57,7 +57,7 @@ const CARD_KINDS = [
   "result",
 ] as const;
 
-const USER_COMMANDS = ["/start", "/menu", "/price", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/claim deadbeef"];
+const USER_COMMANDS = ["/start", "/menu", "/price", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/notifications", "/claim deadbeef"];
 const OWNER_COMMANDS = [
   "/copilot summarise desk counts",
   "/cardpreview price",
@@ -77,6 +77,7 @@ const OWNER_COMMANDS = [
   "/emojipack",
   "/emojis",
   "/emojiset brand.gold",
+  "/panel",
 ];
 
 function lastInvoicePayload(calls: Array<{ method: string; payload: Record<string, unknown> }>): string | null {
@@ -107,7 +108,7 @@ function writeBugsMarkdown(bugs: Bug[]): void {
     "",
     "## Harness",
     "",
-    "The suite posts real-shaped Telegram updates to `/api/telegram/webhook` with a mocked Bot API. It covers commands, a `/start` button crawl, old-message callbacks, `/start ref_X` and `/start vip`, Stars checkout, custom emoji import, photos, group and channel updates, owner vs member denial, AI off vs on, VIP purchase/expiry, referral credit/payout, signal publish/TP/SL, all 11 cards, and `/cardedit` `/cardpreview` `/cardsave` `/emojipack`.",
+    "The suite posts real-shaped Telegram updates to `/api/telegram/webhook` with a mocked Bot API. It covers commands, a `/start` button crawl, old-message callbacks, `/start ref_X` and `/start vip`, Stars checkout, custom emoji import, photos, group and channel updates, owner vs member denial, AI off vs on, VIP purchase/expiry, referral credit/payout, signal publish/TP/SL, all 11 cards, and `/cardedit` `/cardpreview` `/cardsave` `/emojipack` `/panel` `/notifications`.",
     "",
     "## Fixed in this change",
     "",

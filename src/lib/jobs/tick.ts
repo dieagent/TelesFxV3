@@ -120,6 +120,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
       monitor = { error: error instanceof Error ? error.message : "monitor_error" };
     }
     const broadcast = await drainBroadcastQueue(transport);
+    let marketOpenNotices = 0;
+    try {
+      const { maybeNotifyMarketOpen } = await import("@/notifications/market-open");
+      marketOpenNotices = await maybeNotifyMarketOpen();
+    } catch {
+      marketOpenNotices = 0;
+    }
     let logSent = 0;
     if (await resolveBotToken()) {
       const bot = getBot();
@@ -152,6 +159,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       engine,
       monitor,
       broadcast,
+      marketOpenNotices,
       ownerLogSent: logSent,
       membership,
     };
