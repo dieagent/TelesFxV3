@@ -1,16 +1,11 @@
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { keyboardFromCopy } from "@/lib/copy/keyboard";
-import { fallbackHtml, legacyHtmlToRich, richButtonsHtml, stripCustomEmoji } from "@/lib/copy/rich";
 import { renderCopy } from "@/lib/copy/store";
-import { fillTemplate } from "@/lib/copy/render";
-import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyLists, CopyValues } from "@/lib/copy/types";
-import { resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
-import { enqueueOwnerLog } from "@/lib/owner-log";
-import { safeErrorMessage } from "@/lib/telegram/redact";
+import { resolveButtonIcons } from "@/lib/emoji/resolve";
 import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
-
-let customEmojiFallbackLogged = false;
+import { sendRichDesk } from "@/copy/sendRich";
+import { renderRich } from "@/copy/renderRich";
 
 export async function sendCopy(
   bot: Bot,
@@ -41,32 +36,15 @@ export async function sendCopyToChat(
   ephemeral?: { callback_query_id: string },
   thread: ThreadParams = {},
 ): Promise<void> {
-  const rendered = await renderPrepared(key, values, lists, locale, extra, String(chatId));
-  try {
-    await bot.api.sendRichMessage(chatId, { html: rendered.richHtml }, {
-      ephemeral_message_parameters: ephemeral,
-      ...thread,
-    });
-    return;
-  } catch (error) {
-    console.error("sendRichMessage failed", key, safeErrorMessage(error));
-    if (isCustomEmojiError(error)) {
-      await noteCustomEmojiFallback(error);
-      try {
-        await bot.api.sendRichMessage(chatId, { html: stripCustomEmoji(rendered.richHtml) }, {
-          ephemeral_message_parameters: ephemeral,
-          ...thread,
-        });
-        return;
-      } catch (retryError) {
-        console.error("sendRichMessage retry failed", key, safeErrorMessage(retryError));
-      }
-    }
-  }
-
-  await bot.api.sendMessage(chatId, rendered.fallbackHtml, {
-    parse_mode: "HTML",
-    reply_markup: rendered.keyboard,
+  const prepared = await renderPrepared(key, values, lists, locale, extra, String(chatId));
+  await sendRichDesk(bot, chatId, {
+    situation: key,
+    chatId,
+    values,
+    lists,
+    buttons: prepared.buttons,
+    fallbackHtml: prepared.fallbackHtml,
+  }, {
     ephemeral_message_parameters: ephemeral,
     ...thread,
   });
@@ -80,32 +58,23 @@ async function renderPrepared(
   extra?: InlineKeyboard,
   chatId = "global",
 ) {
-  const base = await renderCopy(key, values, lists, locale);
-  const picked = await pickCopyVariant(key, chatId, base.text);
-  const rendered = picked.body === base.text ? base : { ...base, text: fillTemplate(picked.body, values, { html: true }) };
-  const withEmoji = await resolveEmojiHtml(rendered.text);
-  const richBody = legacyHtmlToRich(withEmoji);
-  const iconKeys = rendered.buttons.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
+  let fallbackHtml = `<h3>{e:gold} TELES FX V3</h3><p>Desk update.</p>`;
+  let buttons: Awaited<ReturnType<typeof renderCopy>>["buttons"] = [];
+  try {
+    const base = await renderCopy(key, values, lists, locale);
+    fallbackHtml = base.text;
+    buttons = base.buttons;
+  } catch {
+    // Situation-only keys live in copy_variants and do not need a catalog row.
+  }
+  const rendered = await renderRich(key, { chatId, values, lists, buttons: extra ? undefined : buttons, fallbackHtml });
+  const iconKeys = buttons.flatMap((row) => row.map((button) => button.icon_key).filter((item): item is string => Boolean(item)));
   const icons = await resolveButtonIcons(iconKeys);
-  const buttonsHtml = richBody.includes("<tg-button-row") ? "" : richButtonsHtml(rendered.buttons, icons);
-  const richHtml = `${richBody}${buttonsHtml}`;
-  const keyboard = extra ?? keyboardFromCopy(rendered.buttons, icons);
   return {
-    richHtml,
-    fallbackHtml: fallbackHtml(richHtml),
-    keyboard,
+    fallbackHtml: rendered.html,
+    buttons: extra ? [] : buttons,
+    keyboard: extra ?? keyboardFromCopy(buttons, icons),
   };
-}
-
-function isCustomEmojiError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message.toLowerCase() : "";
-  return message.includes("emoji") || message.includes("entity") || message.includes("premium");
-}
-
-async function noteCustomEmojiFallback(error: unknown): Promise<void> {
-  if (customEmojiFallbackLogged) return;
-  customEmojiFallbackLogged = true;
-  await enqueueOwnerLog("errors", `Custom emoji was rejected, so the desk fell back to plain unicode. ${safeErrorMessage(error)}`);
 }
 
 export async function copyCaption(

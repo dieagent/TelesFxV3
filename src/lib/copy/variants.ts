@@ -3,6 +3,8 @@ import { sql, sqlOne } from "@/lib/db";
 const KEEP = 4;
 
 export async function pickCopyVariant(situation: string, chatId: string, fallback: string): Promise<{ variantId: string; body: string }> {
+  const { ensureCopyVariantsSeeded } = await import("@/copy/seed");
+  await ensureCopyVariantsSeeded();
   const rows = await sql<{ variant_id: string; body: string }>(
     "select variant_id, body from copy_variants where situation = $1 and enabled = true order by variant_id",
     [situation],
