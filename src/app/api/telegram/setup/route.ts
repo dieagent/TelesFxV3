@@ -28,9 +28,8 @@ export async function POST(request: Request) {
     { command: "menu", description: "Main menu" },
     { command: "alert", description: "Create a price alert" },
   ]);
-  await bot.api.setMySettings({
-    has_topics_enabled: true,
-    has_topic_sidebar: true,
-  });
-  return NextResponse.json({ ok: true, allowed_updates: allowed, topics: true });
+  const { disablePrivateChatTopics, deleteBotCreatedPrivateTopics } = await import("@/lib/bot/topics");
+  await disablePrivateChatTopics(bot);
+  const deletedTopics = await deleteBotCreatedPrivateTopics(bot);
+  return NextResponse.json({ ok: true, allowed_updates: allowed, topics: false, deletedTopics });
 }

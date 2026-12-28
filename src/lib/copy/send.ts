@@ -6,6 +6,7 @@ import type { CopyLists, CopyValues } from "@/lib/copy/types";
 import { resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { enqueueOwnerLog } from "@/lib/owner-log";
 import { safeErrorMessage } from "@/lib/telegram/redact";
+import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
 
 let customEmojiFallbackLogged = false;
 
@@ -24,7 +25,7 @@ export async function sendCopy(
     ctx.callbackQuery && ctx.chat?.type !== "private"
       ? { callback_query_id: ctx.callbackQuery.id }
       : undefined;
-  await sendCopyToChat(bot, chatId, key, values, lists, locale, extra, ephemeral);
+  await sendCopyToChat(bot, chatId, key, values, lists, locale, extra, ephemeral, threadParams(ctx));
 }
 
 export async function sendCopyToChat(
@@ -36,11 +37,13 @@ export async function sendCopyToChat(
   locale = "en",
   extra?: InlineKeyboard,
   ephemeral?: { callback_query_id: string },
+  thread: ThreadParams = {},
 ): Promise<void> {
   const rendered = await renderPrepared(key, values, lists, locale, extra);
   try {
     await bot.api.sendRichMessage(chatId, { html: rendered.richHtml }, {
       ephemeral_message_parameters: ephemeral,
+      ...thread,
     });
     return;
   } catch (error) {
@@ -50,6 +53,7 @@ export async function sendCopyToChat(
       try {
         await bot.api.sendRichMessage(chatId, { html: stripCustomEmoji(rendered.richHtml) }, {
           ephemeral_message_parameters: ephemeral,
+          ...thread,
         });
         return;
       } catch (retryError) {
@@ -62,6 +66,7 @@ export async function sendCopyToChat(
     parse_mode: "HTML",
     reply_markup: rendered.keyboard,
     ephemeral_message_parameters: ephemeral,
+    ...thread,
   });
 }
 

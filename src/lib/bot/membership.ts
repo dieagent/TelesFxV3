@@ -36,11 +36,11 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
   });
 }
 
-async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?: InlineKeyboard) {
+async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?: InlineKeyboard, thread: { message_thread_id?: number; direct_messages_topic_id?: number } = {}) {
   try {
-    await bot.api.sendRichMessage(chatId, { html }, keyboard ? { reply_markup: keyboard } : undefined);
+    await bot.api.sendRichMessage(chatId, { html }, { ...(keyboard ? { reply_markup: keyboard } : {}), ...thread });
   } catch {
-    await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: keyboard });
+    await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: keyboard, ...thread });
   }
 }
 

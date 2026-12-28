@@ -157,8 +157,9 @@ async function configureBot(token: string): Promise<{ webhookSet: boolean }> {
   });
   await telegramCall(token, "setChatMenuButton", { menu_button: { type: "commands" } });
   await telegramCall(token, "setMySettings", {
-    has_topics_enabled: true,
-    has_topic_sidebar: true,
+    has_topics_enabled: false,
+    has_topic_sidebar: false,
+    allows_users_to_create_topics: false,
   });
   return { webhookSet: true };
 }
