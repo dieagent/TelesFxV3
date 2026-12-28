@@ -22,8 +22,10 @@ export type PublishResult = {
   jobId?: string;
 };
 
-function destinationChats(): number[] {
-  return [env("SIGNAL_CHANNEL_ID"), env("VIP_CHANNEL_ID")]
+async function destinationChats(): Promise<number[]> {
+  const { storedChatId } = await import("@/lib/owner-ids");
+  const signalChannel = (await storedChatId("signal_channel_id")) ?? env("SIGNAL_CHANNEL_ID");
+  return [signalChannel, env("VIP_CHANNEL_ID")]
     .map((value) => Number(value))
     .filter((id) => Number.isFinite(id) && id !== 0);
 }
@@ -41,7 +43,7 @@ export async function publishSignal(
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "publication_disabled" } });
     return { published: false, reason: "publication is disabled" };
   }
-  const channels = destinationChats();
+  const channels = await destinationChats();
   if (!channels.length) {
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "channel_unconfigured" } });
     return { published: false, reason: "signal channel is not configured" };
@@ -133,7 +135,7 @@ export async function publishSignalUpdate(
       }
     }
   }
-  const channels = destinationChats();
+  const channels = await destinationChats();
   const members = await subscribedMemberChatIds();
   await enqueueBroadcast(
     { kind: status.startsWith("TP") || status.includes("STOP") || status === "BREAK_EVEN" ? "signal_result" : "signal_update", signalId: signal.id, publicId: signal.public_id, html },

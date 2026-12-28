@@ -264,7 +264,7 @@ function register(bot: Bot) {
     }
 
     if (data.startsWith("sig:")) {
-      if (!isOwner(ctx.from.id)) {
+      if (!await isOwnerAsync(ctx.from.id)) {
         await ctx.reply("Signal approval is restricted to the owner.");
         return;
       }
@@ -745,7 +745,7 @@ function register(bot: Bot) {
   });
 
   bot.command("signaledit", async (ctx) => {
-    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.from) return;
     const match = ctx.message?.text?.match(/^\/signaledit(?:@\w+)?\s+(TFX-\d{8}-\d{4})\s+entry\s+([0-9.]+)\s+sl\s+([0-9.]+)\s+tp1\s+([0-9.]+)(?:\s+tp2\s+([0-9.]+))?(?:\s+tp3\s+([0-9.]+))?/i);
     if (!match) {
       await ctx.reply("Use /signaledit TFX-YYYYMMDD-0001 entry 2650.5 sl 2644 tp1 2657 tp2 2663 tp3 2670");
