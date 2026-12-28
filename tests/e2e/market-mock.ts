@@ -104,6 +104,10 @@ async function mockedFetch(input: RequestInfo | URL, init?: RequestInit): Promis
         source: "e2e-fixture",
         stale: state.stale,
         marketState: "open",
+        direction: "up",
+        high: state.mid + 8,
+        low: state.mid - 8,
+        dayDiffPercent: 0.24,
       });
     }
     if (url.pathname === "/api/XAUUSD/ohlc" || url.pathname === "/api/XAU/ohlc") {

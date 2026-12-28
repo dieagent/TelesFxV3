@@ -17,9 +17,7 @@ let nextMessageId = 1;
 let nextCallbackId = 1;
 
 export function resetUpdateIds(): void {
-  nextUpdateId = 1;
-  nextMessageId = 1;
-  nextCallbackId = 1;
+  // Keep climbing so a later boot cannot replay a completed telegram_updates id.
 }
 
 export function nextIds() {

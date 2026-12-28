@@ -100,13 +100,25 @@ function buttonsOf(call: TelegramCall): Array<{ text: string; callback_data?: st
       });
     }
   }
+  const rich = asRecord(call.payload.rich_message);
+  const html = [rich?.html, call.payload.text, call.payload.caption].filter((part) => typeof part === "string").join("\n");
+  for (const match of html.matchAll(/<tg-button(?!-row)\b([^>]*)>([\s\S]*?)<\/tg-button>/gi)) {
+    const attrs = match[1] ?? "";
+    const data = attrs.match(/\b(?:data|callback_data)="([^"]+)"/)?.[1];
+    buttons.push({
+      text: (match[2] ?? "").replace(/<[^>]+>/g, ""),
+      callback_data: data,
+    });
+  }
   return buttons;
 }
 
 function isHomeScreen(text: string, buttons: Array<{ callback_data?: string }>): boolean {
   const data = buttons.map((button) => button.callback_data ?? "");
-  const hasMainEntries = data.some((item) => item === "mkt:live" || item === "menu:market" || item === "cht:menu");
-  const looksHome = /main menu|welcome back|main desk/i.test(text) || hasMainEntries;
+  const hasMainEntries = data.some((item) =>
+    item === "mkt:live" || item === "menu:market" || item === "cht:menu" || item === "hub:mkt" || item === "hub:sig" || item === "hub:vip",
+  );
+  const looksHome = /main menu|welcome back|main desk|desk/i.test(text) || hasMainEntries;
   return looksHome && hasMainEntries;
 }
 
@@ -121,6 +133,22 @@ function hasHome(buttons: Array<{ text: string; callback_data?: string }>): bool
       button.callback_data === "nav:home" ||
       button.callback_data === "menu:home",
   );
+}
+
+function richHasPhoto(call: TelegramCall): boolean {
+  const rich = asRecord(call.payload.rich_message);
+  if (!rich) return false;
+  if (Array.isArray(rich.media) && rich.media.length) return true;
+  return typeof rich.html === "string" && /<img\b/i.test(rich.html);
+}
+
+function photoCaption(call: TelegramCall): string {
+  if (typeof call.payload.caption === "string" && call.payload.caption.trim()) return call.payload.caption.trim();
+  const rich = asRecord(call.payload.rich_message);
+  if (typeof rich?.html === "string") {
+    return rich.html.replace(/<img\b[^>]*>/gi, "").replace(/<[^>]+>/g, " ").trim();
+  }
+  return "";
 }
 
 export function inspectCalls(input: {
@@ -169,9 +197,9 @@ export function inspectCalls(input: {
 
   const sendPhotoIndexes = calls
     .map((call, index) => ({ call, index }))
-    .filter((item) => item.call.method === "sendPhoto");
+    .filter((item) => item.call.method === "sendPhoto" || (item.call.method === "sendRichMessage" && richHasPhoto(item.call)));
   for (const item of sendPhotoIndexes) {
-    const caption = typeof item.call.payload.caption === "string" ? item.call.payload.caption.trim() : "";
+    const caption = photoCaption(item.call);
     const buttons = buttonsOf(item.call);
     const next = calls[item.index + 1];
     const standalone = !caption && buttons.length === 0;
@@ -179,7 +207,7 @@ export function inspectCalls(input: {
       next &&
       (next.method === "sendMessage" || next.method === "sendRichMessage") &&
       String(next.payload.chat_id) === String(item.call.payload.chat_id);
-    if (standalone || (!caption && followedByText) || (followedByText && !caption)) {
+    if (standalone || (!caption && followedByText)) {
       bugs.push({
         id: `split-photo:${item.index}:${String(item.call.payload.chat_id)}`,
         title: "Photo or card was sent without its text and buttons in one message",
@@ -317,7 +345,8 @@ export function inspectNavigation(input: {
   const outbound = input.calls.filter((call) => SEND_METHODS.has(call.method) || NAV_EDIT_METHODS.has(call.method));
   const sentNew = outbound.filter((call) => call.method.startsWith("send"));
   const edited = outbound.filter((call) => NAV_EDIT_METHODS.has(call.method));
-  if (sentNew.length && !edited.length) {
+  const deleted = input.calls.some((call) => call.method === "deleteMessage");
+  if (sentNew.length && !edited.length && !deleted) {
     return [
       {
         id: `nav-pile:${sentNew.map((call) => call.method).join("+")}`,

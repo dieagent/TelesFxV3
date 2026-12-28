@@ -210,8 +210,32 @@ function mockResult(method: string, payload: Record<string, unknown>): unknown {
         title: "E2E chat",
         is_forum: true,
       };
-    case "getCustomEmojiStickers":
-      return [];
+    case "getCustomEmojiStickers": {
+      const ids = Array.isArray(payload.custom_emoji_ids) ? payload.custom_emoji_ids : [];
+      return ids.map((id) => ({
+        custom_emoji_id: String(id),
+        emoji: "🔥",
+        set_name: "TelesDeskE2E",
+        type: "custom_emoji",
+        is_animated: false,
+        is_video: false,
+      }));
+    }
+    case "getStickerSet":
+      return {
+        name: String(payload.name ?? "TelesDeskE2E"),
+        title: "Teles Desk E2E",
+        sticker_type: "custom_emoji",
+        stickers: [
+          {
+            custom_emoji_id: "5368324170671202286",
+            emoji: "🔥",
+            type: "custom_emoji",
+            is_animated: false,
+            is_video: false,
+          },
+        ],
+      };
     case "approveChatJoinRequest":
     case "declineChatJoinRequest":
     case "banChatMember":

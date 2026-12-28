@@ -780,6 +780,13 @@ function register(bot: Bot) {
     }, {}, user.locale);
   });
 
+  bot.on("message:photo", async (ctx) => {
+    if (!ctx.from) return;
+    await ctx.reply("Photo received. Open Support if you want the desk to review it.", {
+      reply_markup: { inline_keyboard: [[{ text: "Home", callback_data: "nav:home" }]] },
+    });
+  });
+
   bot.on("message:text", async (ctx) => {
     if (ctx.message.text.startsWith("/")) {
       const sent = await ctx.reply("That command is not on this desk. Open the menu and pick a screen.", {

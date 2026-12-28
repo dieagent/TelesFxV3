@@ -1,5 +1,5 @@
 import { POST as webhookPost } from "@/app/api/telegram/webhook/route";
-import { getBot } from "@/lib/bot/bot";
+import { getBotAsync, resetBot } from "@/lib/bot/bot";
 import { bindTransportBot } from "@/lib/telegram/transport";
 import { sql } from "@/lib/db";
 import { acceptRisk, upsertTelegramUser } from "@/lib/users";
@@ -14,7 +14,6 @@ import {
 import {
   callbackUpdate,
   OWNER,
-  resetUpdateIds,
   textUpdate,
   USER,
   type TgUser,
@@ -82,13 +81,13 @@ export async function bootHarness(options: { ai?: boolean } = {}): Promise<void>
   }
   installMarketMock();
   resetTelegramMock();
-  resetUpdateIds();
-  const bot = getBot();
+  resetBot();
+  await sql("delete from telegram_updates").catch(() => undefined);
+  mockInstalled = false;
+  const bot = await getBotAsync();
   bindTransportBot(bot);
-  if (!mockInstalled) {
-    installTelegramMock(bot);
-    mockInstalled = true;
-  }
+  installTelegramMock(bot);
+  mockInstalled = true;
   await bot.init();
   resetTelegramMock();
 }
@@ -180,15 +179,40 @@ export async function onboard(user: TgUser = USER): Promise<void> {
 
 export function callbackButtons(calls: TelegramCall[]): Array<{ text: string; data: string }> {
   const found: Array<{ text: string; data: string }> = [];
+  const seen = new Set<string>();
+  const push = (text: string, data: string) => {
+    const key = `${text}|${data}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    found.push({ text, data });
+  };
   for (const call of calls) {
     const markup = call.payload.reply_markup as { inline_keyboard?: Array<Array<{ text?: string; callback_data?: string }>> } | undefined;
     for (const row of markup?.inline_keyboard ?? []) {
       for (const button of row) {
-        if (button.callback_data) found.push({ text: button.text ?? "", data: button.callback_data });
+        if (button.callback_data) push(button.text ?? "", button.callback_data);
       }
+    }
+    const rich = call.payload.rich_message as { html?: string } | undefined;
+    const html = [rich?.html, call.payload.text, call.payload.caption].filter((part) => typeof part === "string").join("\n");
+    for (const match of html.matchAll(/<tg-button(?!-row)\b([^>]*)>([\s\S]*?)<\/tg-button>/gi)) {
+      const attrs = match[1] ?? "";
+      const data = attrs.match(/\b(?:data|callback_data)="([^"]+)"/)?.[1];
+      if (data) push(match[2]?.replace(/<[^>]+>/g, "") ?? "", data);
     }
   }
   return found;
+}
+
+export function lastBotMessageId(calls: TelegramCall[]): number | undefined {
+  for (let i = calls.length - 1; i >= 0; i -= 1) {
+    const call = calls[i];
+    if (call.method.startsWith("send") || call.method.startsWith("edit")) {
+      const id = Number((call as TelegramCall & { resultId?: number }).payload.message_id);
+      if (Number.isFinite(id)) return id;
+    }
+  }
+  return undefined;
 }
 
 export async function crawlFromStart(user: TgUser, options: { owner?: boolean; maxPresses?: number } = {}): Promise<{

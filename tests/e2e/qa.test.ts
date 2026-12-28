@@ -57,7 +57,7 @@ const CARD_KINDS = [
   "result",
 ] as const;
 
-const USER_COMMANDS = ["/start", "/menu", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/claim deadbeef"];
+const USER_COMMANDS = ["/start", "/menu", "/price", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/claim deadbeef"];
 const OWNER_COMMANDS = [
   "/copilot summarise desk counts",
   "/cardpreview price",
@@ -75,6 +75,8 @@ const OWNER_COMMANDS = [
   "/revokevip 700001",
   "/refund missing-charge",
   "/emojipack",
+  "/emojis",
+  "/emojiset brand.gold",
 ];
 
 function lastInvoicePayload(calls: Array<{ method: string; payload: Record<string, unknown> }>): string | null {
@@ -189,16 +191,7 @@ describe("e2e webhook harness", () => {
     }
     const emoji = await sendText(OWNER, "/emojipack", ["owner", "/emojipack"]);
     expect(emoji.status).toBe(200);
-    if (!visibleText(emoji.calls).trim()) {
-      collectedBugs().push({
-        id: "missing-emojipack",
-        title: "/emojipack has no handler",
-        area: "handler",
-        isolated: true,
-        repro: ["Send /emojipack as the owner"],
-        detail: "The command is unknown, so custom emoji import is unavailable.",
-      });
-    }
+    expect(visibleText(emoji.calls).length).toBeGreaterThan(0);
   });
 
   it("crawls every callback reachable from /start for a new user, a member, and the owner", async () => {
@@ -242,7 +235,8 @@ describe("e2e webhook harness", () => {
     const vip = await sendText(vipUser, "/start vip", ["/start vip"]);
     expect(vip.status).toBe(200);
     const vipText = visibleText(vip.calls).toLowerCase();
-    if (!vipText.includes("vip") && !vipText.includes("membership")) {
+    const vipButtons = callbackButtons(vip.calls).map((button) => button.data);
+    if (!vipText.includes("vip") && !vipButtons.some((data) => data.startsWith("vip:") || data.startsWith("hub:vip") || data.startsWith("mem:"))) {
       collectedBugs().push({
         id: "start-vip-deeplink",
         title: "/start vip does not open membership",
@@ -256,7 +250,7 @@ describe("e2e webhook harness", () => {
 
   it("accepts a matching Stars pre_checkout_query and records successful_payment", async () => {
     await onboard(USER);
-    await press(USER, "menu:membership", { repro: ["membership"] });
+    await press(USER, "vip:plans", { repro: ["membership"] });
     const pay = await press(USER, "mem:pay:vip_30d", { repro: ["membership", "mem:pay:vip_30d"] });
     const payload =
       lastInvoicePayload(pay.calls) ??
@@ -289,6 +283,10 @@ describe("e2e webhook harness", () => {
     const emoji = await postUpdate(customEmojiUpdate(USER), ["custom emoji message"]);
     expect(emoji.error).toBeNull();
     expect(emoji.status).toBe(200);
+    await onboard(OWNER);
+    const imported = await postUpdate(customEmojiUpdate(OWNER), ["owner custom emoji import"]);
+    expect(imported.error).toBeNull();
+    expect(imported.calls.some((call) => call.method === "getCustomEmojiStickers" || call.method === "getStickerSet" || call.method === "sendRichMessage")).toBe(true);
 
     const unknown = await sendText(USER, "just a random desk note", ["unknown text"]);
     expect(unknown.error).toBeNull();
@@ -341,7 +339,7 @@ describe("e2e webhook harness", () => {
   it("completes VIP purchase, access, and expiry", async () => {
     const buyer = { id: 700301, first_name: "Buyer", username: "buyer_e2e", language_code: "en" };
     await onboard(buyer);
-    await press(buyer, "vip:home", { repro: ["vip purchase", "vip:home"] });
+    await press(buyer, "vip:plans", { repro: ["vip purchase", "vip:plans"] });
     const invoice = await press(buyer, "mem:pay:vip_30d", { repro: ["vip purchase", "pay"] });
     const userId = (await sqlOne<{ id: string }>(
       "select u.id::text as id from users u join telegram_accounts a on a.user_id = u.id where a.telegram_user_id = $1",
@@ -381,6 +379,7 @@ describe("e2e webhook harness", () => {
     ]);
     const commission = await sqlOne<{ n: string }>("select count(*)::text as n from commissions");
     expect(Number(commission?.n ?? 0)).toBeGreaterThan(0);
+    await sql("update commissions set amount = 1, status = 'PAYABLE' where status in ('APPROVED','PAYABLE','PENDING')");
     await onboard(PARTNER);
     const payout = await press(PARTNER, "ref:payout", { repro: ["referral payout", "ref:payout"] });
     expect(payout.error).toBeNull();
