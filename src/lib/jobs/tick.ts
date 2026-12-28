@@ -1,6 +1,9 @@
 import { sql, sqlOne } from "@/lib/db";
 import { persistMarketSnapshot, loadQuote } from "@/lib/market/service";
 import { maybeDraftDailyBrief } from "@/lib/ai/features";
+import { enqueueOwnerLog, flushOwnerLogQueue } from "@/lib/owner-log";
+import { getBot } from "@/lib/bot/bot";
+import { env } from "@/lib/config";
 
 export async function runTick(): Promise<Record<string, unknown>> {
   const job = await sqlOne<{ id: string }>(
@@ -21,11 +24,26 @@ export async function runTick(): Promise<Record<string, unknown>> {
       triggered += 1;
     }
     await maybeDraftDailyBrief();
+    let logSent = 0;
+    if (env("TELEGRAM_BOT_TOKEN")) {
+      const bot = getBot();
+      logSent = await flushOwnerLogQueue({
+        getChat: (chatId) => bot.api.getChat(chatId),
+        createForumTopic: (chatId, name) => bot.api.createForumTopic(chatId, name),
+        sendMessage: (chatId, text, other) => bot.api.sendMessage(chatId, text, other),
+        sendPhoto: async (chatId, photo, other) => {
+          const { InputFile } = await import("grammy");
+          return bot.api.sendPhoto(chatId, new InputFile(photo, "owner-log.png"), other);
+        },
+      });
+    }
+    await enqueueOwnerLog("health", `Tick ok. Quote mid ${quote.mid} at ${quote.sourceTimestamp}. Alerts triggered: ${triggered}.`);
     const detail = {
       mid: stored.quote.mid,
       sourceTimestamp: stored.quote.sourceTimestamp,
       storedCandles: stored.storedCandles,
       alertsTriggered: triggered,
+      ownerLogSent: logSent,
     };
     if (job) {
       await sql("update background_jobs set status = 'ok', detail = $2::jsonb, finished_at = now() where id = $1", [
@@ -41,6 +59,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
         JSON.stringify({ error: error instanceof Error ? error.message : "error" }),
       ]);
     }
+    await enqueueOwnerLog("errors", error instanceof Error ? error.message : "tick failed");
     throw error;
   }
 }

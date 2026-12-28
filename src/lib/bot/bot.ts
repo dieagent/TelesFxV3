@@ -12,6 +12,8 @@ import { renderLiveCard } from "@/lib/cards/renderLive";
 import { discardDraft, listTemplateKinds, loadTemplate, loadTheme, publishDraft, saveDraft, setPath } from "@/lib/cards/store";
 import { answerDeskQuestion, draftMarketBrief, ownerCopilot, summarizeNews, triageSupport } from "@/lib/ai/features";
 import { isAiEnabled, setAiEnabled } from "@/lib/ai/flag";
+import { businessSummary } from "@/lib/business";
+import { enqueueOwnerLog, ownerLogGroupId, setOwnerLogGroupId } from "@/lib/owner-log";
 
 let botSingleton: Bot | null = null;
 
@@ -316,6 +318,7 @@ function register(bot: Bot) {
           "kill_switch",
           JSON.stringify({ enabled: next }),
         ]);
+        await enqueueOwnerLog("admin", `Kill switch set to ${next ? "ON" : "OFF"} by ${ctx.from.id}`);
         await ctx.reply(`Kill switch is now ${next ? "ON" : "OFF"}.`, { reply_markup: ownerMenu() });
         return;
       }
@@ -343,6 +346,16 @@ function register(bot: Bot) {
       if (data === "owner:cards") {
         const kinds = await listTemplateKinds();
         await ctx.reply(`Card templates: ${kinds.join(", ")}\nPreview: /cardpreview price\nEdit: /cardedit price copy.title Gold\nThen /cardsave price or /carddiscard price`, { reply_markup: ownerMenu() });
+        return;
+      }
+      if (data === "owner:business") {
+        await ctx.reply(await businessSummary(), { reply_markup: ownerMenu() });
+        await enqueueOwnerLog("admin", `Business settings viewed by ${ctx.from.id}`);
+        return;
+      }
+      if (data === "owner:log") {
+        const group = await ownerLogGroupId();
+        await ctx.reply(group ? `Owner log group: ${group}` : "Owner log group is not set. Add the bot to the private group and send /setloggroup there.", { reply_markup: ownerMenu() });
       }
     }
   });
@@ -403,6 +416,30 @@ function register(bot: Bot) {
     if (!kind) return;
     await discardDraft(kind);
     await ctx.reply(`Discarded draft for ${kind}.`);
+  });
+
+  bot.command("setloggroup", async (ctx) => {
+    if (!isOwner(ctx.from?.id) || !ctx.chat) return;
+    if (ctx.chat.type === "private") {
+      await ctx.reply("Run /setloggroup inside the private owner log group.");
+      return;
+    }
+    if (!ctx.from) return;
+    await setOwnerLogGroupId(String(ctx.chat.id), ctx.from.id);
+    await ctx.reply("This chat is now the owner log group.");
+  });
+
+  bot.on("message:successful_payment", async (ctx) => {
+    const payment = ctx.message.successful_payment;
+    await enqueueOwnerLog(
+      "payments",
+      `Stars payment ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency} from ${ctx.from?.id ?? "unknown"}`,
+    );
+  });
+
+  bot.on("message:refunded_payment", async (ctx) => {
+    const payment = ctx.message.refunded_payment;
+    await enqueueOwnerLog("payments", `Refund ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency}`);
   });
 
   bot.command("alert", async (ctx) => {

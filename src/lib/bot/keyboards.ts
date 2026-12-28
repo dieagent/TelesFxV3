@@ -66,5 +66,7 @@ export function ownerMenu(): InlineKeyboard {
     .text("Owner card", "owner:card").row()
     .text("Brief", "owner:brief")
     .text("Cards", "owner:cards").row()
+    .text("Business", "owner:business")
+    .text("Log group", "owner:log").row()
     .text("Main desk", "menu:home");
 }

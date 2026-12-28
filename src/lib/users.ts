@@ -1,4 +1,5 @@
 import { sql, sqlOne } from "@/lib/db";
+import { enqueueOwnerLog } from "@/lib/owner-log";
 import { referralCodeFor } from "@/lib/referrals";
 
 export type AppUser = {
@@ -46,6 +47,7 @@ export async function upsertTelegramUser(input: {
      values ($1,$2,$3) on conflict (code) do nothing`,
     [user.id, referralCodeFor(input.telegramUserId), input.firstName ?? input.username ?? "member"],
   );
+  await enqueueOwnerLog("members", `New member ${input.telegramUserId}${input.username ? ` @${input.username}` : ""}`);
   return user;
 }
 
@@ -63,6 +65,7 @@ export async function attributeReferral(userId: string, code: string, telegramUs
      values ($1,$2,'start_payload',$3::jsonb)`,
     [userId, partner.id, JSON.stringify({ telegramUserId, code })],
   );
+  await enqueueOwnerLog("members", `Referral attributed: user ${telegramUserId} via code ${code}`);
   return "attributed";
 }
 
