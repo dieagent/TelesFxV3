@@ -17,8 +17,9 @@ function safeUrl(value: string): string {
 }
 
 function displayValue(name: string, raw: string | number | null | undefined, html: boolean): string {
-  if (raw === null || raw === undefined || raw === "") return "—";
+  if (raw === null || raw === undefined || raw === "") return "not stored";
   let text = String(raw);
+  if (/^(undefined|null|stale|—)$/i.test(text.trim())) return "not stored";
   if (LONG_TEXT_KEYS.has(name)) text = trimOwnerText(text);
   if (name.endsWith("_url") || name === "referral_link") text = safeUrl(text);
   return html ? escapeHtml(text) : text;
@@ -41,7 +42,7 @@ export function fillTemplate(
     if (Object.prototype.hasOwnProperty.call(values, name) || values[name] !== undefined) {
       return displayValue(name, values[name], options.html);
     }
-    return "—";
+    return "not stored";
   });
 }
 

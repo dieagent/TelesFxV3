@@ -41,6 +41,23 @@ export const EMOJI_KEYS: EmojiMeaning[] = [
   { key: "language", unicode: "🌐", aliases: [] },
   { key: "support", unicode: "💬", aliases: [] },
   { key: "website", unicode: "🔗", aliases: [] },
+  { key: "menu", unicode: "➡️", aliases: [] },
+  { key: "lock", unicode: "🔒", aliases: [] },
+  { key: "settings", unicode: "⚙️", aliases: [] },
+  { key: "chart_up", unicode: "📈", aliases: [] },
+  { key: "chart_down", unicode: "📉", aliases: [] },
+  { key: "gift", unicode: "🎁", aliases: [] },
+  { key: "error", unicode: "❌", aliases: [] },
+  { key: "success", unicode: "✅", aliases: [] },
+  { key: "academy", unicode: "💡", aliases: [] },
+  { key: "profile", unicode: "👤", aliases: [] },
+  { key: "alert", unicode: "🔔", aliases: [] },
+  { key: "info", unicode: "ℹ️", aliases: [] },
+  { key: "milestone", unicode: "🎉", aliases: [] },
+  { key: "streak", unicode: "🔥", aliases: [] },
+  { key: "breakeven", unicode: "🛡️", aliases: [] },
+  { key: "tp_big", unicode: "🎉", aliases: [] },
+  { key: "session_open", unicode: "🟢", aliases: [] },
 ];
 
 const BY_KEY = new Map(EMOJI_KEYS.map((item) => [item.key, item]));
