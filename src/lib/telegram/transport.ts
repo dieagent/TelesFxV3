@@ -1,6 +1,6 @@
 import { Bot, InputFile } from "grammy";
-import { env } from "@/lib/config";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
+import { cachedBotToken } from "@/lib/telegram/token";
 
 export function botTransport(bot: Bot): TelegramTransport {
   return {
@@ -23,7 +23,7 @@ export function botTransport(bot: Bot): TelegramTransport {
 }
 
 export function optionalBotTransport(): TelegramTransport | null {
-  const token = env("TELEGRAM_BOT_TOKEN");
+  const token = cachedBotToken();
   if (!token) return null;
   return botTransport(new Bot(token));
 }

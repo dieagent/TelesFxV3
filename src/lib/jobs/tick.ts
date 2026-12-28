@@ -3,7 +3,7 @@ import { persistMarketSnapshot, loadQuote } from "@/lib/market/service";
 import { maybeDraftDailyBrief } from "@/lib/ai/features";
 import { enqueueOwnerLog, flushOwnerLogQueue } from "@/lib/owner-log";
 import { getBot } from "@/lib/bot/bot";
-import { env } from "@/lib/config";
+import { resolveBotToken } from "@/lib/telegram/token";
 import { refreshOwnerIds } from "@/lib/owner-ids";
 import { claimJobLease, releaseJobLease } from "@/lib/jobs/lease";
 import { drainBroadcastQueue } from "@/lib/broadcast/queue";
@@ -17,7 +17,7 @@ import { runMembershipJobs } from "@/lib/membership/jobs";
 import { grammyTelegram } from "@/lib/membership/telegram";
 
 async function notifyOwners(publicId: string): Promise<void> {
-  const token = env("TELEGRAM_BOT_TOKEN");
+  const token = await resolveBotToken();
   if (!token) return;
   const bot = new Bot(token);
   const signal = await sqlOne<{
@@ -54,7 +54,7 @@ async function notifyOwners(publicId: string): Promise<void> {
 }
 
 async function membershipTick(): Promise<Record<string, number>> {
-  const api = env("TELEGRAM_BOT_TOKEN") ? grammyTelegram(getBot().api) : null;
+  const api = (await resolveBotToken()) ? grammyTelegram(getBot().api) : null;
   return runMembershipJobs(api);
 }
 
@@ -95,6 +95,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       if (updated.length) triggered += 1;
     }
     await maybeDraftDailyBrief();
+    await resolveBotToken();
     const transport = optionalBotTransport();
     let engine: Record<string, unknown> = { skipped: true };
     try {
@@ -113,7 +114,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
     }
     const broadcast = await drainBroadcastQueue(transport);
     let logSent = 0;
-    if (env("TELEGRAM_BOT_TOKEN")) {
+    if (await resolveBotToken()) {
       const bot = getBot();
       logSent = await flushOwnerLogQueue({
         getChat: (chatId) => bot.api.getChat(chatId),

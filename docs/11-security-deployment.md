@@ -4,7 +4,8 @@
 
 Store in Vercel and Supabase environment settings, never in git:
 
-- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_BOT_TOKEN`, or the encrypted token stored by `POST /api/telegram/bootstrap`
+- `TELEGRAM_BOT_ID`
 - `TELEGRAM_WEBHOOK_SECRET`
 - `OWNER_TELEGRAM_IDS`
 - `DATABASE_URL`

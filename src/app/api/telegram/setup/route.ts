@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { allowedUpdatesFromHandlers } from "@/lib/bot/events";
-import { getBot } from "@/lib/bot/bot";
+import { getBotAsync } from "@/lib/bot/bot";
 import { webhookSecretConfigured } from "@/lib/telegram/webhook-auth";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (!base) return NextResponse.json({ error: "PUBLIC_BASE_URL is not configured" }, { status: 400 });
   const { ensureOwnerClaimCode } = await import("@/lib/owner-ids");
   await ensureOwnerClaimCode();
-  const bot = getBot();
+  const bot = await getBotAsync();
   const allowed = allowedUpdatesFromHandlers();
   await bot.api.setWebhook(`${base.replace(/\/$/, "")}/api/telegram/webhook`, {
     secret_token: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),

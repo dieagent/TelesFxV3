@@ -27,13 +27,25 @@ import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
 import { verifiedStats } from "@/lib/signals/stats";
 import { botTransport } from "@/lib/telegram/transport";
 import { registerMembershipHandlers } from "@/lib/bot/membership";
+import { cachedBotToken, resolveBotToken } from "@/lib/telegram/token";
 
 let botSingleton: Bot | null = null;
+let botTokenUsed = "";
+
+export function resetBot(): void {
+  botSingleton = null;
+  botTokenUsed = "";
+}
+
+export async function getBotAsync(): Promise<Bot> {
+  await resolveBotToken();
+  return getBot();
+}
 
 export function getBot(): Bot {
-  if (botSingleton) return botSingleton;
-  const token = env("TELEGRAM_BOT_TOKEN");
+  const token = cachedBotToken();
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
+  if (botSingleton && botTokenUsed === token) return botSingleton;
   const bot = new Bot(token);
   resetRegisteredUpdates();
   trackBotHandlers(bot);
@@ -43,6 +55,7 @@ export function getBot(): Bot {
   });
   register(bot);
   botSingleton = bot;
+  botTokenUsed = token;
   return bot;
 }
 

@@ -1,5 +1,5 @@
 import { webhookCallback } from "grammy";
-import { getBot } from "@/lib/bot/bot";
+import { getBotAsync } from "@/lib/bot/bot";
 import { claimTelegramUpdate, markTelegramUpdateDone, markTelegramUpdateFailed } from "@/lib/telegram/idempotency";
 import { webhookSecretMatches } from "@/lib/telegram/webhook-auth";
 
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   try {
     const { refreshOwnerIds } = await import("@/lib/owner-ids");
     await refreshOwnerIds();
-    const bot = getBot();
+    const bot = await getBotAsync();
     const handler = webhookCallback(bot, "std/http", {
       secretToken: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
       timeoutMilliseconds: 25_000,

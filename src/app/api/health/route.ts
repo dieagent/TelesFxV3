@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { databaseConfigured, sqlOne } from "@/lib/db";
 import { loadQuote } from "@/lib/market/service";
+import { telegramConfigured } from "@/lib/telegram/token";
 
 export const dynamic = "force-dynamic";
 
@@ -8,7 +9,7 @@ export async function GET() {
   const health: Record<string, unknown> = {
     ok: true,
     service: "teles-fx-v3",
-    telegramConfigured: Boolean(process.env.TELEGRAM_BOT_TOKEN),
+    telegramConfigured: await telegramConfigured(),
     databaseConfigured: databaseConfigured() && Boolean(process.env.DATABASE_URL || process.env.VERCEL !== "1"),
   };
   try {

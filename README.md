@@ -25,7 +25,7 @@ npm run dev
 
 ## Required secrets
 
-See `.env.example`. The bot cannot receive Telegram updates until `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`, and `PUBLIC_BASE_URL` are set and the webhook is registered.
+See `.env.example`. The bot cannot receive Telegram updates until a bot token, `TELEGRAM_WEBHOOK_SECRET`, `DATABASE_URL`, and `PUBLIC_BASE_URL` are set and the webhook is registered. The token may come from `TELEGRAM_BOT_TOKEN` or from `POST /api/telegram/bootstrap`, which stores it encrypted and never returns it.
 
 ## Docs
 
