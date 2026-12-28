@@ -1,0 +1,43 @@
+# Security and deployment plan
+
+## Secrets
+
+Store in Vercel and Supabase environment settings, never in git:
+
+- `TELEGRAM_BOT_TOKEN`
+- `TELEGRAM_WEBHOOK_SECRET`
+- `OWNER_TELEGRAM_IDS`
+- `DATABASE_URL`
+- `SUPABASE_SERVICE_ROLE_KEY` if the REST client is used
+- `CRON_SECRET`
+- `DASHBOARD_SECRET`
+- Optional market-data and AI keys
+
+Logs redact tokens, authorization headers, and payment payloads.
+
+## Access control
+
+- Owner commands require the Telegram user id to be listed in `OWNER_TELEGRAM_IDS` or `admin_roles`.
+- Dashboard requires `DASHBOARD_SECRET`.
+- Webhook requires `X-Telegram-Bot-Api-Secret-Token`.
+- Job routes require `CRON_SECRET` or the Vercel schedule identity.
+- RLS is enabled. Browser clients do not receive the service role.
+
+## Deployment
+
+1. Apply `supabase/migrations`.
+2. Set Vercel environment variables.
+3. Deploy the Next.js app to the `teles ads` Vercel team.
+4. Set the Telegram webhook to `https://<deployment>/api/telegram/webhook` with the secret token.
+5. Confirm `/api/health` reports database and market-data status without printing secrets.
+
+## Reliability
+
+- Unique Telegram update ids make webhook retries safe.
+- Broadcast jobs are queued and retried.
+- Kill switch stops new publication and leaves monitoring and history intact.
+- Provider outages mark data unhealthy and block publication.
+
+## Out of scope
+
+No broker order placement, no customer fund movement, no Mini App.

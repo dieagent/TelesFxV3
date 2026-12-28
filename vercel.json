@@ -1,0 +1,10 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "market-tick": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/jobs/tick",
+      "requestMethod": "POST"
+    }
+  }
+}

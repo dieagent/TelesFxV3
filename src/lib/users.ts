@@ -1,0 +1,78 @@
+import { sql, sqlOne } from "@/lib/db";
+import { referralCodeFor } from "@/lib/referrals";
+
+export type AppUser = {
+  id: string;
+  locale: string;
+  risk_accepted_at: string | null;
+  onboarding_completed_at: string | null;
+};
+
+export async function upsertTelegramUser(input: {
+  telegramUserId: number;
+  username?: string;
+  firstName?: string;
+  lastName?: string;
+  languageCode?: string;
+  isPremium?: boolean;
+}): Promise<AppUser> {
+  const existing = await sqlOne<AppUser & { account_id: string }>(
+    `select u.id, u.locale, u.risk_accepted_at, u.onboarding_completed_at, a.id as account_id
+     from telegram_accounts a join users u on u.id = a.user_id
+     where a.telegram_user_id = $1`,
+    [input.telegramUserId],
+  );
+  if (existing) {
+    await sql(
+      `update telegram_accounts
+       set username = $2, first_name = $3, last_name = $4, language_code = $5, is_premium = $6, updated_at = now()
+       where telegram_user_id = $1`,
+      [input.telegramUserId, input.username ?? null, input.firstName ?? null, input.lastName ?? null, input.languageCode ?? null, input.isPremium ?? null],
+    );
+    return existing;
+  }
+  const user = await sqlOne<AppUser>(
+    `insert into users (locale) values ($1) returning id, locale, risk_accepted_at, onboarding_completed_at`,
+    [input.languageCode && ["en", "ar", "hi", "ur"].includes(input.languageCode) ? input.languageCode : "en"],
+  );
+  if (!user) throw new Error("failed to create user");
+  await sql(
+    `insert into telegram_accounts (user_id, telegram_user_id, username, first_name, last_name, language_code, is_premium)
+     values ($1,$2,$3,$4,$5,$6,$7)`,
+    [user.id, input.telegramUserId, input.username ?? null, input.firstName ?? null, input.lastName ?? null, input.languageCode ?? null, input.isPremium ?? null],
+  );
+  await sql(
+    `insert into referral_partners (user_id, code, display_name)
+     values ($1,$2,$3) on conflict (code) do nothing`,
+    [user.id, referralCodeFor(input.telegramUserId), input.firstName ?? input.username ?? "member"],
+  );
+  return user;
+}
+
+export async function attributeReferral(userId: string, code: string, telegramUserId: number): Promise<"attributed" | "ignored" | "unknown"> {
+  const partner = await sqlOne<{ id: string; user_id: string | null }>(
+    "select id, user_id from referral_partners where code = $1 and is_active = true",
+    [code],
+  );
+  if (!partner) return "unknown";
+  if (partner.user_id === userId) return "ignored";
+  const existing = await sqlOne("select id from referral_attributions where referred_user_id = $1", [userId]);
+  if (existing) return "ignored";
+  await sql(
+    `insert into referral_attributions (referred_user_id, partner_id, source, evidence)
+     values ($1,$2,'start_payload',$3::jsonb)`,
+    [userId, partner.id, JSON.stringify({ telegramUserId, code })],
+  );
+  return "attributed";
+}
+
+export async function setLocale(userId: string, locale: string): Promise<void> {
+  await sql("update users set locale = $2, updated_at = now() where id = $1", [userId, locale]);
+}
+
+export async function acceptRisk(userId: string): Promise<void> {
+  await sql(
+    "update users set risk_accepted_at = now(), onboarding_completed_at = now(), updated_at = now() where id = $1",
+    [userId],
+  );
+}

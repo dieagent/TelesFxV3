@@ -1,0 +1,64 @@
+import type { Candle, Quote } from "@/lib/market/types";
+import type { Timeframe } from "@/lib/config";
+
+const STEP_MS: Record<Timeframe, number> = {
+  M1: 60_000,
+  M5: 300_000,
+  M15: 900_000,
+  M30: 1_800_000,
+  H1: 3_600_000,
+  H4: 14_400_000,
+  D1: 86_400_000,
+};
+
+export function normalizeSymbol(input: string): string {
+  return input.replace(/[^A-Za-z]/g, "").toUpperCase().replace("XAUUSD", "XAUUSD");
+}
+
+export function aliasFor(provider: string, symbol: string): string {
+  const normalized = symbol.replace(/[^A-Za-z]/g, "").toUpperCase();
+  if (normalized !== "XAUUSD" && normalized !== "XAU") {
+    throw new Error(`Unsupported symbol ${symbol}`);
+  }
+  if (provider === "swissquote") return "XAU/USD";
+  if (provider === "twelve_data") return "XAU/USD";
+  if (provider === "oanda") return "XAU_USD";
+  return "XAUUSD";
+}
+
+export function quoteAgeSeconds(quote: Quote, now = Date.now()): number {
+  return Math.max(0, (now - Date.parse(quote.sourceTimestamp)) / 1000);
+}
+
+export function isQuoteStale(quote: Quote, maxAgeSeconds: number, now = Date.now()): boolean {
+  if (quote.stale) return true;
+  return quoteAgeSeconds(quote, now) > maxAgeSeconds;
+}
+
+export function validateCandles(candles: Candle[], timeframe: Timeframe): string[] {
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  const ordered = [...candles].sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
+  for (let i = 0; i < ordered.length; i += 1) {
+    const candle = ordered[i];
+    if (![candle.open, candle.high, candle.low, candle.close].every((value) => Number.isFinite(value))) {
+      issues.push(`malformed candle at ${candle.openTime}`);
+    }
+    if (candle.high < candle.low || candle.high < candle.open || candle.high < candle.close || candle.low > candle.open || candle.low > candle.close) {
+      issues.push(`impossible OHLC at ${candle.openTime}`);
+    }
+    if (seen.has(candle.openTime)) issues.push(`duplicate candle ${candle.openTime}`);
+    seen.add(candle.openTime);
+    if (i > 0) {
+      const gap = Date.parse(candle.openTime) - Date.parse(ordered[i - 1].openTime);
+      if (gap > STEP_MS[timeframe] * 3 && timeframe !== "D1") {
+        issues.push(`gap before ${candle.openTime}`);
+      }
+    }
+  }
+  return issues;
+}
+
+export function quotesDisagree(a: Quote, b: Quote, tolerance: number): boolean {
+  return Math.abs(a.mid - b.mid) > tolerance;
+}

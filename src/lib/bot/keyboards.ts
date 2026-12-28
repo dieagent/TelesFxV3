@@ -1,0 +1,70 @@
+import { InlineKeyboard } from "grammy";
+
+export function mainMenu(isOwner: boolean): InlineKeyboard {
+  const keyboard = new InlineKeyboard()
+    .text("Market", "menu:market").primary()
+    .text("Chart", "menu:chart").row()
+    .text("Signals", "menu:signals")
+    .text("Calendar", "menu:calendar").row()
+    .text("News", "menu:news")
+    .text("Performance", "menu:performance").row()
+    .text("Profile", "menu:profile")
+    .text("Board", "menu:board").row()
+    .text("Alerts", "menu:alerts")
+    .text("Academy", "menu:academy").row()
+    .text("Referrals", "menu:referrals")
+    .text("Membership", "menu:membership").row()
+    .text("Support", "menu:support")
+    .text("Language", "menu:language");
+  if (isOwner) keyboard.row().text("Owner desk", "menu:owner").danger();
+  return keyboard;
+}
+
+export function performanceMenu(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("24H", "perf:24H")
+    .text("7D", "perf:7D")
+    .text("30D", "perf:30D")
+    .row()
+    .text("Main desk", "menu:home");
+}
+
+export function backMenu(): InlineKeyboard {
+  return new InlineKeyboard().text("Main desk", "menu:home");
+}
+
+export function chartMenu(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("M15", "chart:M15")
+    .text("H1", "chart:H1")
+    .text("H4", "chart:H4")
+    .text("D1", "chart:D1")
+    .row()
+    .text("Main desk", "menu:home");
+}
+
+export function languageMenu(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("English", "lang:en")
+    .text("العربية", "lang:ar").row()
+    .text("हिन्दी", "lang:hi")
+    .text("اردو", "lang:ur").row()
+    .text("Main desk", "menu:home");
+}
+
+export function onboardingKeyboard(): InlineKeyboard {
+  return new InlineKeyboard().text("I understand the risk", "onboard:accept").success();
+}
+
+export function ownerMenu(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("Health", "owner:health")
+    .text("Refresh data", "owner:refresh").row()
+    .text("Kill switch", "owner:kill")
+    .text("Members", "owner:members").row()
+    .text("AI toggle", "owner:ai")
+    .text("Owner card", "owner:card").row()
+    .text("Brief", "owner:brief")
+    .text("Cards", "owner:cards").row()
+    .text("Main desk", "menu:home");
+}
