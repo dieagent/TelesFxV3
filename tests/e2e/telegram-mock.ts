@@ -263,14 +263,14 @@ export function recordedScreens(): RecordedScreen[] {
   return [...messages.values()];
 }
 
-export function installTelegramMock(bot: { api: { config: { use: (...transformers: unknown[]) => unknown } } }): void {
-  bot.api.config.use(async (_prev: unknown, method: string, payload: Record<string, unknown>) => {
+export function installTelegramMock(bot: import("grammy").Bot): void {
+  bot.api.config.use(async (_prev, method, payload) => {
     const cloned = clonePayload(payload);
     calls.push({ method, payload: cloned, at: Date.now() });
     if (method === "setWebhook") {
       throw new Error("e2e harness refused setWebhook");
     }
-    return { ok: true, result: mockResult(method, cloned) };
+    return { ok: true, result: mockResult(method, cloned) } as never;
   });
 }
 

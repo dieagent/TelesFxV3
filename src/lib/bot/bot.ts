@@ -783,7 +783,7 @@ function register(bot: Bot) {
   bot.on("message:photo", async (ctx) => {
     if (!ctx.from) return;
     await ctx.reply("Photo received. Open Support if you want the desk to review it.", {
-      reply_markup: { inline_keyboard: [[{ text: "Home", callback_data: "nav:home" }]] },
+      reply_markup: { inline_keyboard: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]] },
     });
   });
 
