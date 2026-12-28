@@ -28,13 +28,32 @@ export default async function DashboardPage({
       "select status, detail, created_at from data_health_events order by id desc limit 1",
     );
     const kill = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'kill_switch'");
+    const activeMembers = await sqlOne<{ n: string }>(
+      `select count(*)::text as n from memberships
+       where status in ('active','granted') and (expires_at is null or expires_at > now())`,
+    );
+    const revenue = await sql<{ currency: string; total: string }>(
+      "select currency, coalesce(sum(amount),0)::text as total from payments where status = 'verified' group by currency",
+    );
+    const refunds = await sqlOne<{ total: string }>(
+      "select coalesce(sum(amount),0)::text as total from payments where status = 'refunded'",
+    );
+    const commissions = await sql<{ status: string; total: string }>(
+      "select status, coalesce(sum(amount),0)::text as total from commissions group by status order by status",
+    );
     body = [
       `Users: ${users?.n ?? "0"}`,
+      `Active memberships: ${activeMembers?.n ?? "0"}`,
       `Kill switch: ${JSON.stringify(kill?.value ?? false)}`,
       `Last health: ${health ? `${health.status} · ${health.detail} · ${health.created_at}` : "none"}`,
       "Signal counts:",
       ...(signals.length ? signals.map((row) => `${row.status}: ${row.n}`) : ["no signal rows"]),
       "Win rate is omitted until decided closed signals exist.",
+      "Subscription revenue (verified payments only):",
+      ...(revenue.length ? revenue.map((row) => `${row.currency}: ${row.total}`) : ["no verified payments"]),
+      `Refunds: ${refunds?.total ?? "0"}`,
+      "Commissions (separate from trading P/L and revenue):",
+      ...(commissions.length ? commissions.map((row) => `${row.status}: ${row.total}`) : ["no commission rows"]),
     ].join("\n");
   } catch (error) {
     body = error instanceof Error ? error.message : "error";

@@ -1,3 +1,4 @@
+import { emitEvent } from "@/lib/events";
 import { sql, sqlOne } from "@/lib/db";
 import { enqueueOwnerLog } from "@/lib/owner-log";
 import { referralCodeFor } from "@/lib/referrals";
@@ -30,6 +31,11 @@ export async function upsertTelegramUser(input: {
        where telegram_user_id = $1`,
       [input.telegramUserId, input.username ?? null, input.firstName ?? null, input.lastName ?? null, input.languageCode ?? null, input.isPremium ?? null],
     );
+    await sql(
+      `update referral_partners set telegram_user_id = $2, display_name = coalesce($3, display_name)
+       where user_id = $1`,
+      [existing.id, input.telegramUserId, input.firstName ?? input.username ?? null],
+    );
     return existing;
   }
   const user = await sqlOne<AppUser>(
@@ -43,29 +49,48 @@ export async function upsertTelegramUser(input: {
     [user.id, input.telegramUserId, input.username ?? null, input.firstName ?? null, input.lastName ?? null, input.languageCode ?? null, input.isPremium ?? null],
   );
   await sql(
-    `insert into referral_partners (user_id, code, display_name)
-     values ($1,$2,$3) on conflict (code) do nothing`,
-    [user.id, referralCodeFor(input.telegramUserId), input.firstName ?? input.username ?? "member"],
+    `insert into referral_partners (user_id, code, display_name, telegram_user_id)
+     values ($1,$2,$3,$4) on conflict (code) do nothing`,
+    [user.id, referralCodeFor(input.telegramUserId), input.firstName ?? input.username ?? "member", input.telegramUserId],
   );
   await enqueueOwnerLog("members", `New member ${input.telegramUserId}${input.username ? ` @${input.username}` : ""}`);
   return user;
 }
 
 export async function attributeReferral(userId: string, code: string, telegramUserId: number): Promise<"attributed" | "ignored" | "unknown"> {
-  const partner = await sqlOne<{ id: string; user_id: string | null }>(
-    "select id, user_id from referral_partners where code = $1 and is_active = true",
+  const partner = await sqlOne<{ id: string; user_id: string | null; telegram_user_id: string | null }>(
+    `select p.id::text, p.user_id::text, coalesce(p.telegram_user_id, a.telegram_user_id)::text as telegram_user_id
+     from referral_partners p
+     left join telegram_accounts a on a.user_id = p.user_id
+     where p.code = $1 and p.is_active = true`,
     [code],
   );
   if (!partner) return "unknown";
   if (partner.user_id === userId) return "ignored";
+  if (partner.telegram_user_id && Number(partner.telegram_user_id) === telegramUserId) return "ignored";
   const existing = await sqlOne("select id from referral_attributions where referred_user_id = $1", [userId]);
   if (existing) return "ignored";
+  const reciprocal = partner.user_id
+    ? await sqlOne(
+        `select a.id from referral_attributions a
+         join referral_partners p on p.id = a.partner_id
+         where a.referred_user_id = $1 and p.user_id = $2`,
+        [partner.user_id, userId],
+      )
+    : null;
+  if (reciprocal) return "ignored";
   await sql(
     `insert into referral_attributions (referred_user_id, partner_id, source, evidence)
      values ($1,$2,'start_payload',$3::jsonb)`,
     [userId, partner.id, JSON.stringify({ telegramUserId, code })],
   );
-  await enqueueOwnerLog("members", `Referral attributed: user ${telegramUserId} via code ${code}`);
+  await emitEvent({
+    type: "referral.attributed",
+    actorTelegramId: telegramUserId,
+    entity: "user",
+    entityId: userId,
+    payload: { code, partnerId: partner.id },
+  });
   return "attributed";
 }
 

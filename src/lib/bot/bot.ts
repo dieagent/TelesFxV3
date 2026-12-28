@@ -4,7 +4,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { renderCandleChart } from "@/lib/charts/render";
 import { loadCandles, persistMarketSnapshot } from "@/lib/market/service";
 import { acceptRisk, attributeReferral, setLocale, upsertTelegramUser } from "@/lib/users";
-import { parseStartPayload, referralCodeFor } from "@/lib/referrals";
+import { parseStartPayload } from "@/lib/referrals";
 import { t } from "@/lib/i18n";
 import { backMenu, chartMenu, languageMenu, mainMenu, onboardingKeyboard, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
 import { escapeHtml, formatPrice } from "@/lib/bot/format";
@@ -14,6 +14,7 @@ import { answerDeskQuestion, draftMarketBrief, ownerCopilot, summarizeNews, tria
 import { isAiEnabled, setAiEnabled } from "@/lib/ai/flag";
 import { businessSummary } from "@/lib/business";
 import { enqueueOwnerLog, ownerLogGroupId, setOwnerLogGroupId } from "@/lib/owner-log";
+import { registerMembershipHandlers } from "@/lib/bot/membership";
 
 let botSingleton: Bot | null = null;
 
@@ -53,6 +54,8 @@ async function sendRichOrHtml(
 }
 
 function register(bot: Bot) {
+  registerMembershipHandlers(bot);
+
   bot.command("start", async (ctx) => {
     if (!ctx.from) return;
     const user = await userFromCtx(ctx);
@@ -233,42 +236,6 @@ function register(bot: Bot) {
       return;
     }
 
-    if (data === "menu:referrals") {
-      const code = referralCodeFor(ctx.from.id);
-      const count = await sqlOne<{ n: string }>(
-        `select count(*)::text as n
-         from referral_attributions a
-         join referral_partners p on p.id = a.partner_id
-         where p.code = $1`,
-        [code],
-      );
-      const username = env("TELEGRAM_BOT_USERNAME");
-      const link = username ? `https://t.me/${username}?start=ref_${code}` : `start payload ref_${code}`;
-      await ctx.reply(
-        `Your referral code: ${code}\nLink: ${link}\nVerified attributed joins: ${count?.n ?? "0"}\nCommission is shown only after the owner configures a rule.`,
-        { reply_markup: backMenu() },
-      );
-      return;
-    }
-
-    if (data === "menu:membership") {
-      const plan = await sqlOne<{ name: string; stars_price: number | null; is_active: boolean }>(
-        "select name, stars_price, is_active from subscription_plans where is_active = true order by id desc limit 1",
-      );
-      const membership = await sqlOne<{ status: string; expires_at: string | null }>(
-        "select status, expires_at from memberships where user_id = $1 order by id desc limit 1",
-        [user.id],
-      );
-      const priceLine = plan?.stars_price
-        ? `${plan.name}: ${plan.stars_price} Stars`
-        : "No subscription price is configured yet.";
-      await ctx.reply(
-        `Membership: ${membership?.status ?? "none"}\nExpiry: ${membership?.expires_at ?? "n/a"}\n${priceLine}`,
-        { reply_markup: backMenu() },
-      );
-      return;
-    }
-
     if (data === "menu:support") {
       await sql("insert into support_threads (user_id, topic) values ($1, 'general')", [user.id]);
       await ctx.reply("Support thread opened. Reply here with your question. This is not a trading desk.", { reply_markup: backMenu() });
@@ -320,11 +287,6 @@ function register(bot: Bot) {
         ]);
         await enqueueOwnerLog("admin", `Kill switch set to ${next ? "ON" : "OFF"} by ${ctx.from.id}`);
         await ctx.reply(`Kill switch is now ${next ? "ON" : "OFF"}.`, { reply_markup: ownerMenu() });
-        return;
-      }
-      if (data === "owner:members") {
-        const count = await sqlOne<{ n: string }>("select count(*)::text as n from users");
-        await ctx.reply(`Stored users: ${count?.n ?? "0"}`, { reply_markup: ownerMenu() });
         return;
       }
       if (data === "owner:ai") {
@@ -427,19 +389,6 @@ function register(bot: Bot) {
     if (!ctx.from) return;
     await setOwnerLogGroupId(String(ctx.chat.id), ctx.from.id);
     await ctx.reply("This chat is now the owner log group.");
-  });
-
-  bot.on("message:successful_payment", async (ctx) => {
-    const payment = ctx.message.successful_payment;
-    await enqueueOwnerLog(
-      "payments",
-      `Stars payment ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency} from ${ctx.from?.id ?? "unknown"}`,
-    );
-  });
-
-  bot.on("message:refunded_payment", async (ctx) => {
-    const payment = ctx.message.refunded_payment;
-    await enqueueOwnerLog("payments", `Refund ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency}`);
   });
 
   bot.command("alert", async (ctx) => {
