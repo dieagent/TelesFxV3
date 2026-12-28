@@ -99,7 +99,7 @@ describe("referrals", () => {
   it("parses only issued-style ref_ payloads", () => {
     expect(parseStartPayload("/start ref_uabc")).toEqual({ kind: "referral", code: "uabc" });
     expect(parseStartPayload("/start")).toEqual({ kind: "plain" });
-    expect(parseStartPayload("/start vip_checkout")).toEqual({ kind: "plain" });
+    expect(parseStartPayload("/start vip_checkout")).toEqual({ kind: "screen", screen: "vip_checkout" });
   });
 
   it("attributes first touch and ignores self-referral, unknown codes, and repeats", async () => {

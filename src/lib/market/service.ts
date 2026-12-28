@@ -23,17 +23,39 @@ export async function loadQuote(symbol = "XAUUSD"): Promise<{
   crossCheck: Quote | null;
   disagreement: boolean;
   stale: boolean;
+  usedFallback: boolean;
 }> {
-  const quote = await primaryProvider().getQuote(symbol);
+  let quote: Quote | null = null;
+  let primaryError: unknown = null;
+  try {
+    quote = await primaryProvider().getQuote(symbol);
+  } catch (error) {
+    primaryError = error;
+  }
   let crossCheck: Quote | null = null;
   try {
     crossCheck = await new SwissquoteQuoteProvider().getQuote();
   } catch {
     crossCheck = null;
   }
+  let usedFallback = false;
+  const primaryStale = quote ? isQuoteStale(quote, 120) : true;
+  if ((!quote || primaryStale) && crossCheck && !isQuoteStale(crossCheck, 120)) {
+    quote = {
+      ...crossCheck,
+      dayHigh: quote?.dayHigh ?? null,
+      dayLow: quote?.dayLow ?? null,
+      dayChangePct: quote?.dayChangePct ?? null,
+      direction: quote?.direction,
+    };
+    usedFallback = true;
+  }
+  if (!quote) {
+    throw primaryError instanceof Error ? primaryError : new Error("quote unavailable");
+  }
   const stale = isQuoteStale(quote, 120);
-  const disagreement = crossCheck ? quotesDisagree(quote, crossCheck, 3) : false;
-  return { quote, crossCheck, disagreement, stale };
+  const disagreement = crossCheck && !usedFallback ? quotesDisagree(quote, crossCheck, 3) : false;
+  return { quote, crossCheck, disagreement, stale, usedFallback };
 }
 
 export async function loadCandles(timeframe: Timeframe, limit = 120): Promise<{

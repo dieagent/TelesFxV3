@@ -1,4 +1,5 @@
 import { createCanvas } from "@napi-rs/canvas";
+import { ema } from "@/lib/analysis/indicators";
 import type { Candle } from "@/lib/market/types";
 
 export type ChartLevels = {
@@ -8,6 +9,8 @@ export type ChartLevels = {
   tp2?: number | null;
   tp3?: number | null;
   direction?: string | null;
+  support?: number | null;
+  resistance?: number | null;
 };
 
 export async function renderCandleChart(input: {
@@ -16,6 +19,7 @@ export async function renderCandleChart(input: {
   provider: string;
   candles: Candle[];
   levels?: ChartLevels;
+  indicators?: boolean;
   generatedAt?: string;
 }): Promise<Buffer> {
   const candles = input.candles.filter((candle) => Number.isFinite(candle.close));
@@ -67,6 +71,11 @@ export async function renderCandleChart(input: {
     ctx.fillRect(x - Math.max(1, slot * 0.3), top, Math.max(2, slot * 0.6), body);
   });
 
+  if (input.indicators) {
+    drawSeries(ctx, ema(candles.map((candle) => candle.close), 20), "#f0c14b", pad.l, slot, y);
+    drawSeries(ctx, ema(candles.map((candle) => candle.close), 50), "#6cb6ff", pad.l, slot, y);
+  }
+
   const drawLevel = (price: number | null | undefined, color: string, label: string) => {
     if (price === null || price === undefined) return;
     ctx.strokeStyle = color;
@@ -77,13 +86,15 @@ export async function renderCandleChart(input: {
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.fillStyle = color;
-    ctx.fillText(`${label} ${price.toFixed(3)}`, pad.l + 8, y(price) - 6);
+    ctx.fillText(`${label} ${price.toFixed(2)}`, pad.l + 8, y(price) - 6);
   };
   drawLevel(input.levels?.entry, "#f0c14b", "ENTRY");
   drawLevel(input.levels?.stopLoss, "#f07178", "SL");
   drawLevel(input.levels?.tp1, "#3dd68c", "TP1");
   drawLevel(input.levels?.tp2, "#3dd68c", "TP2");
   drawLevel(input.levels?.tp3, "#3dd68c", "TP3");
+  drawLevel(input.levels?.support, "#8aa0b5", "SUP");
+  drawLevel(input.levels?.resistance, "#8aa0b5", "RES");
 
   ctx.fillStyle = "#f4efe4";
   ctx.font = "28px sans-serif";
@@ -93,4 +104,29 @@ export async function renderCandleChart(input: {
   const generatedAt = input.generatedAt ?? new Date().toISOString();
   ctx.fillText(`Source: ${input.provider}   Candles: ${candles.length}   Generated: ${generatedAt}`, pad.l, height - 18);
   return canvas.toBuffer("image/png");
+}
+
+function drawSeries(
+  ctx: ReturnType<ReturnType<typeof createCanvas>["getContext"]>,
+  series: Array<number | null>,
+  color: string,
+  left: number,
+  slot: number,
+  y: (price: number) => number,
+) {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  let started = false;
+  series.forEach((value, index) => {
+    if (value === null) return;
+    const x = left + index * slot + slot / 2;
+    if (!started) {
+      ctx.moveTo(x, y(value));
+      started = true;
+    } else {
+      ctx.lineTo(x, y(value));
+    }
+  });
+  ctx.stroke();
 }

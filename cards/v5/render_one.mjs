@@ -1,0 +1,18 @@
+import { chromium } from "playwright-core";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+const base = path.dirname(new URL(import.meta.url).pathname);
+const data = JSON.parse(await fs.readFile(path.join(base, "data.json"), "utf8"));
+const [id, variant, out] = process.argv.slice(2);
+const card = data.cards.find(c => c.id === id);
+const r = data.ratios[card.ratio];
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--no-sandbox"] });
+const page = await b.newPage({ viewport: { width: r.width, height: r.height }, deviceScaleFactor: data.output?.deviceScaleFactor || 2 });
+page.on("pageerror", e => console.error("PAGEERROR:", e.message));
+await page.goto(pathToFileURL(path.join(base, "template.html")).href);
+await page.evaluate(({ data, id, variant }) => window.renderCard(data, id, variant), { data, id, variant });
+await page.evaluate(() => document.fonts.ready);
+await page.evaluate(async () => { await Promise.all([...document.images].map(i => i.decode().catch(() => {}))); });
+await page.screenshot({ path: out });
+await b.close();

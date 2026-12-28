@@ -28,6 +28,10 @@ export class BiquoteProvider implements MarketDataProvider {
       source: string;
       stale: boolean;
       marketState?: string;
+      direction?: string;
+      high?: number;
+      low?: number;
+      dayDiffPercent?: number;
     }>(`${BASE}/api/${alias}?allowStale=true`);
     return {
       provider: this.code,
@@ -41,6 +45,10 @@ export class BiquoteProvider implements MarketDataProvider {
       sourceLabel: data.source || "biquote",
       stale: Boolean(data.stale),
       marketState: data.marketState,
+      direction: data.direction,
+      dayHigh: data.high ?? null,
+      dayLow: data.low ?? null,
+      dayChangePct: data.dayDiffPercent ?? null,
     };
   }
 

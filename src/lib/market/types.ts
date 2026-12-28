@@ -12,6 +12,10 @@ export type Quote = {
   sourceLabel: string;
   stale: boolean;
   marketState?: string;
+  direction?: string;
+  dayHigh?: number | null;
+  dayLow?: number | null;
+  dayChangePct?: number | null;
 };
 
 export type Candle = {

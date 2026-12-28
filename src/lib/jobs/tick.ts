@@ -70,6 +70,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
   );
   let membership: Record<string, number> = {};
   try {
+    const { flushCleanup } = await import("@/lib/nav/present");
+    const tokenReady = await resolveBotToken();
+    if (tokenReady) await flushCleanup(getBot());
+  } catch {
+    // Cleanup is best-effort and must not block the tick.
+  }
+  try {
     membership = await membershipTick();
   } catch (error) {
     membership = { error: 1 };

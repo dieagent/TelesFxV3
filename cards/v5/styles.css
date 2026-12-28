@@ -1,0 +1,213 @@
+
+@font-face { font-family: 'InterTight'; src: url('fonts/InterTight-VariableFont_wght.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'Sora'; src: url('fonts/Sora-VariableFont_wght.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'SpaceGrotesk'; src: url('fonts/SpaceGrotesk-VariableFont_wght.ttf') format('truetype'); font-weight: 100 900; }
+@font-face { font-family: 'GeistMono'; src: url('fonts/GeistMono-VariableFont_wght.ttf') format('truetype'); font-weight: 100 900; }
+
+:root {
+  --bg: #050608;
+  --ink: #F5F7FA;
+  --muted: rgba(245, 247, 250, 0.56);
+  --dim: rgba(245, 247, 250, 0.36);
+  --mint: #34F5A4;
+  --mint-soft: #6EE7B7;
+  --gold: #F0C96B;
+  --gold-deep: #B8862B;
+  --red: #FF4D5E;
+  --red-soft: #FF7A86;
+  --blue: #3B82F6;
+  --blue-bright: #5B9DFF;
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-strong: rgba(255, 255, 255, 0.075);
+  --border: rgba(255, 255, 255, 0.10);
+  --border-soft: rgba(255, 255, 255, 0.065);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #050608; color: var(--ink); font-family: 'InterTight', sans-serif; -webkit-font-smoothing: antialiased; }
+#root { width: 100%; height: 100%; }
+
+.card {
+  position: relative; width: 100%; height: 100%; overflow: hidden;
+  background: var(--bg); display: flex; flex-direction: column;
+}
+
+/* Subtle film grain overlay */
+.grain {
+  position: absolute; inset: 0; pointer-events: none; z-index: 40; opacity: 0.042;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Atmospheric backgrounds */
+.bg-win-stage {
+  background:
+    radial-gradient(620px 440px at 78% 58%, rgba(52, 245, 164, 0.22), transparent 68%),
+    radial-gradient(520px 380px at 18% 12%, rgba(240, 201, 107, 0.08), transparent 65%),
+    linear-gradient(180deg, #040607 0%, #06100C 100%);
+}
+.bg-velovis-mint {
+  background:
+    radial-gradient(950px 560px at 28% 105%, rgba(45, 226, 154, 0.42), transparent 64%),
+    radial-gradient(760px 480px at 88% 92%, rgba(180, 255, 224, 0.18), transparent 62%),
+    linear-gradient(180deg, #020403 0%, #040C08 55%, #0A251B 100%);
+}
+.bg-loss-stage {
+  background:
+    radial-gradient(560px 420px at 78% 65%, rgba(255, 77, 94, 0.26), transparent 66%),
+    radial-gradient(600px 260px at 50% 100%, rgba(255, 50, 70, 0.16), transparent 70%),
+    linear-gradient(180deg, #050507 0%, #120608 100%);
+}
+.bg-velovis-red {
+  background:
+    radial-gradient(920px 520px at 50% 108%, rgba(255, 68, 88, 0.36), transparent 65%),
+    radial-gradient(600px 380px at 85% 95%, rgba(255, 140, 120, 0.14), transparent 60%),
+    linear-gradient(180deg, #040304 0%, #100507 58%, #22090D 100%);
+}
+.bg-risen-gold {
+  background:
+    radial-gradient(1050px 520px at 50% 108%, rgba(212, 162, 68, 0.46), transparent 66%),
+    radial-gradient(620px 380px at 88% 85%, rgba(255, 220, 150, 0.18), transparent 62%),
+    linear-gradient(180deg, #030304 0%, #0A0805 55%, #1D150A 100%);
+}
+.bg-obsidian-grid {
+  background-color: #050708;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.042) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.042) 1px, transparent 1px);
+  background-size: 64px 64px;
+}
+.bg-bento-dark {
+  background:
+    radial-gradient(700px 500px at 15% 0%, rgba(52, 245, 164, 0.10), transparent 60%),
+    radial-gradient(700px 500px at 90% 100%, rgba(240, 201, 107, 0.10), transparent 60%),
+    #06080B;
+}
+.bg-blue-leader {
+  background:
+    radial-gradient(840px 520px at 50% 0%, rgba(59, 130, 246, 0.34), transparent 62%),
+    radial-gradient(640px 440px at 50% 100%, rgba(52, 245, 164, 0.10), transparent 65%),
+    #05070D;
+}
+.bg-mint-collectible {
+  background:
+    radial-gradient(700px 500px at 50% 18%, rgba(255, 255, 255, 0.45), transparent 65%),
+    linear-gradient(160deg, #0E4D37 0%, #0A2E22 50%, #061A14 100%);
+}
+
+/* Lit grid cells for ForexDrift editorial feel */
+.lit-cell {
+  position: absolute; pointer-events: none; z-index: 1;
+  background: rgba(52, 245, 164, 0.065);
+  border: 1px solid rgba(52, 245, 164, 0.10);
+}
+.lit-cell.gold { background: rgba(240, 201, 107, 0.065); border-color: rgba(240, 201, 107, 0.10); }
+.lit-cell.red { background: rgba(255, 77, 94, 0.065); border-color: rgba(255, 77, 94, 0.10); }
+
+/* Typography helpers */
+.mono { font-family: 'GeistMono', monospace; font-variant-numeric: tabular-nums; }
+.sora { font-family: 'Sora', sans-serif; }
+.grotesk { font-family: 'SpaceGrotesk', sans-serif; }
+.tnum { font-variant-numeric: tabular-nums; }
+
+.chrome-text {
+  background: linear-gradient(180deg, #FFFFFF 0%, #DCE2EC 46%, #8A94A6 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.gold-text {
+  background: linear-gradient(180deg, #FFF3CC 0%, #F0C96B 55%, #B8862B 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.mint-text {
+  background: linear-gradient(180deg, #D5FFEC 0%, #34F5A4 65%, #10B981 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+.red-text {
+  background: linear-gradient(180deg, #FFD4D9 0%, #FF4D5E 65%, #C81E32 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+}
+
+/* Badges & Pills */
+.pill {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 7px 14px; border-radius: 999px;
+  font-family: 'GeistMono', monospace; font-size: 13px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(255,255,255,0.88);
+  backdrop-filter: blur(12px);
+}
+.pill.mint { background: rgba(52, 245, 164, 0.12); border-color: rgba(52, 245, 164, 0.42); color: #6EF9BE; box-shadow: 0 0 24px rgba(52,245,164,0.18); }
+.pill.red { background: rgba(255, 77, 94, 0.14); border-color: rgba(255, 77, 94, 0.45); color: #FF8A95; box-shadow: 0 0 24px rgba(255,77,94,0.18); }
+.pill.gold { background: rgba(240, 201, 107, 0.12); border-color: rgba(240, 201, 107, 0.42); color: #F7D98C; box-shadow: 0 0 24px rgba(240,201,107,0.16); }
+.pill.blue { background: rgba(59, 130, 246, 0.16); border-color: rgba(91, 157, 255, 0.45); color: #93C5FD; }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.mint { background: var(--mint); box-shadow: 0 0 10px var(--mint); }
+.dot.red { background: var(--red); box-shadow: 0 0 10px var(--red); }
+.dot.gold { background: var(--gold); box-shadow: 0 0 10px var(--gold); }
+
+/* Sample Data tag */
+.sample-tag {
+  font-family: 'GeistMono', monospace; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: rgba(255,255,255,0.48); background: rgba(255,255,255,0.045);
+  border: 1px solid rgba(255,255,255,0.10); padding: 5px 11px; border-radius: 999px;
+}
+
+/* Glass Panels */
+.glass-panel {
+  background: linear-gradient(180deg, rgba(255,255,255,0.06) 0%, rgba(255,255,255,0.022) 100%);
+  border: 1px solid rgba(255,255,255,0.11);
+  border-radius: 22px;
+  backdrop-filter: blur(18px);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08), 0 20px 48px rgba(0,0,0,0.45);
+}
+.glass-tile {
+  background: rgba(255,255,255,0.04);
+  border: 1px solid rgba(255,255,255,0.09);
+  border-radius: 16px;
+  padding: 14px 18px;
+}
+
+/* Standard Footers */
+.footer-bar {
+  position: relative; z-index: 25;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 22px; border-radius: 16px;
+  background: rgba(255,255,255,0.055);
+  border: 1px solid rgba(255,255,255,0.11);
+  backdrop-filter: blur(18px);
+}
+.footer-bar.minimal {
+  background: transparent; border: none; border-top: 1px solid rgba(255,255,255,0.08);
+  border-radius: 0; padding: 12px 0 0;
+}
+.brand-mark { display: inline-flex; align-items: center; gap: 10px; font-family: 'Sora', sans-serif; font-weight: 700; font-size: 15px; letter-spacing: 0.08em; }
+.brand-mark .logo-sq {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: linear-gradient(135deg, #F7D98C 0%, #B8862B 100%);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #09090B; font-size: 13px; font-weight: 800;
+}
+.brand-mark .fx { color: var(--gold); font-weight: 500; }
+.brand-domain { font-family: 'GeistMono', monospace; font-size: 13px; color: rgba(255,255,255,0.68); letter-spacing: 0.04em; }
+.disclaimer-line {
+  font-family: 'InterTight', sans-serif; font-size: 11.5px; color: rgba(255,255,255,0.40);
+  text-align: center; letter-spacing: 0.01em; margin-top: 6px;
+}
+
+/* Character placement */
+.char-drop {
+  object-fit: contain;
+  filter: drop-shadow(0 26px 32px rgba(0, 0, 0, 0.72));
+}
+.floor-glow {
+  position: absolute; border-radius: 50%; filter: blur(42px); pointer-events: none;
+}
+
+/* Collectible card (Duolingo inspired) */
+.collect-inner {
+  background: linear-gradient(180deg, #B8FFE1 0%, #E7FFF4 52%, #FFFFFF 100%);
+  border-radius: 34px; color: #091310;
+  box-shadow: 0 28px 60px rgba(0,0,0,0.55), inset 0 2px 0 rgba(255,255,255,0.85);
+}

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { env } from "@/lib/config";
-import { renderCandleChart } from "@/lib/charts/render";
+import { renderLiveCard } from "@/lib/cards/renderLive";
 import { emitDeskEvent } from "@/lib/events";
 import { loadStoredCandles } from "@/lib/market/store";
 import { enqueueBroadcast, subscribedMemberChatIds, type TelegramTransport } from "@/lib/broadcast/queue";
@@ -54,20 +54,7 @@ export async function publishSignal(
   if (candles.length < 2) return { published: false, reason: "stored candles unavailable for chart" };
   const targets = await loadTargets(signal.id);
   const html = formatSignalPost({ signal, targets });
-  const png = await renderCandleChart({
-    symbol: "XAUUSD",
-    timeframe,
-    provider: signal.provider_code,
-    candles,
-    levels: {
-      entry: Number(signal.entry),
-      stopLoss: Number(signal.stop_loss),
-      tp1: targets.find((target) => target.index === 1)?.price ?? null,
-      tp2: targets.find((target) => target.index === 2)?.price ?? null,
-      tp3: targets.find((target) => target.index === 3)?.price ?? null,
-      direction: signal.direction,
-    },
-  });
+  const png = await renderLiveCard("signal_new");
   await saveChartArtifact({
     signalId: signal.id,
     timeframe,
@@ -125,6 +112,21 @@ export async function publishSignalUpdate(
   transport: TelegramTransport | null,
 ): Promise<void> {
   const html = formatResultPost({ signal, status, price });
+  if (status.includes("TP") || status === "STOP_LOSS_HIT") {
+    try {
+      const { renderLiveCard } = await import("@/lib/cards/renderLive");
+      const { refreshOwnerIds } = await import("@/lib/owner-ids");
+      const { getBotAsync } = await import("@/lib/bot/bot");
+      const { InputFile } = await import("grammy");
+      const png = await renderLiveCard(status === "STOP_LOSS_HIT" ? "signal_sl" : "signal_tp");
+      const bot = await getBotAsync();
+      for (const owner of await refreshOwnerIds()) {
+        await bot.api.sendPhoto(owner, new InputFile(png, `${signal.public_id}-${status}.png`), { caption: html, parse_mode: "HTML" });
+      }
+    } catch {
+      // Owner card delivery must not block the stored signal update.
+    }
+  }
   const messages = await loadSignalMessages(signal.id);
   if (transport?.editMessage) {
     for (const message of messages.filter((row) => row.kind === "signal")) {

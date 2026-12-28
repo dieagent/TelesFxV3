@@ -94,8 +94,6 @@ function ownerFinanceKeyboard(settings: Awaited<ReturnType<typeof loadCommercial
 
 function isMembershipCallback(data: string): boolean {
   return (
-    data === "menu:membership" ||
-    data === "menu:referrals" ||
     data === "owner:members" ||
     data.startsWith("mem:") ||
     data.startsWith("mem:pay:") ||

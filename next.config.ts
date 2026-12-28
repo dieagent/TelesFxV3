@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["@napi-rs/canvas", "@electric-sql/pglite", "pg", "@resvg/resvg-js", "satori"],
+  serverExternalPackages: ["@napi-rs/canvas", "@electric-sql/pglite", "pg", "@resvg/resvg-js", "satori", "puppeteer-core", "@sparticuz/chromium"],
   outputFileTracingIncludes: {
-    "/*": ["./src/lib/cards/fonts/**", "./content/copy/messages.en.json"],
+    "/*": ["./src/lib/cards/fonts/**", "./content/copy/messages.en.json", "./cards/v5/**"],
   },
 };
 

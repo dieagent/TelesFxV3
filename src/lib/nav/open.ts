@@ -1,0 +1,131 @@
+import type { Bot, Context } from "grammy";
+import { isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { sql } from "@/lib/db";
+import { setLocale } from "@/lib/users";
+import { PARENT, screenForCallback } from "@/lib/nav/callbacks";
+import { saveDeskPrefs } from "@/lib/nav/prefs";
+import { presentDesk, previousScreen } from "@/lib/nav/present";
+import { buildScreen, type ScreenContext } from "@/lib/nav/screens";
+
+export async function openScreen(bot: Bot, ctx: Context, screenId: string, extra: Partial<ScreenContext> = {}): Promise<void> {
+  if (!ctx.from) return;
+  const user = extra.userId
+    ? { id: extra.userId, locale: extra.locale ?? "en" }
+    : null;
+  const screenCtx: ScreenContext = {
+    userId: extra.userId ?? user?.id ?? "0",
+    telegramUserId: ctx.from.id,
+    firstName: extra.firstName ?? ctx.from.first_name ?? "trader",
+    locale: extra.locale ?? "en",
+    owner: extra.owner ?? await isOwnerAsync(ctx.from.id),
+    timeframe: extra.timeframe,
+    indicators: extra.indicators,
+    levels: extra.levels,
+    period: extra.period,
+    signalId: extra.signalId,
+    lesson: extra.lesson,
+  };
+  if (screenId.startsWith("owner") && !screenCtx.owner) {
+    await presentDesk(bot, ctx, await buildScreen("home", screenCtx));
+    return;
+  }
+  const screen = await buildScreen(screenId, screenCtx);
+  await presentDesk(bot, ctx, screen);
+}
+
+export async function handleNavCallback(
+  bot: Bot,
+  ctx: Context,
+  data: string,
+  base: ScreenContext,
+): Promise<boolean> {
+  if (data === "nav:home" || data === "menu:home") {
+    await openScreen(bot, ctx, "home", base);
+    return true;
+  }
+  if (data === "nav:back") {
+    const chatId = ctx.chat?.id;
+    const previous = chatId ? await previousScreen(chatId) : null;
+    const currentParent = previous ? PARENT[previous] : "home";
+    await openScreen(bot, ctx, currentParent ?? "home", base);
+    return true;
+  }
+  if (data.startsWith("lang:") || data.startsWith("set:lang:")) {
+    const locale = data.startsWith("lang:") ? data.slice(5) : data.slice(9);
+    await setLocale(base.userId, locale);
+    await openScreen(bot, ctx, "settings.language", { ...base, locale });
+    return true;
+  }
+  if (data.startsWith("tz:")) {
+    await saveDeskPrefs(base.userId, { timezone: data.slice(3) });
+    await openScreen(bot, ctx, "settings.timezone", base);
+    return true;
+  }
+  if (data === "academy:done") {
+    await sql(
+      `insert into education_progress (user_id, lesson_code) values ($1, 'basics')
+       on conflict (user_id, lesson_code) do nothing`,
+      [base.userId],
+    );
+    await openScreen(bot, ctx, "academy", base);
+    return true;
+  }
+  if (data === "cht:ind" || data === "cht:lvl" || data === "cht:why" || data.startsWith("cht:tf:") || data.startsWith("chart:")) {
+    const chatPrefs = await chartPrefs(ctx.chat?.id);
+    let timeframe = chatPrefs.timeframe;
+    let indicators = chatPrefs.indicators;
+    let levels = chatPrefs.levels;
+    if (data.startsWith("cht:tf:")) timeframe = data.slice(7).toUpperCase() as Timeframe;
+    if (data.startsWith("chart:")) timeframe = data.slice(6).toUpperCase() as Timeframe;
+    if (!TIMEFRAMES.includes(timeframe)) timeframe = "H1";
+    if (data === "cht:ind") indicators = !indicators;
+    if (data === "cht:lvl") levels = !levels;
+    await saveChartPrefs(ctx.chat?.id, { timeframe, indicators, levels });
+    await openScreen(bot, ctx, "market.chart", { ...base, timeframe, indicators, levels });
+    return true;
+  }
+  if (data.startsWith("perf:")) {
+    const period = data.slice(5);
+    await openScreen(bot, ctx, "signals.performance", {
+      ...base,
+      period: period === "7D" || period === "30D" ? period : "24H",
+    });
+    return true;
+  }
+  if (data.startsWith("sig:open:") || data.startsWith("sig:refresh:")) {
+    const signalId = data.split(":")[2];
+    await openScreen(bot, ctx, "signals.detail", { ...base, signalId });
+    return true;
+  }
+  if (data.startsWith("aca:lesson:")) {
+    await openScreen(bot, ctx, "academy.lesson", { ...base, lesson: data.slice("aca:lesson:".length) });
+    return true;
+  }
+  const screenId = screenForCallback(data);
+  if (!screenId) return false;
+  await openScreen(bot, ctx, screenId, base);
+  return true;
+}
+
+async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Timeframe; indicators: boolean; levels: boolean }> {
+  if (!chatId) return { timeframe: "H1", indicators: true, levels: true };
+  const { sqlOne } = await import("@/lib/db");
+  const row = await sqlOne<{ prefs: { timeframe?: Timeframe; indicators?: boolean; levels?: boolean } }>(
+    "select prefs from chat_nav_state where chat_id = $1",
+    [chatId],
+  ).catch(() => null);
+  return {
+    timeframe: row?.prefs?.timeframe && TIMEFRAMES.includes(row.prefs.timeframe) ? row.prefs.timeframe : "H1",
+    indicators: row?.prefs?.indicators !== false,
+    levels: row?.prefs?.levels !== false,
+  };
+}
+
+async function saveChartPrefs(chatId: number | undefined, prefs: { timeframe: Timeframe; indicators: boolean; levels: boolean }): Promise<void> {
+  if (!chatId) return;
+  await sql(
+    `insert into chat_nav_state (chat_id, prefs, updated_at) values ($1, $2::jsonb, now())
+     on conflict (chat_id) do update set prefs = chat_nav_state.prefs || excluded.prefs, updated_at = now()`,
+    [chatId, JSON.stringify(prefs)],
+  ).catch(() => undefined);
+}

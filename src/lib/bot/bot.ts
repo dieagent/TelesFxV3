@@ -117,19 +117,28 @@ function register(bot: Bot) {
       await sendCopy(bot, ctx, "onboarding.welcome", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
       return;
     }
-    const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
-    const rendered = await renderCopy("menu.main", values, {}, user.locale);
-    const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-    await sendCopy(bot, ctx, "onboarding.returning", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
+    const { deepLinkScreen } = await import("@/lib/nav/callbacks");
+    const { openScreen } = await import("@/lib/nav/open");
+    const screen = parsed.kind === "screen" ? deepLinkScreen(parsed.screen) ?? "home" : "home";
+    await openScreen(bot, ctx, screen, {
+      userId: user.id,
+      firstName: ctx.from.first_name ?? "trader",
+      locale: user.locale,
+    });
   });
 
   bot.command("menu", async (ctx) => {
     if (!ctx.from) return;
     const user = await userFromCtx(ctx);
-    const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
-    const rendered = await renderCopy("menu.main", values, {}, user.locale);
-    const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-    await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
+    const { openScreen } = await import("@/lib/nav/open");
+    await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
+  });
+
+  bot.command("price", async (ctx) => {
+    if (!ctx.from) return;
+    const user = await userFromCtx(ctx);
+    const { openScreen } = await import("@/lib/nav/open");
+    await openScreen(bot, ctx, "market.price", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
   });
 
   bot.on("callback_query:data", async (ctx) => {
@@ -140,6 +149,16 @@ function register(bot: Bot) {
     if (!chatId || !ctx.from) return;
 
     if (data.startsWith("emoji:")) return;
+
+    const { handleNavCallback } = await import("@/lib/nav/open");
+    const navHandled = await handleNavCallback(bot, ctx, data, {
+      userId: user.id,
+      telegramUserId: ctx.from.id,
+      firstName: ctx.from.first_name ?? "trader",
+      locale: user.locale,
+      owner: await isOwnerAsync(ctx.from.id),
+    });
+    if (navHandled) return;
 
     if (data.startsWith("lang:")) {
       const locale = data.slice(5);
@@ -166,11 +185,8 @@ function register(bot: Bot) {
 
     if (data === "onboard:accept") {
       await acceptRisk(user.id);
-      await sendCopy(bot, ctx, "onboarding.complete", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
-      const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
-      const rendered = await renderCopy("menu.main", values, {}, user.locale);
-      const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
+      const { openScreen } = await import("@/lib/nav/open");
+      await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
       return;
     }
 
@@ -577,6 +593,24 @@ function register(bot: Bot) {
         return;
       }
       await sendCopy(bot, ctx, "menu.feature_locked", { feature_name: data }, {}, user.locale);
+      return;
+    }
+
+    const { openScreen } = await import("@/lib/nav/open");
+    await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
+  });
+
+  bot.catch(async (error) => {
+    console.error("bot handler failed", error.error instanceof Error ? error.error.message : "error");
+    const ctx = error.ctx;
+    if (ctx.chat?.type === "private" && ctx.from) {
+      try {
+        const user = await userFromCtx(ctx);
+        const { openScreen } = await import("@/lib/nav/open");
+        await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
+      } catch {
+        // The friendly fallback itself failed; the webhook still returns.
+      }
     }
   });
 
@@ -748,7 +782,14 @@ function register(bot: Bot) {
 
   bot.on("message:text", async (ctx) => {
     if (ctx.message.text.startsWith("/")) {
-      await sendCopy(bot, ctx, "menu.unknown_command", {}, {}, "en");
+      const sent = await ctx.reply("That command is not on this desk. Open the menu and pick a screen.", {
+        reply_markup: { inline_keyboard: [[{ text: "Menu", callback_data: "nav:home" }]] },
+      });
+      const { scheduleCleanup } = await import("@/lib/nav/present");
+      if (ctx.chat?.id) {
+        await scheduleCleanup(ctx.chat.id, sent.message_id, 8);
+        await scheduleCleanup(ctx.chat.id, ctx.message.message_id, 8);
+      }
       return;
     }
     const user = await userFromCtx(ctx);
