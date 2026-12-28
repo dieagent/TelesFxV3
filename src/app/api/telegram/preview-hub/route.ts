@@ -1,14 +1,25 @@
 import { NextResponse } from "next/server";
 import { getBotAsync } from "@/lib/bot/bot";
-import { presentChat } from "@/lib/nav/present";
+import { presentPreviewChat } from "@/lib/nav/present";
 import { buildScreen } from "@/lib/nav/screens";
 import { sqlOne } from "@/lib/db";
+import { homeScreen } from "@/owner-panel/screens";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-const SCREENS = ["home", "hub.signals", "hub.market", "hub.vip", "hub.me", "market.mood", "me.stats"] as const;
+const SCREENS = [
+  "home",
+  "hub.market",
+  "market.price",
+  "market.charts",
+  "market.chart",
+  "market.mood",
+  "market.calendar",
+  "me.settings",
+  "settings.notify",
+] as const;
 
 export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -25,12 +36,20 @@ export async function POST(request: Request) {
     firstName: "Teles",
     locale: "en",
     owner: true,
+    timeframe: "H1" as const,
   };
   const sent: string[] = [];
   for (const id of SCREENS) {
     const screen = await buildScreen(id, ctx);
-    await presentChat(bot, 7049127887, screen);
+    await presentPreviewChat(bot, 7049127887, screen);
     sent.push(id);
   }
+  const panel = await homeScreen();
+  try {
+    await bot.api.sendRichMessage(7049127887, { html: panel.html }, { reply_markup: panel.keyboard });
+  } catch {
+    await bot.api.sendMessage(7049127887, panel.html, { parse_mode: "HTML", reply_markup: panel.keyboard });
+  }
+  sent.push("owner.panel");
   return NextResponse.json({ ok: true, sent, publication: "off" });
 }

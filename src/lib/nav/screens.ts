@@ -2,13 +2,13 @@ import { formatPrice } from "@/lib/bot/format";
 import { renderCandleChart } from "@/lib/charts/render";
 import { renderLiveCard } from "@/lib/cards/renderLive";
 import type { CopyButton } from "@/lib/copy/types";
-import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { env, isOwnerAsync, type Timeframe } from "@/lib/config";
 import { sql, sqlOne } from "@/lib/db";
 import { fetchNews } from "@/lib/market/biquote";
-import { loadChartCandles } from "@/lib/market/service";
-import { loadMarketPulse } from "@/lib/market/pulse";
 import { loadCalendarWeekView } from "@/lib/market/calendar";
 import { loadMarketMoodView } from "@/lib/market/mood";
+import { CHART_TIMEFRAMES, loadChartCaptionValues, loadMarketSnapshotView, type MarketSnapshotView } from "@/lib/market/views";
+import { notificationSettingsScreen } from "@/owner-panel/notifications";
 import { confirmedSwings, lastSwing, structureBias } from "@/lib/analysis/structure";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
@@ -23,6 +23,7 @@ import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
 import { verifiedStats } from "@/lib/signals/stats";
 import { formatDeskTime } from "@/lib/time/display";
 import { marketStatusLabel } from "@/lib/market/status";
+import { formatGoldPrice } from "@/lib/format/price";
 
 export type ScreenContext = {
   userId: string;
@@ -137,9 +138,23 @@ function escapeText(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
+async function loadSnapshot(): Promise<MarketSnapshotView | null> {
+  try {
+    return await loadMarketSnapshotView();
+  } catch {
+    return null;
+  }
+}
+
+function snapshotDirection(snapshot: MarketSnapshotView | null): string {
+  if (!snapshot || snapshot.raw.change == null) return "flat";
+  if (snapshot.raw.change > 0) return "up";
+  if (snapshot.raw.change < 0) return "down";
+  return "flat";
+}
+
 async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const prefs = await loadDeskPrefs(ctx.userId);
-  const pulse = await loadMarketPulse(prefs.timezone);
+  const snapshot = await loadSnapshot();
   const membership = await currentMembership(ctx.userId);
   const active = membershipIsActive(membership);
   const expiring = active && membership?.expires_at
@@ -159,7 +174,8 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
   else if (active) ctaKey = "vip";
   else if (isNew) ctaKey = "new";
   if (openSignal && (active || isNew)) ctaKey = "active";
-  if (pulse.closed && !openSignal) ctaKey = pulse.closed && !active ? "closed" : ctaKey;
+  const closed = snapshot?.status === "market_closed";
+  if (closed && !openSignal) ctaKey = closed && !active ? "closed" : ctaKey;
   const cta = menu.home.cta[ctaKey] ?? menu.home.cta.free;
   const badge = active
     ? expiring ? "VIP ending soon" : "VIP active"
@@ -174,8 +190,8 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
   if (ctx.owner) buttons.push([{ text: "Owner panel", callback_data: "own:home" }]);
   const html = [
     `<h3>{e:gold} TELES FX V3</h3>`,
-    `<p>Hey <b>${escapeText(ctx.firstName)}</b>. ${escapeText(pulse.session)} session.</p>`,
-    `<blockquote><b>XAUUSD</b> <code>${pulse.price}</code> · ${escapeText(pulse.direction)}<br>${escapeText(pulse.status)}<br>${escapeText(badge)}</blockquote>`,
+    `<p>Hey <b>${escapeText(ctx.firstName)}</b>. ${escapeText(snapshot?.session ?? "session unavailable")} session.</p>`,
+    `<blockquote><b>XAUUSD</b> <code>${snapshot?.price ?? "unavailable"}</code> · ${escapeText(snapshotDirection(snapshot))}<br>${escapeText(snapshot?.statusLabel ?? "Price unavailable")}<br>${escapeText(badge)}</blockquote>`,
     `<details><summary>How to read this desk</summary><p>Price is the latest stored quote, shown to 2 decimals. When gold is shut, the desk says market closed and keeps the last real price. Signals stay research records, not orders.</p></details>`,
     `<footer>TELES FX V3 · trading intelligence</footer>`,
   ].join("");
@@ -252,12 +268,11 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     [ctx.userId, signal.id],
   ).catch(() => undefined);
   const targets = await loadTargets(signal.id);
-  const prefs = await loadDeskPrefs(ctx.userId);
-  const pulse = await loadMarketPulse(prefs.timezone);
+  const snapshot = await loadSnapshot();
   const entry = Number(signal.entry);
   const stop = Number(signal.stop_loss);
   const tp = targets[0]?.price ?? entry;
-  const price = pulse.quote?.mid ?? entry;
+  const price = snapshot?.raw.mid ?? entry;
   const direction = signal.direction === "SHORT" ? "SHORT" : "LONG";
   let photo: DeskScreen["photo"];
   try {
@@ -278,9 +293,8 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   return screen("signals.detail", html, [[{ text: "Refresh", callback_data: `sig:refresh:${signal.public_id}` }]], photo);
 }
 
-async function priceScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const prefs = await loadDeskPrefs(ctx.userId);
-  const pulse = await loadMarketPulse(prefs.timezone);
+async function priceScreen(_ctx: ScreenContext): Promise<DeskScreen> {
+  const snapshot = await loadSnapshot();
   let photo: DeskScreen["photo"];
   try {
     photo = { buffer: await renderLiveCard("live_price"), filename: "price.png" };
@@ -288,44 +302,52 @@ async function priceScreen(ctx: ScreenContext): Promise<DeskScreen> {
     photo = undefined;
   }
   const rows = [
-    `<tr><th>Mid</th><td>${pulse.price}</td></tr>`,
-    pulse.quote?.bid != null ? `<tr><th>Bid</th><td>${formatPrice(pulse.quote.bid)}</td></tr>` : "",
-    pulse.quote?.ask != null ? `<tr><th>Ask</th><td>${formatPrice(pulse.quote.ask)}</td></tr>` : "",
-    pulse.dayHigh ? `<tr><th>Day high</th><td>${pulse.dayHigh}</td></tr>` : "",
-    pulse.dayLow ? `<tr><th>Day low</th><td>${pulse.dayLow}</td></tr>` : "",
-    pulse.change ? `<tr><th>Change</th><td>${pulse.change}${pulse.changePct ? ` (${pulse.changePct})` : ""}</td></tr>` : "",
-    `<tr><th>Session</th><td>${escapeText(pulse.session)}</td></tr>`,
-    `<tr><th>Updated</th><td>${escapeText(pulse.updated)}</td></tr>`,
+    `<tr><th>Mid</th><td>${snapshot?.price ?? "unavailable"}</td></tr>`,
+    snapshot?.bid ? `<tr><th>Bid</th><td>${snapshot.bid}</td></tr>` : "",
+    snapshot?.ask ? `<tr><th>Ask</th><td>${snapshot.ask}</td></tr>` : "",
+    snapshot?.dayHigh ? `<tr><th>Day high</th><td>${snapshot.dayHigh}</td></tr>` : "",
+    snapshot?.dayLow ? `<tr><th>Day low</th><td>${snapshot.dayLow}</td></tr>` : "",
+    snapshot?.change ? `<tr><th>Change</th><td>${snapshot.change}${snapshot.changePct ? ` (${snapshot.changePct})` : ""}</td></tr>` : "",
+    `<tr><th>Session</th><td>${escapeText(snapshot?.session ?? "unavailable")}</td></tr>`,
+    `<tr><th>Updated</th><td>${escapeText(snapshot?.updatedCombined ?? "update time unavailable")}</td></tr>`,
   ].filter(Boolean).join("");
-  const html = `<h3>Market › Live price</h3><p>${escapeText(pulse.status)}</p><table bordered>${rows}</table><details><summary>How to read this</summary><p>Mid is the latest real quote. Day high, low and change come from stored candles when the feed provides them. Closed markets keep the last real price.</p></details>`;
+  const status = snapshot?.status === "market_closed"
+    ? `Market closed, last price ${snapshot.price ?? "unavailable"}`
+    : snapshot?.statusLabel ?? "Price unavailable";
+  const html = `<h3>Market › Live price</h3><p>${escapeText(status)}</p><table bordered>${rows}</table><details><summary>How to read this</summary><p>Mid is the latest real quote, shown to 2 decimals. Day high, low and change come from stored candles when the feed provides them. Closed markets keep the last real price.</p></details>`;
   return screen("market.price", html, [[{ text: "Refresh", callback_data: "mkt:price" }, { text: "Charts", callback_data: "mkt:charts" }]], photo);
 }
 
 async function chartsMenu(ctx: ScreenContext): Promise<DeskScreen> {
-  const menu = await loadMenuConfig();
   return screen("market.charts", `<h3>Market › Charts</h3><p>Pick a timeframe. The chart opens with its own tools.</p>`, [
-    tfRow(menu.chartTimeframes, ctx.timeframe),
+    tfRow([...CHART_TIMEFRAMES], ctx.timeframe),
   ]);
 }
 
 async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const menu = await loadMenuConfig();
-  const timeframe = (ctx.timeframe && TIMEFRAMES.includes(ctx.timeframe) ? ctx.timeframe : "H1") as Timeframe;
+  const timeframe = (ctx.timeframe && (CHART_TIMEFRAMES as readonly string[]).includes(ctx.timeframe) ? ctx.timeframe : "H1") as Timeframe;
   const prefs = await loadDeskPrefs(ctx.userId);
   let photo: DeskScreen["photo"];
   let bias = "neutral";
   let support = "level unavailable";
   let resistance = "level unavailable";
   let why = "Candle history was not available for this view.";
+  let captionPrice = "unavailable";
+  let captionUpdated = "";
   try {
-    const { candles } = await loadChartCandles(timeframe, 80);
+    const caption = await loadChartCaptionValues(timeframe);
+    const candles = caption.candles;
+    captionPrice = caption.price;
+    captionUpdated = caption.updated_at;
     const swings = confirmedSwings(candles);
     bias = structureBias(swings);
     const low = lastSwing(swings, "low");
     const high = lastSwing(swings, "high");
-    if (low) support = formatPrice(low.price);
-    if (high) resistance = formatPrice(high.price);
-    why = `This ${timeframe} view uses ${candles.length} stored candles. Structure bias is ${bias}.`;
+    if (low) support = formatGoldPrice(low.price) ?? "level unavailable";
+    if (high) resistance = formatGoldPrice(high.price) ?? "level unavailable";
+    why = caption.available
+      ? `This ${timeframe} view uses ${caption.candle_count} stored candles. Last close ${caption.price}. Structure bias is ${bias}.`
+      : `Candle history was not available for this ${timeframe} view.`;
     const png = await renderCandleChart({
       symbol: "XAUUSD",
       timeframe,
@@ -342,13 +364,14 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const html = [
     `<h3>Market › Charts › ${timeframe}</h3>`,
     `<p>${escapeText(why)}</p>`,
+    captionUpdated ? `<p>${escapeText(captionPrice)} · ${escapeText(captionUpdated)}</p>` : "",
     `<details><summary>1. Trend</summary><p>Structure bias on this timeframe is ${escapeText(bias)}.</p></details>`,
     `<details><summary>2. Key levels</summary><p>Support ${support}. Resistance ${resistance}.</p></details>`,
     `<details><summary>3. Risk plan</summary><p>A chart is context. Stops belong on a stored signal, not on a glance.</p></details>`,
     `<details><summary>4. What invalidates it</summary><p>A close through the marked swing flips the bias. Wait for the next stored candle.</p></details>`,
   ].join("");
   return screen("market.chart", html, [
-    tfRow(menu.chartTimeframes, timeframe),
+    tfRow([...CHART_TIMEFRAMES], timeframe),
     [
       { text: ctx.indicators === false ? "Indicators off" : "Indicators on", callback_data: "cht:ind" },
       { text: "Key levels", callback_data: "cht:lvl" },
@@ -358,7 +381,7 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
 }
 
 function tfRow(frames: string[], active?: string): CopyButton[] {
-  return frames.filter((frame) => TIMEFRAMES.includes(frame as Timeframe)).map((frame) => ({
+  return frames.filter((frame) => (CHART_TIMEFRAMES as readonly string[]).includes(frame)).map((frame) => ({
     text: frame === active ? `· ${frame}` : frame,
     callback_data: `cht:tf:${frame}`,
   }));
@@ -517,19 +540,8 @@ function languageScreen(ctx: ScreenContext): DeskScreen {
 }
 
 async function notifyScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  try {
-    const specifier = ["@", "owner-panel", "notifications"].join("/");
-    const mod = await import(specifier) as {
-      notificationSettingsScreen?: (input: { userId: string }) => Promise<{ html: string; buttons: CopyButton[][] }>;
-    };
-    if (mod.notificationSettingsScreen) {
-      const linked = await mod.notificationSettingsScreen({ userId: ctx.userId });
-      return screen("settings.notify", linked.html, linked.buttons);
-    }
-  } catch {
-    // The owner-panel package lands separately. Keep a friendly placeholder until then.
-  }
-  return screen("settings.notify", `<h3>Me › Settings › Notifications</h3><p>Notification choices will open here. New signal, TP or SL, market open, and VIP expiry can each be switched once that screen is connected.</p>`, []);
+  const linked = await notificationSettingsScreen({ userId: ctx.userId });
+  return screen("settings.notify", linked.html, linked.buttons);
 }
 
 async function timezoneScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -565,7 +577,7 @@ async function ownerLinkScreen(ctx: ScreenContext): Promise<DeskScreen> {
   if (!ctx.owner && !(await isOwnerAsync(ctx.telegramUserId))) {
     return screen("home", `<h3>{e:lock} Owner panel</h3><p>This panel is limited to the owner.</p>`, homeFallbackButtons());
   }
-  return screen("owner", `<h3>{e:settings} Owner panel</h3><p>Send <code>/panel</code> for stats, signals, broadcast, cards, menu, emoji, copy and prices.</p>`, []);
+  return screen("owner", `<h3>{e:settings} Owner panel</h3><p>Open <code>/panel</code> for stats, signals, broadcast, settings and users. The Home button on this desk also opens that panel.</p>`, [[{ text: "Open panel", callback_data: "own:home" }]]);
 }
 
 function chunk<T>(items: T[], size: number): T[][] {

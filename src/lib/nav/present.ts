@@ -62,6 +62,12 @@ export async function presentChat(bot: Bot, chatId: number, screen: DeskScreen):
   return sentId;
 }
 
+/** Sends a smoke-test screen without deleting earlier preview messages. */
+export async function presentPreviewChat(bot: Bot, chatId: number, screen: DeskScreen): Promise<number | null> {
+  const prepared = await prepare(screen);
+  return sendScreen(bot, chatId, screen, prepared, {});
+}
+
 async function prepare(screen: DeskScreen): Promise<Prepared> {
   const withEmoji = await resolveEmojiHtml(screen.html);
   const richBody = legacyHtmlToRich(withEmoji);
