@@ -23,8 +23,8 @@ Referral codes are stored only when the start payload matches an issued code. At
 - News — sourced headlines with publisher and time
 - Alerts — user price alerts and watchlist
 - Academy — education cards; progress is stored, scores are not invented
-- Referrals — personal link and verified invite counts
-- Membership — current status; prices appear only after the owner configures them
+- Referrals — personal link, verified joins, paid conversions, commission balances, payout request
+- Membership — current status, configured Stars price, invoice or 30-day subscription link, VIP invite, auto-renew
 - Support — opens or continues a support thread
 - Language
 - Owner desk — visible only to configured owner ids

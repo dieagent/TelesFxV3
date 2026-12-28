@@ -3,7 +3,8 @@ import { persistMarketSnapshot, loadQuote } from "@/lib/market/service";
 import { maybeDraftDailyBrief } from "@/lib/ai/features";
 import { enqueueOwnerLog, flushOwnerLogQueue } from "@/lib/owner-log";
 import { getBot } from "@/lib/bot/bot";
-import { env, ownerIds } from "@/lib/config";
+import { env } from "@/lib/config";
+import { refreshOwnerIds } from "@/lib/owner-ids";
 import { claimJobLease, releaseJobLease } from "@/lib/jobs/lease";
 import { drainBroadcastQueue } from "@/lib/broadcast/queue";
 import { runSignalEngine } from "@/lib/signals/engine";
@@ -12,6 +13,8 @@ import { formatApprovalCard } from "@/lib/signals/format";
 import { loadTargets } from "@/lib/signals/store";
 import { optionalBotTransport } from "@/lib/telegram/transport";
 import { Bot, InlineKeyboard } from "grammy";
+import { runMembershipJobs } from "@/lib/membership/jobs";
+import { grammyTelegram } from "@/lib/membership/telegram";
 
 async function notifyOwners(publicId: string): Promise<void> {
   const token = env("TELEGRAM_BOT_TOKEN");
@@ -41,13 +44,18 @@ async function notifyOwners(publicId: string): Promise<void> {
   const keyboard = new InlineKeyboard()
     .text("Approve", `sig:approve:${publicId}`)
     .text("Reject", `sig:reject:${publicId}`);
-  for (const owner of ownerIds()) {
+  for (const owner of await refreshOwnerIds()) {
     try {
       await bot.api.sendMessage(owner, html, { parse_mode: "HTML", reply_markup: keyboard });
     } catch {
       // Owner delivery failure is recorded by the next health tick; the signal stays pending.
     }
   }
+}
+
+async function membershipTick(): Promise<Record<string, number>> {
+  const api = env("TELEGRAM_BOT_TOKEN") ? grammyTelegram(getBot().api) : null;
+  return runMembershipJobs(api);
 }
 
 export async function runTick(): Promise<Record<string, unknown>> {
@@ -60,6 +68,15 @@ export async function runTick(): Promise<Record<string, unknown>> {
   const job = await sqlOne<{ id: string }>(
     "insert into background_jobs (name, status) values ('market-tick', 'running') returning id",
   );
+  let membership: Record<string, number> = {};
+  try {
+    membership = await membershipTick();
+  } catch (error) {
+    membership = { error: 1 };
+    await sql("insert into data_health_events (provider_code, status, detail) values ('membership', 'error', $1)", [
+      error instanceof Error ? error.message : "membership jobs failed",
+    ]);
+  }
   try {
     const stored = await persistMarketSnapshot();
     const { quote } = await loadQuote();
@@ -128,6 +145,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       monitor,
       broadcast,
       ownerLogSent: logSent,
+      membership,
     };
     if (job) {
       await sql("update background_jobs set status = 'ok', detail = $2::jsonb, finished_at = now() where id = $1", [

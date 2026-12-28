@@ -49,6 +49,11 @@ Tests use fixtures for deterministic cases and live provider calls only when the
 - Rejoin without second credit
 - Unconfigured price stays hidden
 - Commission skipped when no rule exists
+- Stars pre-checkout validation and payment idempotency
+- Subscription renewal, cancel, and failed updates
+- Refund reversal of unpaid commission
+- VIP join-request approval and expiry removal
+- Payout request and owner approval from stored rows
 
 ## Live verification
 

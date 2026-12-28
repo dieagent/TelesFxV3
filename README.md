@@ -11,7 +11,7 @@ Premium Telegram trading-intelligence and signal-distribution bot for TELES ADS.
 - Owner dashboard that reads stored rows only
 - Schema for membership, commissions, broadcasts, and audit logs
 
-Publication stays off until the owner enables it. Subscription prices and commission percentages stay unset until the owner supplies them.
+Publication stays off until the owner enables it. Subscription prices and commission percentages stay unset until the owner supplies them. Membership checkout, Stars renewals, VIP invites, referrals, and commission payouts read those stored settings.
 
 ## Local
 

@@ -13,3 +13,5 @@
 11. [Security and deployment](11-security-deployment.md)
 12. [Testing plan](12-testing-plan.md)
 13. [Signal engine](13-signal-engine.md)
+
+Membership runtime notes are in [Membership and commission](10-membership-commission.md).

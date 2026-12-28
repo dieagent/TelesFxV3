@@ -35,12 +35,26 @@ export default async function DashboardPage({
     const channel = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'signal_channel_id'");
     const logGroup = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'owner_log_group_id'");
     const claim = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'owner_claim_hash'");
+    const activeMembers = await sqlOne<{ n: string }>(
+      `select count(*)::text as n from memberships
+       where status in ('active','granted') and (expires_at is null or expires_at > now())`,
+    );
+    const revenue = await sql<{ currency: string; total: string }>(
+      "select currency, coalesce(sum(amount),0)::text as total from payments where status = 'verified' group by currency",
+    );
+    const refunds = await sqlOne<{ total: string }>(
+      "select coalesce(sum(amount),0)::text as total from payments where status = 'refunded'",
+    );
+    const commissions = await sql<{ status: string; total: string }>(
+      "select status, coalesce(sum(amount),0)::text as total from commissions group by status order by status",
+    );
     body = [
       `Users: ${users?.n ?? "0"}`,
       `Owner ids: ${JSON.stringify(owners?.value ?? [])}`,
       `Signal channel: ${JSON.stringify(channel?.value ?? null)}`,
       `Log group: ${JSON.stringify(logGroup?.value ?? null)}`,
       `Owner claim: ${claim?.value ? "code issued; send /claim with the code from the server log" : "not pending"}`,
+      `Active memberships: ${activeMembers?.n ?? "0"}`,
       `Kill switch: ${settings.killSwitch ? "ON" : "OFF"}`,
       `Publication: ${settings.publicationEnabled ? "ON" : "OFF"} · mode ${settings.publishMode}`,
       `Last health: ${health ? `${health.status} · ${health.detail} · ${health.created_at}` : "none"}`,
@@ -50,6 +64,11 @@ export default async function DashboardPage({
       `Win rate: ${stats.winRate === null ? "unavailable" : `${stats.winRate}%`} (${stats.winRateDefinition})`,
       `Pips: ${stats.totalPips ?? "unavailable"} · total R: ${stats.totalR ?? "unavailable"}`,
       `Break-even: ${stats.breakevens} · ambiguous: ${stats.ambiguous}`,
+      "Subscription revenue (verified payments only):",
+      ...(revenue.length ? revenue.map((row) => `${row.currency}: ${row.total}`) : ["no verified payments"]),
+      `Refunds: ${refunds?.total ?? "0"}`,
+      "Commissions (separate from trading P/L and revenue):",
+      ...(commissions.length ? commissions.map((row) => `${row.status}: ${row.total}`) : ["no commission rows"]),
     ].join("\n");
   } catch (error) {
     body = error instanceof Error ? error.message : "error";

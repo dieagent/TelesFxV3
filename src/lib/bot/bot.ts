@@ -15,7 +15,7 @@ import { answerDeskQuestion, draftMarketBrief, ownerCopilot, triageSupport } fro
 import { isAiEnabled, setAiEnabled } from "@/lib/ai/flag";
 import { businessSummary } from "@/lib/business";
 import { enqueueOwnerLog, ownerLogGroupId, setOwnerLogGroupId } from "@/lib/owner-log";
-import { registerPaymentEventHandlers, resetRegisteredUpdates, trackBotHandlers } from "@/lib/bot/events";
+import { resetRegisteredUpdates, trackBotHandlers } from "@/lib/bot/events";
 import { canonicalCallback } from "@/lib/bot/callbacks";
 import { ensurePrivateDeskTopics } from "@/lib/bot/topics";
 import { copyCaption, sendCopy } from "@/lib/copy/send";
@@ -26,6 +26,7 @@ import { formatApprovalCard } from "@/lib/signals/format";
 import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
 import { verifiedStats } from "@/lib/signals/stats";
 import { botTransport } from "@/lib/telegram/transport";
+import { registerMembershipHandlers } from "@/lib/bot/membership";
 
 let botSingleton: Bot | null = null;
 
@@ -36,8 +37,11 @@ export function getBot(): Bot {
   const bot = new Bot(token);
   resetRegisteredUpdates();
   trackBotHandlers(bot);
+  registerMembershipHandlers(bot);
+  bot.on("purchased_paid_media", async () => {
+    // Paid media purchases are acknowledged by Telegram. No desk entitlement is granted here.
+  });
   register(bot);
-  registerPaymentEventHandlers(bot);
   botSingleton = bot;
   return bot;
 }
@@ -400,51 +404,7 @@ function register(bot: Bot) {
       return;
     }
 
-    if (data === "menu:referrals") {
-      const code = referralCodeFor(ctx.from.id);
-      const count = await sqlOne<{ n: string }>(
-        `select count(*)::text as n
-         from referral_attributions a
-         join referral_partners p on p.id = a.partner_id
-         where p.code = $1`,
-        [code],
-      );
-      const sums = await sqlOne<{ hold: string; available: string; paid: string }>(
-        `select
-           coalesce(sum(c.amount) filter (where c.status in ('PENDING','APPROVED')), 0)::text as hold,
-           coalesce(sum(c.amount) filter (where c.status = 'PAYABLE'), 0)::text as available,
-           coalesce(sum(c.amount) filter (where c.status = 'PAID'), 0)::text as paid
-         from commissions c
-         join referral_partners p on p.id = c.partner_id
-         where p.code = $1`,
-        [code],
-      );
-      await sendCopy(bot, ctx, "referral.hub", {
-        referral_count: count?.n ?? "0",
-        qualified_count: count?.n ?? "0",
-        commission_on_hold: sums?.hold ?? "0",
-        commission_available: sums?.available ?? "0",
-        commission_paid: sums?.paid ?? "0",
-      }, {}, user.locale);
-      const username = env("TELEGRAM_BOT_USERNAME");
-      const link = username ? `https://t.me/${username}?start=ref_${code}` : `https://t.me/share/url?url=ref_${code}`;
-      const rule = await sqlOne<{ percent: string | null; hold_days: number | null }>(
-        "select percent::text as percent, hold_days from commission_rules where is_active = true order by id desc limit 1",
-      );
-      await sendCopy(bot, ctx, "referral.link", {
-        referral_link: link,
-        commission_rule: rule?.percent ? `${rule.percent}%` : "not configured",
-        hold_days: rule?.hold_days ?? "—",
-      }, {}, user.locale);
-      return;
-    }
-
-    if (data === "menu:membership") {
-      const membership = await sqlOne<{ status: string }>(
-        "select status from memberships where user_id = $1 order by id desc limit 1",
-        [user.id],
-      );
-      await sendCopy(bot, ctx, "vip.overview", { membership_status: membership?.status ?? "none" }, {}, user.locale);
+    if (data === "menu:referrals" || data === "menu:membership" || data.startsWith("ref:") || data.startsWith("mem:") || data.startsWith("own:")) {
       return;
     }
 
@@ -519,17 +479,6 @@ function register(bot: Bot) {
         ]);
         await enqueueOwnerLog("admin", `Kill switch set to ${next ? "ON" : "OFF"} by ${ctx.from.id}`);
         await ctx.reply(`Kill switch is now ${next ? "ON" : "OFF"}.`, { reply_markup: ownerMenu() });
-        return;
-      }
-      if (data === "owner:members") {
-        const count = await sqlOne<{ n: string }>("select count(*)::text as n from users");
-        const today = await sqlOne<{ n: string }>("select count(*)::text as n from users where created_at >= date_trunc('day', now())");
-        const vip = await sqlOne<{ n: string }>("select count(*)::text as n from memberships where status = 'active'");
-        await sendCopy(bot, ctx, "admin.members_menu", {
-          member_count: count?.n ?? "0",
-          new_today_count: today?.n ?? "0",
-          vip_count: vip?.n ?? "0",
-        }, {}, user.locale);
         return;
       }
       if (data === "owner:ai-status" || data === "owner:ai") {
