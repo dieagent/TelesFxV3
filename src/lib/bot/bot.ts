@@ -784,6 +784,13 @@ function register(bot: Bot) {
     }, {}, user.locale);
   });
 
+  bot.on("message:photo", async (ctx) => {
+    if (!ctx.from) return;
+    await ctx.reply("Photo received. Open Support if you want the desk to review it.", {
+      reply_markup: { inline_keyboard: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]] },
+    });
+  });
+
   bot.on("message:text", async (ctx) => {
     if (await consumeOwnerPanelText(bot, ctx)) return;
     if (ctx.message.text.startsWith("/")) {

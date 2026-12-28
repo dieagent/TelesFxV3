@@ -437,7 +437,9 @@ export function registerMembershipHandlers(bot: Bot) {
         const decision = data.startsWith("own:payok:") ? "approved" : data.startsWith("own:payno:") ? "rejected" : "paid";
         const result = await decidePayout({ payoutId, actorTelegramId: ctx.from.id, decision });
         await ephemeral(bot, ctx, result.ok ? `<p>Payout ${escapeHtml(payoutId)} ${decision}.</p>` : `<p>${escapeHtml(result.error)}</p>`);
+        return;
       }
+      return next();
     }
   });
 }

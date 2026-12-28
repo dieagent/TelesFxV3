@@ -3,6 +3,7 @@ import { fetchNews } from "@/lib/market/biquote";
 import { loadCandles, loadQuote } from "@/lib/market/service";
 import type { Timeframe } from "@/lib/config";
 import { sqlOne } from "@/lib/db";
+import { formatDeskTime } from "@/lib/time/display";
 
 export async function templatedMarketBrief(): Promise<string> {
   const frames = [];
@@ -13,7 +14,7 @@ export async function templatedMarketBrief(): Promise<string> {
   const { quote } = await loadQuote();
   return [
     "TELES FX market brief (rule-based, no AI)",
-    `XAUUSD mid ${quote.mid.toFixed(2)} at ${quote.sourceTimestamp} from ${quote.provider}/${quote.sourceLabel}.`,
+    `XAUUSD mid ${quote.mid.toFixed(2)} at ${formatDeskTime(quote.sourceTimestamp)} from ${quote.provider}/${quote.sourceLabel}.`,
     summarizeEvidence(frames),
     "This brief explains stored readings only. It does not set entry, stop, or targets.",
   ].join("\n");
@@ -50,9 +51,10 @@ export function ruleBasedSupportTriage(text: string): string {
 
 export async function ruleBasedDeskAnswer(question: string): Promise<string> {
   const { quote } = await loadQuote();
+  const { formatDeskTime } = await import("@/lib/time/display");
   return [
     "Rule-based desk reply. AI is off or unavailable.",
-    `Latest stored-source quote: XAUUSD mid ${quote.mid.toFixed(2)}, bid ${quote.bid?.toFixed(2) ?? "n/a"}, ask ${quote.ask?.toFixed(2) ?? "n/a"}, time ${quote.sourceTimestamp}.`,
+    `Latest stored-source quote: XAUUSD mid ${quote.mid.toFixed(2)}, bid ${quote.bid?.toFixed(2) ?? "unavailable"}, ask ${quote.ask?.toFixed(2) ?? "unavailable"}, time ${formatDeskTime(quote.sourceTimestamp)}.`,
     `Your question was recorded: ${question.slice(0, 240)}`,
     "Ask the owner desk for account, payment, or signal decisions.",
   ].join("\n");

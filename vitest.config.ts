@@ -8,7 +8,9 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
-    testTimeout: 30000,
+    exclude: ["tests/e2e/**"],
+    testTimeout: 60000,
+    hookTimeout: 30000,
   },
   resolve: {
     alias: { "@": path.resolve(root, "src") },

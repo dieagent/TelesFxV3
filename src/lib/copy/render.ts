@@ -17,8 +17,21 @@ function safeUrl(value: string): string {
 }
 
 function displayValue(name: string, raw: string | number | null | undefined, html: boolean): string {
-  if (raw === null || raw === undefined || raw === "") return "—";
+  if (raw === null || raw === undefined || raw === "" || raw === "—") return "unavailable";
   let text = String(raw);
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
+    const date = new Date(text);
+    if (!Number.isNaN(date.getTime())) {
+      text = new Intl.DateTimeFormat("en-GB", {
+        timeZone: "Asia/Kolkata",
+        day: "numeric",
+        month: "short",
+        hour: "numeric",
+        minute: "2-digit",
+        hour12: true,
+      }).format(date) + " IST";
+    }
+  }
   if (LONG_TEXT_KEYS.has(name)) text = trimOwnerText(text);
   if (name.endsWith("_url") || name === "referral_link") text = safeUrl(text);
   return html ? escapeHtml(text) : text;
@@ -41,7 +54,7 @@ export function fillTemplate(
     if (Object.prototype.hasOwnProperty.call(values, name) || values[name] !== undefined) {
       return displayValue(name, values[name], options.html);
     }
-    return "—";
+    return "unavailable";
   });
 }
 
