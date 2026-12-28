@@ -66,8 +66,8 @@ export async function persistMarketSnapshot(): Promise<{ quote: Quote; storedCan
     ],
   );
   let storedCandles = 0;
-  for (const timeframe of ["M15", "H1", "H4", "D1"] as Timeframe[]) {
-    const { candles } = await loadCandles(timeframe, 80);
+  for (const timeframe of ["M5", "M15", "H1", "H4", "D1"] as Timeframe[]) {
+    const { candles } = await loadCandles(timeframe, 220);
     for (const candle of candles) {
       await sql(
         `insert into market_candles

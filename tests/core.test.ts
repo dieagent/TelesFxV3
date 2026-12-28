@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ema, rsi } from "@/lib/analysis/indicators";
 import { confirmedSwings } from "@/lib/analysis/structure";
 import { renderCandleChart } from "@/lib/charts/render";
-import { aliasFor, validateCandles, quotesDisagree } from "@/lib/market/validate";
+import { aliasFor, validateCandles, quotesDisagree, isExpectedMarketGap } from "@/lib/market/validate";
 import { parseStartPayload } from "@/lib/referrals";
 import { levelsOrdered, validateSignal } from "@/lib/risk/validate";
 import { monitorCandle } from "@/lib/signals/lifecycle";
@@ -36,6 +36,16 @@ describe("market validation", () => {
     ], "M15");
     expect(issues.some((issue) => issue.includes("impossible"))).toBe(true);
     expect(issues.some((issue) => issue.includes("duplicate"))).toBe(true);
+  });
+
+  it("treats a weekend gold halt as an expected gap", () => {
+    expect(isExpectedMarketGap("2026-12-25T21:00:00Z", "2026-12-27T23:00:00Z", "H1")).toBe(true);
+    expect(isExpectedMarketGap("2026-12-24T18:00:00Z", "2026-12-27T23:00:00Z", "H1")).toBe(true);
+    const issues = validateCandles([
+      candle({ openTime: "2026-12-25T21:00:00Z", open: 10, high: 11, low: 9, close: 10, timeframe: "H1" }),
+      candle({ openTime: "2026-12-27T23:00:00Z", open: 10, high: 11, low: 9, close: 10, timeframe: "H1" }),
+    ], "H1");
+    expect(issues.some((issue) => issue.includes("gap"))).toBe(false);
   });
 
   it("flags quote disagreement", () => {

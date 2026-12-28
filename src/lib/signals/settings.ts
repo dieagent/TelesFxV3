@@ -1,0 +1,108 @@
+import { sql, sqlOne } from "@/lib/db";
+
+export type PublishMode = "manual" | "auto";
+
+export type SignalSettings = {
+  killSwitch: boolean;
+  publicationEnabled: boolean;
+  publishMode: PublishMode;
+  minRewardRisk: number;
+  maxSpread: number;
+  maxConcurrent: number;
+  quoteStaleSeconds: number;
+  newsBlackoutMinutesBefore: number;
+  newsBlackoutMinutesAfter: number;
+  minAtr: number;
+  maxAtr: number;
+  breakEvenAfterTp1: boolean;
+  signalExpiryHours: number;
+  pipSize: number;
+  adxTrendMin: number;
+  adxRangeMax: number;
+  atrStopBuffer: number;
+};
+
+const DEFAULTS: SignalSettings = {
+  killSwitch: false,
+  publicationEnabled: false,
+  publishMode: "manual",
+  minRewardRisk: 1.5,
+  maxSpread: 1.5,
+  maxConcurrent: 3,
+  quoteStaleSeconds: 120,
+  newsBlackoutMinutesBefore: 30,
+  newsBlackoutMinutesAfter: 15,
+  minAtr: 0.4,
+  maxAtr: 80,
+  breakEvenAfterTp1: true,
+  signalExpiryHours: 24,
+  pipSize: 0.1,
+  adxTrendMin: 20,
+  adxRangeMax: 18,
+  atrStopBuffer: 0.2,
+};
+
+function asBoolean(value: unknown, fallback: boolean): boolean {
+  if (value === true || value === "true") return true;
+  if (value === false || value === "false") return false;
+  return fallback;
+}
+
+function asNumber(value: unknown, fallback: number): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asMode(value: unknown): PublishMode {
+  return value === "auto" ? "auto" : "manual";
+}
+
+export async function loadSignalSettings(): Promise<SignalSettings> {
+  try {
+    const rows = await sql<{ key: string; value: unknown }>("select key, value from system_settings");
+    const map = new Map(rows.map((row) => [row.key, row.value]));
+    return {
+      killSwitch: asBoolean(map.get("kill_switch"), DEFAULTS.killSwitch),
+      publicationEnabled: asBoolean(map.get("publication_enabled"), DEFAULTS.publicationEnabled),
+      publishMode: asMode(map.get("signal_publish_mode")),
+      minRewardRisk: asNumber(map.get("min_reward_risk"), DEFAULTS.minRewardRisk),
+      maxSpread: asNumber(map.get("max_spread"), DEFAULTS.maxSpread),
+      maxConcurrent: asNumber(map.get("max_concurrent_signals"), DEFAULTS.maxConcurrent),
+      quoteStaleSeconds: asNumber(map.get("quote_stale_seconds"), DEFAULTS.quoteStaleSeconds),
+      newsBlackoutMinutesBefore: asNumber(map.get("news_blackout_minutes_before"), DEFAULTS.newsBlackoutMinutesBefore),
+      newsBlackoutMinutesAfter: asNumber(map.get("news_blackout_minutes_after"), DEFAULTS.newsBlackoutMinutesAfter),
+      minAtr: asNumber(map.get("min_atr"), DEFAULTS.minAtr),
+      maxAtr: asNumber(map.get("max_atr"), DEFAULTS.maxAtr),
+      breakEvenAfterTp1: asBoolean(map.get("break_even_after_tp1"), DEFAULTS.breakEvenAfterTp1),
+      signalExpiryHours: asNumber(map.get("signal_expiry_hours"), DEFAULTS.signalExpiryHours),
+      pipSize: asNumber(map.get("pip_size"), DEFAULTS.pipSize),
+      adxTrendMin: asNumber(map.get("adx_trend_min"), DEFAULTS.adxTrendMin),
+      adxRangeMax: asNumber(map.get("adx_range_max"), DEFAULTS.adxRangeMax),
+      atrStopBuffer: asNumber(map.get("atr_stop_buffer"), DEFAULTS.atrStopBuffer),
+    };
+  } catch {
+    return { ...DEFAULTS };
+  }
+}
+
+export async function setSetting(key: string, value: unknown, actorTelegramId?: number): Promise<void> {
+  await sql(
+    `insert into system_settings (key, value, updated_at) values ($1, $2::jsonb, now())
+     on conflict (key) do update set value = excluded.value, updated_at = now()`,
+    [key, JSON.stringify(value)],
+  );
+  if (actorTelegramId) {
+    await sql("insert into audit_logs (actor_telegram_id, action, detail) values ($1,$2,$3::jsonb)", [
+      actorTelegramId,
+      "setting",
+      JSON.stringify({ key, value }),
+    ]);
+  }
+}
+
+export async function readSetting<T>(key: string): Promise<T | null> {
+  const row = await sqlOne<{ value: T }>("select value from system_settings where key = $1", [key]);
+  return row?.value ?? null;
+}
+
+export { DEFAULTS as SIGNAL_SETTING_DEFAULTS };

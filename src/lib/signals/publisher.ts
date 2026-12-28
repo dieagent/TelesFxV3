@@ -1,0 +1,148 @@
+import { createHash } from "node:crypto";
+import { env } from "@/lib/config";
+import { renderCandleChart } from "@/lib/charts/render";
+import { emitDeskEvent } from "@/lib/events";
+import { loadStoredCandles } from "@/lib/market/store";
+import { enqueueBroadcast, subscribedMemberChatIds, type TelegramTransport } from "@/lib/broadcast/queue";
+import { formatResultPost, formatSignalPost } from "@/lib/signals/format";
+import { loadSignalSettings } from "@/lib/signals/settings";
+import {
+  loadSignalMessages,
+  loadTargets,
+  saveChartArtifact,
+  saveTelegramMessage,
+  transitionSignal,
+  type SignalRow,
+} from "@/lib/signals/store";
+import type { Timeframe } from "@/lib/config";
+
+export type PublishResult = {
+  published: boolean;
+  reason: string;
+  jobId?: string;
+};
+
+function destinationChats(): number[] {
+  return [env("SIGNAL_CHANNEL_ID"), env("VIP_CHANNEL_ID")]
+    .map((value) => Number(value))
+    .filter((id) => Number.isFinite(id) && id !== 0);
+}
+
+export async function publishSignal(
+  signal: SignalRow,
+  transport: TelegramTransport | null,
+): Promise<PublishResult> {
+  const settings = await loadSignalSettings();
+  if (settings.killSwitch) {
+    await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "kill_switch" } });
+    return { published: false, reason: "kill switch is on" };
+  }
+  if (!settings.publicationEnabled) {
+    await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "publication_disabled" } });
+    return { published: false, reason: "publication is disabled" };
+  }
+  const channels = destinationChats();
+  if (!channels.length) {
+    await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "channel_unconfigured" } });
+    return { published: false, reason: "signal channel is not configured" };
+  }
+
+  const timeframe = (signal.timeframe || "M15") as Timeframe;
+  const candles = await loadStoredCandles(timeframe, 80);
+  if (candles.length < 2) return { published: false, reason: "stored candles unavailable for chart" };
+  const targets = await loadTargets(signal.id);
+  const html = formatSignalPost({ signal, targets });
+  const png = await renderCandleChart({
+    symbol: "XAUUSD",
+    timeframe,
+    provider: signal.provider_code,
+    candles,
+    levels: {
+      entry: Number(signal.entry),
+      stopLoss: Number(signal.stop_loss),
+      tp1: targets.find((target) => target.index === 1)?.price ?? null,
+      tp2: targets.find((target) => target.index === 2)?.price ?? null,
+      tp3: targets.find((target) => target.index === 3)?.price ?? null,
+      direction: signal.direction,
+    },
+  });
+  await saveChartArtifact({
+    signalId: signal.id,
+    timeframe,
+    providerCode: signal.provider_code,
+    candleFrom: candles[0].openTime,
+    candleTo: candles.at(-1)!.openTime,
+    candleCount: candles.length,
+    sha256: createHash("sha256").update(png).digest("hex"),
+  });
+
+  if (transport) {
+    for (const chatId of channels) {
+      if (transport.sendPhoto) {
+        const sent = await transport.sendPhoto(chatId, png, html, `${signal.public_id}.png`);
+        await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
+      } else {
+        const sent = await transport.sendMessage(chatId, html);
+        await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
+      }
+    }
+  }
+
+  const members = await subscribedMemberChatIds();
+  const jobId = await enqueueBroadcast(
+    {
+      kind: "signal",
+      signalId: signal.id,
+      publicId: signal.public_id,
+      html,
+      photoBase64: png.toString("base64"),
+      photoName: `${signal.public_id}.png`,
+    },
+    members,
+  );
+
+  if (signal.status === "PENDING_APPROVAL" || signal.status === "DRAFT" || signal.status === "VALIDATING") {
+    await transitionSignal(signal, "PENDING_ENTRY", `published:${signal.public_id}`, Number(signal.entry), {
+      channels,
+      members: members.length,
+    });
+  }
+  await emitDeskEvent({
+    type: "signal.published",
+    entity: "signal",
+    entityId: signal.public_id,
+    payload: { channels, members: members.length, jobId },
+  });
+  return { published: true, reason: "published", jobId };
+}
+
+export async function publishSignalUpdate(
+  signal: SignalRow,
+  status: string,
+  price: number | null,
+  transport: TelegramTransport | null,
+): Promise<void> {
+  const html = formatResultPost({ signal, status, price });
+  const messages = await loadSignalMessages(signal.id);
+  if (transport?.editMessage) {
+    for (const message of messages.filter((row) => row.kind === "signal")) {
+      try {
+        await transport.editMessage(Number(message.chat_id), Number(message.message_id), html);
+      } catch {
+        // Keep the original post if the client or chat cannot be edited.
+      }
+    }
+  }
+  const channels = destinationChats();
+  const members = await subscribedMemberChatIds();
+  await enqueueBroadcast(
+    { kind: status.startsWith("TP") || status.includes("STOP") || status === "BREAK_EVEN" ? "signal_result" : "signal_update", signalId: signal.id, publicId: signal.public_id, html },
+    [...channels, ...members],
+  );
+  if (transport) {
+    for (const chatId of channels) {
+      const sent = await transport.sendMessage(chatId, html);
+      await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal_result");
+    }
+  }
+}

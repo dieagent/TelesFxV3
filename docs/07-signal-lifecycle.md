@@ -4,7 +4,9 @@ Each signal has a public id such as `TFX-YYYYMMDD-####` and an immutable event l
 
 ## States
 
-`DRAFT` → `VALIDATING` → `PENDING_ENTRY` → `ACTIVE` → `TP1_HIT` → `TP2_HIT` → `TP3_HIT` → `CLOSED`
+`DRAFT` → `VALIDATING` → `PENDING_APPROVAL` → `PENDING_ENTRY` → `ACTIVE` → `TP1_HIT` → `TP2_HIT` → `TP3_HIT` → `CLOSED`
+
+Manual owner mode inserts `PENDING_APPROVAL` before publication. Auto mode still requires `publication_enabled` and a passing gate.
 
 Terminal or alternate states: `STOP_LOSS_HIT`, `BREAK_EVEN`, `EXPIRED`, `CANCELLED`, `INVALIDATED`.
 

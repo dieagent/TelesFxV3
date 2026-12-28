@@ -3,8 +3,52 @@ import { persistMarketSnapshot, loadQuote } from "@/lib/market/service";
 import { maybeDraftDailyBrief } from "@/lib/ai/features";
 import { enqueueOwnerLog, flushOwnerLogQueue } from "@/lib/owner-log";
 import { getBot } from "@/lib/bot/bot";
-import { env } from "@/lib/config";
+import { env, ownerIds } from "@/lib/config";
 import { claimJobLease, releaseJobLease } from "@/lib/jobs/lease";
+import { drainBroadcastQueue } from "@/lib/broadcast/queue";
+import { runSignalEngine } from "@/lib/signals/engine";
+import { monitorOpenSignals } from "@/lib/signals/monitor";
+import { formatApprovalCard } from "@/lib/signals/format";
+import { loadTargets } from "@/lib/signals/store";
+import { optionalBotTransport } from "@/lib/telegram/transport";
+import { Bot, InlineKeyboard } from "grammy";
+
+async function notifyOwners(publicId: string): Promise<void> {
+  const token = env("TELEGRAM_BOT_TOKEN");
+  if (!token) return;
+  const bot = new Bot(token);
+  const signal = await sqlOne<{
+    public_id: string;
+    direction: string;
+    status: string;
+    entry: string;
+    stop_loss: string;
+    timeframe: string;
+    strategy_code: string;
+    reward_risk: string | null;
+    analysis_summary: string | null;
+    invalidation: string | null;
+    provider_code: string;
+    data_timestamp: string;
+    entry_zone_low: string | null;
+    entry_zone_high: string | null;
+    confidence: string | null;
+    id: string;
+  }>("select * from signals where public_id = $1", [publicId]);
+  if (!signal) return;
+  const targets = await loadTargets(signal.id);
+  const html = formatApprovalCard({ signal: signal as never, targets });
+  const keyboard = new InlineKeyboard()
+    .text("Approve", `sig:approve:${publicId}`)
+    .text("Reject", `sig:reject:${publicId}`);
+  for (const owner of ownerIds()) {
+    try {
+      await bot.api.sendMessage(owner, html, { parse_mode: "HTML", reply_markup: keyboard });
+    } catch {
+      // Owner delivery failure is recorded by the next health tick; the signal stays pending.
+    }
+  }
+}
 
 export async function runTick(): Promise<Record<string, unknown>> {
   const holder = `tick-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -34,6 +78,23 @@ export async function runTick(): Promise<Record<string, unknown>> {
       if (updated.length) triggered += 1;
     }
     await maybeDraftDailyBrief();
+    const transport = optionalBotTransport();
+    let engine: Record<string, unknown> = { skipped: true };
+    try {
+      engine = await runSignalEngine({
+        transport,
+        notifyOwner: async (signal) => notifyOwners(signal.public_id),
+      });
+    } catch (error) {
+      engine = { error: error instanceof Error ? error.message : "engine_error" };
+    }
+    let monitor: Record<string, unknown> = { skipped: true };
+    try {
+      monitor = await monitorOpenSignals({ transport });
+    } catch (error) {
+      monitor = { error: error instanceof Error ? error.message : "monitor_error" };
+    }
+    const broadcast = await drainBroadcastQueue(transport);
     let logSent = 0;
     if (env("TELEGRAM_BOT_TOKEN")) {
       const bot = getBot();
@@ -63,6 +124,9 @@ export async function runTick(): Promise<Record<string, unknown>> {
       sourceTimestamp: stored.quote.sourceTimestamp,
       storedCandles: stored.storedCandles,
       alertsTriggered: triggered,
+      engine,
+      monitor,
+      broadcast,
       ownerLogSent: logSent,
     };
     if (job) {

@@ -30,6 +30,10 @@ Tests use fixtures for deterministic cases and live provider calls only when the
 - Expiry
 - Ambiguous TP and SL on one candle
 - Restart replay idempotency
+- News blackout and ATR bounds
+- Manual approval versus auto-publish
+- Verified stats from closed signals only
+- Backtest report without profitability claims
 
 ## Telegram
 

@@ -1,4 +1,6 @@
 import { sql, sqlOne } from "@/lib/db";
+import { verifiedStats } from "@/lib/signals/stats";
+import { loadSignalSettings } from "@/lib/signals/settings";
 
 export const dynamic = "force-dynamic";
 
@@ -27,14 +29,19 @@ export default async function DashboardPage({
     const health = await sqlOne<{ status: string; detail: string; created_at: string }>(
       "select status, detail, created_at from data_health_events order by id desc limit 1",
     );
-    const kill = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'kill_switch'");
+    const settings = await loadSignalSettings();
+    const stats = await verifiedStats();
     body = [
       `Users: ${users?.n ?? "0"}`,
-      `Kill switch: ${JSON.stringify(kill?.value ?? false)}`,
+      `Kill switch: ${settings.killSwitch ? "ON" : "OFF"}`,
+      `Publication: ${settings.publicationEnabled ? "ON" : "OFF"} · mode ${settings.publishMode}`,
       `Last health: ${health ? `${health.status} · ${health.detail} · ${health.created_at}` : "none"}`,
       "Signal counts:",
       ...(signals.length ? signals.map((row) => `${row.status}: ${row.n}`) : ["no signal rows"]),
-      "Win rate is omitted until decided closed signals exist.",
+      `Decided closed signals: ${stats.decided}`,
+      `Win rate: ${stats.winRate === null ? "unavailable" : `${stats.winRate}%`} (${stats.winRateDefinition})`,
+      `Pips: ${stats.totalPips ?? "unavailable"} · total R: ${stats.totalR ?? "unavailable"}`,
+      `Break-even: ${stats.breakevens} · ambiguous: ${stats.ambiguous}`,
     ].join("\n");
   } catch (error) {
     body = error instanceof Error ? error.message : "error";

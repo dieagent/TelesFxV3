@@ -6,7 +6,7 @@ import { loadCandles, loadQuote, persistMarketSnapshot } from "@/lib/market/serv
 import { fetchCalendar, fetchNews } from "@/lib/market/biquote";
 import { acceptRisk, attributeReferral, setLocale, upsertTelegramUser } from "@/lib/users";
 import { parseStartPayload, referralCodeFor } from "@/lib/referrals";
-import { backMenu, chartMenu, languageMenu, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
+import { approvalKeyboard, backMenu, chartMenu, languageMenu, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
 import { formatPrice } from "@/lib/bot/format";
 import { renderLiveCard } from "@/lib/cards/renderLive";
 import { discardDraft, listTemplateKinds, loadTemplate, loadTheme, publishDraft, saveDraft, setPath } from "@/lib/cards/store";
@@ -20,6 +20,11 @@ import { ensurePrivateDeskTopics } from "@/lib/bot/topics";
 import { copyCaption, sendCopy } from "@/lib/copy/send";
 import { discardCopyDraft, publishCopyDraft, renderCopy, saveCopyDraft } from "@/lib/copy/store";
 import { sessionLabel } from "@/lib/sessions";
+import { approveSignal, editSignalLevels, pendingApprovalCards, rejectSignal } from "@/lib/signals/approval";
+import { formatApprovalCard } from "@/lib/signals/format";
+import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
+import { verifiedStats } from "@/lib/signals/stats";
+import { botTransport } from "@/lib/telegram/transport";
 
 let botSingleton: Bot | null = null;
 
@@ -248,13 +253,32 @@ function register(bot: Bot) {
         signal_rows: rows.map((row) => ({
           signal_id: row.public_id,
           direction: row.direction,
-          direction_icon: row.direction.toLowerCase().includes("sell") ? "🔴" : "🟢",
+          direction_icon: row.direction === "SHORT" ? "🔴" : "🟢",
           entry_low: row.entry_zone_low ?? row.entry,
           entry_high: row.entry_zone_high ?? row.entry,
           signal_status: row.status,
         })),
       }, user.locale);
       return;
+    }
+
+    if (data.startsWith("sig:")) {
+      if (!isOwner(ctx.from.id)) {
+        await ctx.reply("Signal approval is restricted to the owner.");
+        return;
+      }
+      const [, action, publicId] = data.split(":");
+      const transport = botTransport(bot);
+      if (action === "approve" && publicId) {
+        const result = await approveSignal(publicId, ctx.from.id, transport);
+        await ctx.reply(result.message, { reply_markup: ownerMenu() });
+        return;
+      }
+      if (action === "reject" && publicId) {
+        const result = await rejectSignal(publicId, ctx.from.id);
+        await ctx.reply(result.message, { reply_markup: ownerMenu() });
+        return;
+      }
     }
 
     if (data === "menu:calendar") {
@@ -526,6 +550,49 @@ function register(bot: Bot) {
         await ctx.reply(brief.text, { reply_markup: ownerMenu() });
         return;
       }
+      if (data === "owner:pending") {
+        const cards = await pendingApprovalCards();
+        if (!cards.length) {
+          await ctx.reply("No signals are waiting for approval.", { reply_markup: ownerMenu() });
+          return;
+        }
+        for (const card of cards) {
+          await ctx.reply(formatApprovalCard({ signal: card.signal, targets: card.targets }), {
+            parse_mode: "HTML",
+            reply_markup: approvalKeyboard(card.signal.public_id),
+          });
+        }
+        return;
+      }
+      if (data === "owner:mode") {
+        const settings = await loadSignalSettings();
+        const next = settings.publishMode === "manual" ? "auto" : "manual";
+        await setSetting("signal_publish_mode", next, ctx.from.id);
+        await ctx.reply(`Signal publish mode is now ${next}. Manual keeps approve/reject in this chat. Auto still requires publication to be enabled.`, { reply_markup: ownerMenu() });
+        return;
+      }
+      if (data === "owner:publication") {
+        const settings = await loadSignalSettings();
+        const next = !settings.publicationEnabled;
+        await setSetting("publication_enabled", next, ctx.from.id);
+        await ctx.reply(`Publication is now ${next ? "ON" : "OFF"}. The kill switch still blocks new posts when it is on.`, { reply_markup: ownerMenu() });
+        return;
+      }
+      if (data === "owner:stats") {
+        const stats = await verifiedStats();
+        await ctx.reply(
+          [
+            "Verified closed-signal stats",
+            `Decided: ${stats.decided} · wins ${stats.wins} · losses ${stats.losses}`,
+            `Win rate: ${stats.winRate === null ? "unavailable" : `${stats.winRate}%`}`,
+            stats.winRateDefinition,
+            `Pips: ${stats.totalPips ?? "unavailable"} · total R: ${stats.totalR ?? "unavailable"} · avg R: ${stats.averageR ?? "unavailable"}`,
+            `Break-even: ${stats.breakevens} · ambiguous: ${stats.ambiguous}`,
+          ].join("\n"),
+          { reply_markup: ownerMenu() },
+        );
+        return;
+      }
       if (data === "owner:cards") {
         const kinds = await listTemplateKinds();
         await sendCopy(bot, ctx, "admin.card_editor", {}, {}, user.locale, ownerMenu());
@@ -649,6 +716,23 @@ function register(bot: Bot) {
     if (!ctx.from) return;
     await setOwnerLogGroupId(String(ctx.chat.id), ctx.from.id);
     await ctx.reply("This chat is now the owner log group.");
+  });
+
+  bot.command("signaledit", async (ctx) => {
+    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    const match = ctx.message?.text?.match(/^\/signaledit(?:@\w+)?\s+(TFX-\d{8}-\d{4})\s+entry\s+([0-9.]+)\s+sl\s+([0-9.]+)\s+tp1\s+([0-9.]+)(?:\s+tp2\s+([0-9.]+))?(?:\s+tp3\s+([0-9.]+))?/i);
+    if (!match) {
+      await ctx.reply("Use /signaledit TFX-YYYYMMDD-0001 entry 2650.5 sl 2644 tp1 2657 tp2 2663 tp3 2670");
+      return;
+    }
+    const result = await editSignalLevels(match[1].toUpperCase(), ctx.from.id, {
+      entry: Number(match[2]),
+      stopLoss: Number(match[3]),
+      tp1: Number(match[4]),
+      tp2: match[5] ? Number(match[5]) : null,
+      tp3: match[6] ? Number(match[6]) : null,
+    });
+    await ctx.reply(result.message, { reply_markup: result.ok ? approvalKeyboard(match[1].toUpperCase()) : ownerMenu() });
   });
 
   bot.command("alert", async (ctx) => {

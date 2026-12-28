@@ -62,6 +62,10 @@ export function ownerMenu(): InlineKeyboard {
     .text("Refresh data", "owner:refresh").row()
     .text("Kill switch", "owner:kill")
     .text("Members", "owner:members").row()
+    .text("Pending signals", "owner:pending")
+    .text("Publish mode", "owner:mode").row()
+    .text("Publication", "owner:publication")
+    .text("Signal stats", "owner:stats").row()
     .text("AI toggle", "owner:ai")
     .text("Owner card", "owner:card").row()
     .text("Brief", "owner:brief")
@@ -69,4 +73,12 @@ export function ownerMenu(): InlineKeyboard {
     .text("Business", "owner:business")
     .text("Log group", "owner:log").row()
     .text("Main desk", "menu:home");
+}
+
+export function approvalKeyboard(publicId: string): InlineKeyboard {
+  return new InlineKeyboard()
+    .text("Approve", `sig:approve:${publicId}`)
+    .text("Reject", `sig:reject:${publicId}`)
+    .row()
+    .text("Owner desk", "menu:owner");
 }

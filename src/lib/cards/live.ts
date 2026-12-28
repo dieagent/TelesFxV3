@@ -2,6 +2,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { fetchCalendar } from "@/lib/market/biquote";
 import { loadCandles, loadQuote } from "@/lib/market/service";
 import { sessionLabel } from "@/lib/sessions";
+import { verifiedStats } from "@/lib/signals/stats";
 import type {
   AnnouncementCardData,
   CalendarCardData,
@@ -97,24 +98,18 @@ export async function liveRecapCard(userId: string): Promise<RecapCardData> {
     `select count(*)::text as n from referral_attributions a join referral_partners p on p.id = a.partner_id where p.user_id = $1`,
     [userId],
   );
-  const decided = await sqlOne<{ n: string }>(
-    "select count(*)::text as n from signals where status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT')",
-  );
-  const wins = await sqlOne<{ n: string }>(
-    "select count(*)::text as n from signals where status in ('CLOSED','TP3_HIT')",
-  );
-  const decidedCount = Number(decided?.n ?? 0);
+  const stats = await verifiedStats();
   return {
     sample: false,
     title: "SUMMARY",
     alerts: Number(alerts?.n ?? 0),
     lessons: Number(lessons?.n ?? 0),
     referrals: Number(referrals?.n ?? 0),
-    decidedSignals: decidedCount,
-    wins: decidedCount ? Number(wins?.n ?? 0) : null,
+    decidedSignals: stats.decided,
+    wins: stats.decided ? stats.wins : null,
     streak: null,
-    note: decidedCount
-      ? "Wins count decided closed desk signals. Personal follow tracking is not stored yet."
+    note: stats.decided
+      ? `Wins use decided closed signals only. Win rate ${stats.winRate}%. Break-even and ambiguous outcomes are excluded.`
       : "No decided signals stored. Win rate and streak stay unavailable.",
   };
 }
@@ -140,6 +135,11 @@ export async function livePerformanceCard(period: "24H" | "7D" | "30D"): Promise
     };
   }
   const change = ((points.at(-1)! - points[0]) / points[0]) * 100;
+  const hoursAgo = new Date(Date.now() - hours * 3600_000).toISOString();
+  const stats = await verifiedStats(hoursAgo);
+  const signalNote = stats.decided
+    ? `Closed signals: win rate ${stats.winRate}% of ${stats.decided} decided, ${stats.totalPips ?? "n/a"} pips, ${stats.totalR ?? "n/a"} R.`
+    : "No decided closed signals in this window.";
   return {
     sample: false,
     period,
@@ -147,11 +147,25 @@ export async function livePerformanceCard(period: "24H" | "7D" | "30D"): Promise
     changeLabel: `${change >= 0 ? "+" : ""}${change.toFixed(2)}% over stored quotes`,
     positive: change >= 0,
     points,
-    note: `${points.length} stored quote mids. Indicative, not a broker statement.`,
+    note: `${points.length} stored quote mids. ${signalNote} Indicative, not a broker statement.`,
   };
 }
 
 export async function liveLeaderboardCard(): Promise<LeaderboardCardData> {
+  const stats = await verifiedStats();
+  if (stats.byStrategy.length) {
+    const rows = [...stats.byStrategy].sort((a, b) => (b.totalR ?? 0) - (a.totalR ?? 0)).slice(0, 5);
+    return {
+      sample: false,
+      title: "Strategy board",
+      rows: rows.map((row, index) => ({
+        rank: index + 1,
+        name: row.strategyCode,
+        value: `${row.wins}/${row.decided} · ${row.totalR ?? "n/a"} R`,
+      })),
+      note: "Ranks use decided closed signals only. Ambiguous and break-even outcomes are excluded.",
+    };
+  }
   const rows = await sql<{ name: string; n: string }>(
     `select coalesce(p.display_name, p.code) as name, count(a.id)::text as n
      from referral_partners p
@@ -165,7 +179,7 @@ export async function liveLeaderboardCard(): Promise<LeaderboardCardData> {
     sample: false,
     title: "Referral board",
     rows: rows.map((row, index) => ({ rank: index + 1, name: row.name, value: `${row.n} joins` })),
-    note: "Ranks use verified referral attributions only.",
+    note: "No decided closed signals yet. Ranks use verified referral attributions only.",
   };
 }
 
@@ -245,7 +259,14 @@ export async function liveResultCard(): Promise<ResultCardData> {
     "select price::text as price from signal_events where signal_id = (select id from signals where public_id = $1) order by id desc limit 1",
     [signal.public_id],
   );
+  const stored = await sqlOne<{ pips: string | null; r_multiple: string | null; outcome: string | null }>(
+    "select pips::text as pips, r_multiple::text as r_multiple, outcome from signals where public_id = $1",
+    [signal.public_id],
+  );
   const outcome = signal.status === "STOP_LOSS_HIT" ? "SL" : "TP";
+  const move = stored?.pips && stored.r_multiple
+    ? `${stored.pips} pips · ${stored.r_multiple} R`
+    : outcome;
   return {
     sample: false,
     outcome,
@@ -253,7 +274,7 @@ export async function liveResultCard(): Promise<ResultCardData> {
     direction: signal.direction,
     entry: num(signal.entry),
     exit: num(event?.price),
-    moveLabel: outcome,
+    moveLabel: move,
     timestamp: signal.closed_at ?? "timestamp unavailable",
     signalId: signal.public_id,
   };
