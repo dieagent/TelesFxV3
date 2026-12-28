@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
+import { allowedUpdatesFromHandlers } from "@/lib/bot/events";
 import { getBot } from "@/lib/bot/bot";
+import { webhookSecretConfigured } from "@/lib/telegram/webhook-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -8,17 +10,25 @@ export async function POST(request: Request) {
   if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
+  if (!webhookSecretConfigured()) {
+    return NextResponse.json({ error: "TELEGRAM_WEBHOOK_SECRET is not configured" }, { status: 500 });
+  }
   const base = process.env.PUBLIC_BASE_URL?.trim();
   if (!base) return NextResponse.json({ error: "PUBLIC_BASE_URL is not configured" }, { status: 400 });
   const bot = getBot();
+  const allowed = allowedUpdatesFromHandlers();
   await bot.api.setWebhook(`${base.replace(/\/$/, "")}/api/telegram/webhook`, {
-    secret_token: process.env.TELEGRAM_WEBHOOK_SECRET || undefined,
-    allowed_updates: ["message", "callback_query", "chat_member", "my_chat_member", "chat_join_request"],
+    secret_token: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
+    allowed_updates: allowed as never,
   });
   await bot.api.setMyCommands([
     { command: "start", description: "Open the desk" },
     { command: "menu", description: "Main menu" },
     { command: "alert", description: "Create a price alert" },
   ]);
-  return NextResponse.json({ ok: true });
+  await bot.api.setMySettings({
+    has_topics_enabled: true,
+    has_topic_sidebar: true,
+  });
+  return NextResponse.json({ ok: true, allowed_updates: allowed, topics: true });
 }

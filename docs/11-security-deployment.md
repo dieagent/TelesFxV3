@@ -34,6 +34,8 @@ Logs redact tokens, authorization headers, and payment payloads.
 ## Reliability
 
 - Unique Telegram update ids make webhook retries safe.
+- `/api/jobs/tick` takes a database lease so the 1-minute Supabase cron and the 15-minute Vercel cron can overlap safely. The cron secret is stored in Supabase Vault, not in git.
+- Bot copy loads from `content/copy/messages.en.json`, with owner drafts in `copy_override_drafts` and published overrides in `copy_overrides`.
 - Broadcast jobs are queued and retried.
 - Kill switch stops new publication and leaves monitoring and history intact.
 - Provider outages mark data unhealthy and block publication.

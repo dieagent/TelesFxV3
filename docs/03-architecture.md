@@ -12,7 +12,8 @@ flowchart LR
   MD --> SQ[Swissquote BBO]
   MD --> TD[Twelve Data if keyed]
   MD --> OA[OANDA if keyed]
-  SCH[Vercel Schedule every 15 min] --> JOB[ /api/jobs/tick ]
+  SCH[Supabase pg_cron every 1 min] --> JOB[ /api/jobs/tick ]
+  FALLBACK[Vercel Schedule every 15 min] --> JOB
   JOB --> MD
   JOB --> AN[Analysis and risk]
   JOB --> MON[Signal monitor]

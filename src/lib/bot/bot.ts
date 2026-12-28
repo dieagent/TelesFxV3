@@ -1,19 +1,25 @@
 import { Bot, InlineKeyboard, InputFile } from "grammy";
-import { env, isOwner, type Timeframe } from "@/lib/config";
+import { env, isOwner, TIMEFRAMES, type Timeframe } from "@/lib/config";
 import { sql, sqlOne } from "@/lib/db";
 import { renderCandleChart } from "@/lib/charts/render";
-import { loadCandles, persistMarketSnapshot } from "@/lib/market/service";
+import { loadCandles, loadQuote, persistMarketSnapshot } from "@/lib/market/service";
+import { fetchCalendar, fetchNews } from "@/lib/market/biquote";
 import { acceptRisk, attributeReferral, setLocale, upsertTelegramUser } from "@/lib/users";
 import { parseStartPayload, referralCodeFor } from "@/lib/referrals";
-import { t } from "@/lib/i18n";
-import { backMenu, chartMenu, languageMenu, mainMenu, onboardingKeyboard, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
-import { escapeHtml, formatPrice } from "@/lib/bot/format";
+import { backMenu, chartMenu, languageMenu, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
+import { formatPrice } from "@/lib/bot/format";
 import { renderLiveCard } from "@/lib/cards/renderLive";
 import { discardDraft, listTemplateKinds, loadTemplate, loadTheme, publishDraft, saveDraft, setPath } from "@/lib/cards/store";
-import { answerDeskQuestion, draftMarketBrief, ownerCopilot, summarizeNews, triageSupport } from "@/lib/ai/features";
+import { answerDeskQuestion, draftMarketBrief, ownerCopilot, triageSupport } from "@/lib/ai/features";
 import { isAiEnabled, setAiEnabled } from "@/lib/ai/flag";
 import { businessSummary } from "@/lib/business";
 import { enqueueOwnerLog, ownerLogGroupId, setOwnerLogGroupId } from "@/lib/owner-log";
+import { registerPaymentEventHandlers, resetRegisteredUpdates, trackBotHandlers } from "@/lib/bot/events";
+import { canonicalCallback } from "@/lib/bot/callbacks";
+import { ensurePrivateDeskTopics } from "@/lib/bot/topics";
+import { copyCaption, sendCopy } from "@/lib/copy/send";
+import { discardCopyDraft, publishCopyDraft, renderCopy, saveCopyDraft } from "@/lib/copy/store";
+import { sessionLabel } from "@/lib/sessions";
 
 let botSingleton: Bot | null = null;
 
@@ -22,7 +28,10 @@ export function getBot(): Bot {
   const token = env("TELEGRAM_BOT_TOKEN");
   if (!token) throw new Error("TELEGRAM_BOT_TOKEN is not configured");
   const bot = new Bot(token);
+  resetRegisteredUpdates();
+  trackBotHandlers(bot);
   register(bot);
+  registerPaymentEventHandlers(bot);
   botSingleton = bot;
   return bot;
 }
@@ -39,17 +48,33 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
   });
 }
 
-async function sendRichOrHtml(
-  bot: Bot,
-  chatId: number,
-  html: string,
-  keyboard?: InlineKeyboard,
-) {
+async function deskValues(userId: string, firstName: string): Promise<Record<string, string>> {
+  let price = "unavailable";
+  let marketStatus = "unavailable";
   try {
-    await bot.api.sendRichMessage(chatId, { html }, keyboard ? { reply_markup: keyboard } : undefined);
+    const { quote, stale } = await loadQuote();
+    price = formatPrice(quote.mid);
+    marketStatus = stale ? "stale" : "live";
   } catch {
-    await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: keyboard });
+    price = "unavailable";
   }
+  const membership = await sqlOne<{ status: string }>(
+    "select status from memberships where user_id = $1 order by id desc limit 1",
+    [userId],
+  );
+  return {
+    first_name: firstName,
+    price,
+    market_status: marketStatus,
+    membership_status: membership?.status ?? "none",
+  };
+}
+
+function ownerKeyboard(keyboard: InlineKeyboard | undefined, owner: boolean): InlineKeyboard | undefined {
+  if (!owner) return keyboard;
+  const next = keyboard ?? new InlineKeyboard();
+  next.row().text("Owner desk", "menu:owner").danger();
+  return next;
 }
 
 function register(bot: Bot) {
@@ -60,73 +85,127 @@ function register(bot: Bot) {
     if (parsed.kind === "referral") {
       await attributeReferral(user.id, parsed.code, ctx.from.id);
     }
+    if (ctx.chat.type === "private") {
+      await ensurePrivateDeskTopics(bot, ctx.chat.id, user.id);
+    }
     if (!user.risk_accepted_at) {
-      await ctx.reply(
-        `<b>${escapeHtml(t(user.locale, "welcome"))}</b>\n\n${escapeHtml(t(user.locale, "risk"))}\n\nChoose a language, then accept the risk notice.`,
-        { parse_mode: "HTML", reply_markup: languageMenu() },
-      );
+      await sendCopy(bot, ctx, "onboarding.welcome", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
       return;
     }
-    await sendRichOrHtml(bot, ctx.chat.id, `<h2>TELES FX V3</h2><p>${escapeHtml(t(user.locale, "menu"))}</p>`, mainMenu(isOwner(ctx.from.id)));
+    const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
+    const rendered = await renderCopy("menu.main", values, {}, user.locale);
+    const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
+    await sendCopy(bot, ctx, "onboarding.returning", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
   });
 
   bot.command("menu", async (ctx) => {
+    if (!ctx.from) return;
     const user = await userFromCtx(ctx);
-    await ctx.reply(t(user.locale, "menu"), { reply_markup: mainMenu(isOwner(ctx.from?.id)) });
+    const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
+    const rendered = await renderCopy("menu.main", values, {}, user.locale);
+    const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
+    await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
   });
 
   bot.on("callback_query:data", async (ctx) => {
-    const data = ctx.callbackQuery.data;
+    const data = canonicalCallback(ctx.callbackQuery.data);
     const user = await userFromCtx(ctx);
     await ctx.answerCallbackQuery();
     const chatId = ctx.chat?.id;
-    if (!chatId) return;
+    if (!chatId || !ctx.from) return;
 
     if (data.startsWith("lang:")) {
       const locale = data.slice(5);
       await setLocale(user.id, locale);
+      await sendCopy(bot, ctx, "settings.language_saved", { language_name: locale }, {}, locale);
       if (!user.risk_accepted_at) {
-        await ctx.reply(t(locale, "risk"), { reply_markup: onboardingKeyboard() });
+        await sendCopy(bot, ctx, "onboarding.risk_ack", {}, {}, locale);
         return;
       }
-      await ctx.reply(t(locale, "menu"), { reply_markup: mainMenu(isOwner(ctx.from.id)) });
+      const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
+      await sendCopy(bot, ctx, "menu.main", values, {}, locale);
+      return;
+    }
+
+    if (data === "legal:risk" || data === "ob:start") {
+      await sendCopy(bot, ctx, "onboarding.risk_ack", {}, {}, user.locale);
+      return;
+    }
+
+    if (data === "ob:risk:decline") {
+      await sendCopy(bot, ctx, "onboarding.risk_declined", {}, {}, user.locale);
       return;
     }
 
     if (data === "onboard:accept") {
       await acceptRisk(user.id);
-      await ctx.reply("Desk unlocked.", { reply_markup: mainMenu(isOwner(ctx.from.id)) });
+      await sendCopy(bot, ctx, "onboarding.complete", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
+      const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
+      const rendered = await renderCopy("menu.main", values, {}, user.locale);
+      const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
+      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
       return;
     }
 
     if (data === "menu:home") {
-      await ctx.reply(t(user.locale, "menu"), { reply_markup: mainMenu(isOwner(ctx.from.id)) });
+      const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
+      const rendered = await renderCopy("menu.main", values, {}, user.locale);
+      const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
+      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
       return;
     }
 
     if (data === "menu:market") {
       try {
+        const { quote, stale } = await loadQuote();
         const png = await renderLiveCard("price");
+        const caption = await copyCaption("market.live_price", {
+          price: formatPrice(quote.mid),
+          bid: formatPrice(quote.bid),
+          ask: formatPrice(quote.ask),
+          spread: formatPrice(quote.spread),
+          change: "—",
+          change_pct: "—",
+          session: sessionLabel(),
+          updated_at: quote.sourceTimestamp,
+          data_source: `${quote.provider}/${quote.sourceLabel}${stale ? " · stale" : ""}`,
+        }, {}, user.locale);
         await ctx.replyWithPhoto(new InputFile(png, "xauusd-price.png"), {
-          caption: "Live XAUUSD snapshot from the configured market-data provider.",
-          reply_markup: chartMenu(),
-        });
-      } catch (error) {
-        await ctx.reply(`${t(user.locale, "unavailable")}\n${escapeHtml(error instanceof Error ? error.message : "error")}`, {
+          caption: caption.caption,
           parse_mode: "HTML",
-          reply_markup: backMenu(),
+          reply_markup: caption.keyboard ?? chartMenu(),
         });
+        await sendCopy(bot, ctx, "market.snapshot", {
+          price: formatPrice(quote.mid),
+          bid: formatPrice(quote.bid),
+          ask: formatPrice(quote.ask),
+          spread: formatPrice(quote.spread),
+          day_high: "—",
+          day_low: "—",
+          change: "—",
+          change_pct: "—",
+          session: sessionLabel(),
+          market_status: stale ? "stale" : "live",
+          updated_at: quote.sourceTimestamp,
+          data_source: `${quote.provider}/${quote.sourceLabel}`,
+        }, {}, user.locale);
+      } catch {
+        await sendCopy(bot, ctx, "market.unavailable", {}, {}, user.locale);
       }
       return;
     }
 
     if (data === "menu:chart") {
-      await ctx.reply("Choose a timeframe. The image is drawn from stored provider candles.", { reply_markup: chartMenu() });
+      await sendCopy(bot, ctx, "charts.menu", {}, {}, user.locale);
       return;
     }
 
     if (data.startsWith("chart:")) {
       const timeframe = data.slice(6) as Timeframe;
+      if (!TIMEFRAMES.includes(timeframe)) {
+        await sendCopy(bot, ctx, "charts.menu", {}, {}, user.locale);
+        return;
+      }
       try {
         const { candles } = await loadCandles(timeframe, 80);
         const png = await renderCandleChart({
@@ -135,33 +214,76 @@ function register(bot: Bot) {
           provider: candles[0]?.provider ?? "unknown",
           candles,
         });
+        const last = candles.at(-1);
+        const first = candles[0];
+        const changePct = first && last && first.close ? (((last.close - first.close) / first.close) * 100).toFixed(2) : "—";
+        const caption = await copyCaption("charts.ready", {
+          timeframe,
+          price: last ? formatPrice(last.close) : "—",
+          change_pct: changePct === "—" ? "—" : `${changePct}%`,
+          candle_count: String(candles.length),
+          updated_at: last?.openTime ?? "—",
+          data_source: candles[0]?.provider ?? "unknown",
+        }, {}, user.locale);
         await ctx.replyWithPhoto(new InputFile(png, `xauusd-${timeframe}.png`), {
-          caption: `XAUUSD ${timeframe} · ${candles.length} candles · ${candles.at(-1)?.openTime ?? "no timestamp"}`,
-          reply_markup: chartMenu(),
+          caption: caption.caption,
+          parse_mode: "HTML",
+          reply_markup: caption.keyboard ?? chartMenu(),
         });
-      } catch (error) {
-        await ctx.reply(`Chart unavailable: ${error instanceof Error ? error.message : "error"}`, { reply_markup: backMenu() });
+      } catch {
+        await sendCopy(bot, ctx, "charts.failed", {}, {}, user.locale);
       }
       return;
     }
 
     if (data === "menu:signals") {
-      const rows = await sql<{ public_id: string; status: string; direction: string; entry: string }>(
-        "select public_id, status, direction, entry from signals order by id desc limit 8",
+      const rows = await sql<{ public_id: string; status: string; direction: string; entry: string; entry_zone_low: string | null; entry_zone_high: string | null }>(
+        "select public_id, status, direction, entry, entry_zone_low, entry_zone_high from signals order by id desc limit 8",
       );
-      const text = rows.length
-        ? rows.map((row) => `${row.public_id} · ${row.direction} · ${row.status} · entry ${row.entry}`).join("\n")
-        : "No stored signals yet. Nothing is invented to fill this list.";
-      await ctx.reply(text, { reply_markup: backMenu() });
+      if (!rows.length) {
+        await sendCopy(bot, ctx, "signal.list_empty", {}, {}, user.locale);
+        return;
+      }
+      await sendCopy(bot, ctx, "signal.list_active", { updated_at: new Date().toISOString() }, {
+        signal_rows: rows.map((row) => ({
+          signal_id: row.public_id,
+          direction: row.direction,
+          direction_icon: row.direction.toLowerCase().includes("sell") ? "🔴" : "🟢",
+          entry_low: row.entry_zone_low ?? row.entry,
+          entry_high: row.entry_zone_high ?? row.entry,
+          signal_status: row.status,
+        })),
+      }, user.locale);
       return;
     }
 
     if (data === "menu:calendar") {
       try {
+        const events = await fetchCalendar(8);
         const png = await renderLiveCard("calendar");
-        await ctx.replyWithPhoto(new InputFile(png, "calendar.png"), { reply_markup: backMenu() });
-      } catch (error) {
-        await ctx.reply(`Calendar unavailable: ${error instanceof Error ? error.message : "error"}`, { reply_markup: backMenu() });
+        if (!events.length) {
+          await ctx.replyWithPhoto(new InputFile(png, "calendar.png"), { reply_markup: backMenu() });
+          await sendCopy(bot, ctx, "calendar.empty", { range_label: "today" }, {}, user.locale);
+          return;
+        }
+        await ctx.replyWithPhoto(new InputFile(png, "calendar.png"));
+        await sendCopy(bot, ctx, "calendar.today", {
+          date: new Date().toISOString().slice(0, 10),
+          timezone: "UTC",
+          calendar_source: events[0]?.source ?? "biquote",
+        }, {
+          event_rows: events.map((event) => ({
+            impact_icon: event.importance === "high" ? "🔴" : event.importance === "medium" ? "🟠" : "🟡",
+            event_time: event.time,
+            currency: event.currency ?? event.countryCode,
+            event_name: event.name,
+            forecast: event.forecast ?? "—",
+            previous: event.previous ?? "—",
+            actual: event.actual ?? "—",
+          })),
+        }, user.locale);
+      } catch {
+        await sendCopy(bot, ctx, "calendar.unavailable", {}, {}, user.locale);
       }
       return;
     }
@@ -171,8 +293,8 @@ function register(bot: Bot) {
       try {
         const png = await renderLiveCard("performance", { period });
         await ctx.replyWithPhoto(new InputFile(png, "performance.png"), { reply_markup: performanceMenu() });
-      } catch (error) {
-        await ctx.reply(`Performance card unavailable: ${error instanceof Error ? error.message : "error"}`, { reply_markup: backMenu() });
+      } catch {
+        await sendCopy(bot, ctx, "performance.empty", { period_label: period }, {}, user.locale);
       }
       return;
     }
@@ -190,36 +312,56 @@ function register(bot: Bot) {
     }
 
     if (data === "menu:news") {
-      const summary = await summarizeNews();
-      await ctx.reply(summary.text, { reply_markup: backMenu() });
+      try {
+        const items = await fetchNews(5);
+        if (!items.length) {
+          await sendCopy(bot, ctx, "news.empty", {}, {}, user.locale);
+          return;
+        }
+        await sendCopy(bot, ctx, "news.latest", {
+          news_sources: [...new Set(items.map((item) => item.publisher ?? item.source))].join(", "),
+        }, {
+          news_rows: items.map((item) => ({
+            news_title: item.title,
+            news_url: item.url,
+            news_source: item.publisher ?? item.source,
+            published_at: item.publishedAt ?? "—",
+          })),
+        }, user.locale);
+      } catch {
+        await sendCopy(bot, ctx, "news.unavailable", {}, {}, user.locale);
+      }
       return;
     }
 
     if (data === "menu:alerts") {
-      const alerts = await sql<{ direction: string; price: string; is_active: boolean }>(
-        "select direction, price, is_active from price_alerts where user_id = $1 order by id desc limit 8",
+      const alerts = await sql<{ id: string; direction: string; price: string; is_active: boolean }>(
+        "select id::text as id, direction, price, is_active from price_alerts where user_id = $1 order by id desc limit 8",
         [user.id],
       );
-      const text = alerts.length
-        ? alerts.map((alert) => `${alert.direction} ${alert.price} · ${alert.is_active ? "active" : "done"}`).join("\n")
-        : "No alerts yet. Send /alert above 3600 or /alert below 3500 using a real price you choose.";
-      await ctx.reply(text, { reply_markup: backMenu() });
+      if (!alerts.length) {
+        await sendCopy(bot, ctx, "alerts.empty", {}, {}, user.locale);
+        return;
+      }
+      await sendCopy(bot, ctx, "alerts.list", {}, {
+        alert_rows: alerts.map((alert) => ({
+          alert_id: alert.id,
+          alert_condition: alert.direction,
+          alert_price: alert.price,
+          alert_status: alert.is_active ? "active" : "done",
+        })),
+      }, user.locale);
       return;
     }
 
     if (data === "menu:academy") {
-      await ctx.reply(
-        [
-          "Academy",
-          "1. A signal is a research record, not an order.",
-          "2. Entry, stop, and targets are calculated from stored candles.",
-          "3. If one candle touches both stop and target, the outcome stays ambiguous.",
-          "4. Win rate uses only decided closed signals.",
-        ].join("\n"),
-        {
-          reply_markup: new InlineKeyboard().text("Mark lesson read", "academy:done").row().text("Main desk", "menu:home"),
-        },
-      );
+      await sendCopy(bot, ctx, "academy.what_is_xauusd", {}, {}, user.locale);
+      await sendCopy(bot, ctx, "academy.lesson", {
+        lesson_number: "1",
+        lesson_title: "How this desk treats a signal",
+        lesson_body: "A signal is a research record, not an order. Entry, stop, and targets come from stored candles. If one candle touches both stop and target, the outcome stays ambiguous. Win rate uses only decided closed signals.",
+        lessons_total: "1",
+      }, {}, user.locale);
       return;
     }
 
@@ -229,7 +371,7 @@ function register(bot: Bot) {
          on conflict (user_id, lesson_code) do nothing`,
         [user.id],
       );
-      await ctx.reply("Lesson recorded.", { reply_markup: backMenu() });
+      await sendCopy(bot, ctx, "academy.complete", {}, {}, user.locale);
       return;
     }
 
@@ -242,62 +384,94 @@ function register(bot: Bot) {
          where p.code = $1`,
         [code],
       );
-      const username = env("TELEGRAM_BOT_USERNAME");
-      const link = username ? `https://t.me/${username}?start=ref_${code}` : `start payload ref_${code}`;
-      await ctx.reply(
-        `Your referral code: ${code}\nLink: ${link}\nVerified attributed joins: ${count?.n ?? "0"}\nCommission is shown only after the owner configures a rule.`,
-        { reply_markup: backMenu() },
+      const sums = await sqlOne<{ hold: string; available: string; paid: string }>(
+        `select
+           coalesce(sum(c.amount) filter (where c.status in ('PENDING','APPROVED')), 0)::text as hold,
+           coalesce(sum(c.amount) filter (where c.status = 'PAYABLE'), 0)::text as available,
+           coalesce(sum(c.amount) filter (where c.status = 'PAID'), 0)::text as paid
+         from commissions c
+         join referral_partners p on p.id = c.partner_id
+         where p.code = $1`,
+        [code],
       );
+      await sendCopy(bot, ctx, "referral.hub", {
+        referral_count: count?.n ?? "0",
+        qualified_count: count?.n ?? "0",
+        commission_on_hold: sums?.hold ?? "0",
+        commission_available: sums?.available ?? "0",
+        commission_paid: sums?.paid ?? "0",
+      }, {}, user.locale);
+      const username = env("TELEGRAM_BOT_USERNAME");
+      const link = username ? `https://t.me/${username}?start=ref_${code}` : `https://t.me/share/url?url=ref_${code}`;
+      const rule = await sqlOne<{ percent: string | null; hold_days: number | null }>(
+        "select percent::text as percent, hold_days from commission_rules where is_active = true order by id desc limit 1",
+      );
+      await sendCopy(bot, ctx, "referral.link", {
+        referral_link: link,
+        commission_rule: rule?.percent ? `${rule.percent}%` : "not configured",
+        hold_days: rule?.hold_days ?? "—",
+      }, {}, user.locale);
       return;
     }
 
     if (data === "menu:membership") {
-      const plan = await sqlOne<{ name: string; stars_price: number | null; is_active: boolean }>(
-        "select name, stars_price, is_active from subscription_plans where is_active = true order by id desc limit 1",
-      );
-      const membership = await sqlOne<{ status: string; expires_at: string | null }>(
-        "select status, expires_at from memberships where user_id = $1 order by id desc limit 1",
+      const membership = await sqlOne<{ status: string }>(
+        "select status from memberships where user_id = $1 order by id desc limit 1",
         [user.id],
       );
-      const priceLine = plan?.stars_price
-        ? `${plan.name}: ${plan.stars_price} Stars`
-        : "No subscription price is configured yet.";
-      await ctx.reply(
-        `Membership: ${membership?.status ?? "none"}\nExpiry: ${membership?.expires_at ?? "n/a"}\n${priceLine}`,
-        { reply_markup: backMenu() },
-      );
+      await sendCopy(bot, ctx, "vip.overview", { membership_status: membership?.status ?? "none" }, {}, user.locale);
       return;
     }
 
     if (data === "menu:support") {
-      await sql("insert into support_threads (user_id, topic) values ($1, 'general')", [user.id]);
-      await ctx.reply("Support thread opened. Reply here with your question. This is not a trading desk.", { reply_markup: backMenu() });
+      const thread = await sqlOne<{ id: string }>(
+        "insert into support_threads (user_id, topic) values ($1, 'general') returning id::text as id",
+        [user.id],
+      );
+      await sendCopy(bot, ctx, "support.ticket_opened", {
+        ticket_id: thread?.id ?? "—",
+        first_name: ctx.from.first_name ?? "trader",
+      }, {}, user.locale);
       return;
     }
 
     if (data === "menu:language") {
-      await ctx.reply("Language", { reply_markup: languageMenu() });
+      await sendCopy(bot, ctx, "settings.language", { language_name: user.locale }, {}, user.locale, languageMenu());
       return;
     }
 
-    if (data.startsWith("owner:") || data === "menu:owner") {
+    if (data.startsWith("owner:") || data.startsWith("adm:") || data === "menu:owner") {
       if (!isOwner(ctx.from.id)) {
-        await ctx.reply("Owner desk is restricted.");
+        await sendCopy(bot, ctx, "admin.denied", {}, {}, user.locale);
         return;
       }
       if (data === "menu:owner") {
-        await ctx.reply("Owner desk", { reply_markup: ownerMenu() });
+        const pending = await sqlOne<{ n: string }>("select count(*)::text as n from signals where status = 'pending'");
+        const payouts = await sqlOne<{ n: string }>("select count(*)::text as n from payout_records where lower(status) = 'pending'");
+        const tickets = await sqlOne<{ n: string }>("select count(*)::text as n from support_threads where status = 'open'");
+        await sendCopy(bot, ctx, "menu.main_owner", {
+          first_name: ctx.from.first_name ?? "Owner",
+          system_status: "online",
+          pending_signals: pending?.n ?? "0",
+          pending_payouts: payouts?.n ?? "0",
+          open_tickets: tickets?.n ?? "0",
+        }, {}, user.locale, ownerMenu());
         return;
       }
       if (data === "owner:health") {
         const health = await sqlOne<{ status: string; detail: string; created_at: string }>(
           "select status, detail, created_at from data_health_events order by id desc limit 1",
         );
-        const kill = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'kill_switch'");
-        await ctx.reply(
-          `Last health: ${health ? `${health.status} · ${health.detail} · ${health.created_at}` : "no health rows yet"}\nKill switch: ${JSON.stringify(kill?.value ?? false)}`,
-          { reply_markup: ownerMenu() },
-        );
+        const ai = await isAiEnabled();
+        await sendCopy(bot, ctx, "admin.health", {
+          market_feed_status: health ? `${health.status}: ${health.detail}` : "no health rows yet",
+          calendar_feed_status: "checked on request",
+          news_feed_status: "checked on request",
+          database_status: "reachable",
+          ai_status: ai ? "on" : "off",
+          last_signal_at: "—",
+          checked_at: new Date().toISOString(),
+        }, {}, user.locale);
         return;
       }
       if (data === "owner:refresh") {
@@ -324,13 +498,22 @@ function register(bot: Bot) {
       }
       if (data === "owner:members") {
         const count = await sqlOne<{ n: string }>("select count(*)::text as n from users");
-        await ctx.reply(`Stored users: ${count?.n ?? "0"}`, { reply_markup: ownerMenu() });
+        const today = await sqlOne<{ n: string }>("select count(*)::text as n from users where created_at >= date_trunc('day', now())");
+        const vip = await sqlOne<{ n: string }>("select count(*)::text as n from memberships where status = 'active'");
+        await sendCopy(bot, ctx, "admin.members_menu", {
+          member_count: count?.n ?? "0",
+          new_today_count: today?.n ?? "0",
+          vip_count: vip?.n ?? "0",
+        }, {}, user.locale);
         return;
       }
-      if (data === "owner:ai") {
+      if (data === "owner:ai-status" || data === "owner:ai") {
+        if (data === "owner:ai") {
+          const enabled = await isAiEnabled();
+          await setAiEnabled(!enabled, ctx.from.id);
+        }
         const enabled = await isAiEnabled();
-        await setAiEnabled(!enabled, ctx.from.id);
-        await ctx.reply(`AI is now ${enabled ? "OFF" : "ON"}. Core desk flows do not depend on AI.`, { reply_markup: ownerMenu() });
+        await sendCopy(bot, ctx, enabled ? "admin.ai_enabled" : "admin.ai_disabled", {}, {}, user.locale);
         return;
       }
       if (data === "owner:card") {
@@ -345,7 +528,8 @@ function register(bot: Bot) {
       }
       if (data === "owner:cards") {
         const kinds = await listTemplateKinds();
-        await ctx.reply(`Card templates: ${kinds.join(", ")}\nPreview: /cardpreview price\nEdit: /cardedit price copy.title Gold\nThen /cardsave price or /carddiscard price`, { reply_markup: ownerMenu() });
+        await sendCopy(bot, ctx, "admin.card_editor", {}, {}, user.locale, ownerMenu());
+        await ctx.reply(`Card templates: ${kinds.join(", ")}\nPreview: /cardpreview price\nEdit: /cardedit price copy.title Gold\nThen /cardsave price or /carddiscard price\nCopy: /copypreview menu.main`, { reply_markup: ownerMenu() });
         return;
       }
       if (data === "owner:business") {
@@ -356,7 +540,9 @@ function register(bot: Bot) {
       if (data === "owner:log") {
         const group = await ownerLogGroupId();
         await ctx.reply(group ? `Owner log group: ${group}` : "Owner log group is not set. Add the bot to the private group and send /setloggroup there.", { reply_markup: ownerMenu() });
+        return;
       }
+      await sendCopy(bot, ctx, "menu.feature_locked", { feature_name: data }, {}, user.locale);
     }
   });
 
@@ -418,6 +604,42 @@ function register(bot: Bot) {
     await ctx.reply(`Discarded draft for ${kind}.`);
   });
 
+  bot.command("copypreview", async (ctx) => {
+    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    const key = ctx.message?.text?.split(/\s+/)[1] ?? "menu.main";
+    const user = await userFromCtx(ctx);
+    const rendered = await renderCopy(key, await deskValues(user.id, ctx.from.first_name ?? "Owner"), {}, user.locale, true);
+    await ctx.reply(rendered.text, { parse_mode: rendered.parseMode ?? undefined });
+  });
+
+  bot.command("copyedit", async (ctx) => {
+    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    const text = ctx.message?.text ?? "";
+    const match = text.match(/^\/copyedit(?:@\w+)?\s+(\S+)\s+([\s\S]+)$/);
+    if (!match) {
+      await ctx.reply("Use /copyedit menu.main <new HTML body>");
+      return;
+    }
+    await saveCopyDraft(match[1], match[2], ctx.from.id);
+    await ctx.reply(`Draft saved for ${match[1]}. Preview with /copypreview ${match[1]}, then /copysave ${match[1]} or /copydiscard ${match[1]}.`);
+  });
+
+  bot.command("copysave", async (ctx) => {
+    if (!isOwner(ctx.from?.id)) return;
+    const key = ctx.message?.text?.split(/\s+/)[1];
+    if (!key) return;
+    await publishCopyDraft(key);
+    await ctx.reply(`Saved copy ${key}.`);
+  });
+
+  bot.command("copydiscard", async (ctx) => {
+    if (!isOwner(ctx.from?.id)) return;
+    const key = ctx.message?.text?.split(/\s+/)[1];
+    if (!key) return;
+    await discardCopyDraft(key);
+    await ctx.reply(`Discarded copy draft ${key}.`);
+  });
+
   bot.command("setloggroup", async (ctx) => {
     if (!isOwner(ctx.from?.id) || !ctx.chat) return;
     if (ctx.chat.type === "private") {
@@ -427,19 +649,6 @@ function register(bot: Bot) {
     if (!ctx.from) return;
     await setOwnerLogGroupId(String(ctx.chat.id), ctx.from.id);
     await ctx.reply("This chat is now the owner log group.");
-  });
-
-  bot.on("message:successful_payment", async (ctx) => {
-    const payment = ctx.message.successful_payment;
-    await enqueueOwnerLog(
-      "payments",
-      `Stars payment ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency} from ${ctx.from?.id ?? "unknown"}`,
-    );
-  });
-
-  bot.on("message:refunded_payment", async (ctx) => {
-    const payment = ctx.message.refunded_payment;
-    await enqueueOwnerLog("payments", `Refund ${payment.telegram_payment_charge_id}: ${payment.total_amount} ${payment.currency}`);
   });
 
   bot.command("alert", async (ctx) => {
@@ -455,11 +664,17 @@ function register(bot: Bot) {
       "insert into price_alerts (user_id, instrument_id, direction, price) values ($1,$2,$3,$4)",
       [user.id, instrument.id, match[1].toLowerCase(), match[2]],
     );
-    await ctx.reply(`Alert saved: ${match[1].toLowerCase()} ${match[2]}`);
+    await sendCopy(bot, ctx, "alerts.created", {
+      alert_condition: match[1].toLowerCase(),
+      alert_price: match[2],
+    }, {}, user.locale);
   });
 
   bot.on("message:text", async (ctx) => {
-    if (ctx.message.text.startsWith("/")) return;
+    if (ctx.message.text.startsWith("/")) {
+      await sendCopy(bot, ctx, "menu.unknown_command", {}, {}, "en");
+      return;
+    }
     const user = await userFromCtx(ctx);
     const thread = await sqlOne<{ id: string }>(
       "select id from support_threads where user_id = $1 and status = 'open' order by id desc limit 1",
@@ -472,6 +687,6 @@ function register(bot: Bot) {
     for (const owner of owners) {
       await bot.api.sendMessage(owner, `Support from ${ctx.from.id}: ${ctx.message.text}\n${triage.text}`);
     }
-    await ctx.reply("Support message stored.");
+    await sendCopy(bot, ctx, "support.ticket_received", { ticket_id: thread.id }, {}, user.locale);
   });
 }
