@@ -177,6 +177,13 @@ export async function onboard(user: TgUser = USER): Promise<void> {
   if (!stored.risk_accepted_at) await acceptRisk(stored.id);
 }
 
+function buttonLabel(text: unknown): string {
+  if (typeof text === "string") return text;
+  if (Array.isArray(text)) return text.map((part) => buttonLabel(part)).join("");
+  if (text && typeof text === "object" && "text" in text) return buttonLabel((text as { text: unknown }).text);
+  return "";
+}
+
 export function callbackButtons(calls: TelegramCall[]): Array<{ text: string; data: string }> {
   const found: Array<{ text: string; data: string }> = [];
   const seen = new Set<string>();
@@ -193,12 +200,20 @@ export function callbackButtons(calls: TelegramCall[]): Array<{ text: string; da
         if (button.callback_data) push(button.text ?? "", button.callback_data);
       }
     }
-    const rich = call.payload.rich_message as { html?: string } | undefined;
+    const rich = call.payload.rich_message as { html?: string; blocks?: unknown[] } | undefined;
     const html = [rich?.html, call.payload.text, call.payload.caption].filter((part) => typeof part === "string").join("\n");
     for (const match of html.matchAll(/<tg-button(?!-row)\b([^>]*)>([\s\S]*?)<\/tg-button>/gi)) {
       const attrs = match[1] ?? "";
       const data = attrs.match(/\b(?:data|callback_data)="([^"]+)"/)?.[1];
       if (data) push(match[2]?.replace(/<[^>]+>/g, "") ?? "", data);
+    }
+    for (const block of rich?.blocks ?? []) {
+      if (!block || typeof block !== "object") continue;
+      const item = block as { type?: string; buttons?: Array<{ text?: unknown; callback_data?: string }> };
+      if (item.type !== "buttons" || !Array.isArray(item.buttons)) continue;
+      for (const button of item.buttons) {
+        if (button.callback_data) push(buttonLabel(button.text), button.callback_data);
+      }
     }
   }
   return found;

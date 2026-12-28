@@ -26,21 +26,25 @@ let nextTopicId = 10;
 const calls: TelegramCall[] = [];
 const messages = new Map<string, RecordedScreen>();
 
-function clonePayload(payload: unknown): Record<string, unknown> {
-  if (!payload || typeof payload !== "object") return {};
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(payload as Record<string, unknown>)) {
-    if (value && typeof value === "object" && "filename" in (value as object)) {
-      out[key] = { inputFile: true, filename: (value as { filename?: string }).filename ?? "file" };
-      continue;
-    }
-    if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) {
-      out[key] = { buffer: true, bytes: value.byteLength };
-      continue;
-    }
-    out[key] = value as unknown;
+function cloneValue(value: unknown): unknown {
+  if (value && typeof value === "object" && "filename" in (value as object) && !Array.isArray(value)) {
+    return { inputFile: true, filename: (value as { filename?: string }).filename ?? "file" };
   }
-  return out;
+  if (typeof Buffer !== "undefined" && Buffer.isBuffer(value)) {
+    return { buffer: true, bytes: value.byteLength };
+  }
+  if (Array.isArray(value)) return value.map((item) => cloneValue(item));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) out[key] = cloneValue(item);
+    return out;
+  }
+  return value;
+}
+
+function clonePayload(payload: unknown): Record<string, unknown> {
+  const cloned = cloneValue(payload);
+  return cloned && typeof cloned === "object" && !Array.isArray(cloned) ? cloned as Record<string, unknown> : {};
 }
 
 function chatKey(chatId: unknown, messageId: unknown): string {
@@ -57,11 +61,34 @@ function richHtml(rich: unknown): string {
   if (!record) return "";
   if (typeof record.html === "string") return record.html;
   if (typeof record.markdown === "string") return record.markdown;
+  if (Array.isArray(record.blocks)) return blocksText(record.blocks);
   try {
     return JSON.stringify(record);
   } catch {
     return "";
   }
+}
+
+function blocksText(blocks: unknown[]): string {
+  const parts: string[] = [];
+  const walk = (node: unknown) => {
+    if (typeof node === "string") {
+      parts.push(node);
+      return;
+    }
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const record = asRecord(node);
+    if (!record) return;
+    if (typeof record.text === "string") parts.push(record.text);
+    for (const value of Object.values(record)) {
+      if (value !== record.text) walk(value);
+    }
+  };
+  blocks.forEach(walk);
+  return parts.join(" ");
 }
 
 function extractButtons(markup: unknown): {
@@ -91,6 +118,40 @@ function extractButtons(markup: unknown): {
   return { buttons, keyboardRows };
 }
 
+function richButtonText(text: unknown): string {
+  if (typeof text === "string") return text;
+  if (Array.isArray(text)) return text.map((part) => richButtonText(part)).join("");
+  if (text && typeof text === "object" && "text" in text) return richButtonText((text as { text: unknown }).text);
+  return "";
+}
+
+function buttonsFromRich(rich: unknown): RecordedScreen["buttons"] {
+  const record = asRecord(rich);
+  const blocks = Array.isArray(record?.blocks) ? record!.blocks as unknown[] : [];
+  const buttons: RecordedScreen["buttons"] = [];
+  for (const block of blocks) {
+    const item = asRecord(block);
+    if (!item || item.type !== "buttons" || !Array.isArray(item.buttons)) continue;
+    for (const button of item.buttons) {
+      const row = asRecord(button);
+      if (!row) continue;
+      buttons.push({
+        text: richButtonText(row.text),
+        callback_data: typeof row.callback_data === "string" ? row.callback_data : typeof row.data === "string" ? row.data : undefined,
+        url: typeof row.url === "string" ? row.url : undefined,
+      });
+    }
+  }
+  return buttons;
+}
+
+function richHasPhotoBlock(rich: unknown): boolean {
+  const record = asRecord(rich);
+  if (!record) return false;
+  if (record.photo || (Array.isArray(record.media) && record.media.length)) return true;
+  return Array.isArray(record.blocks) && record.blocks.some((block) => asRecord(block)?.type === "photo");
+}
+
 function textFromPayload(method: string, payload: Record<string, unknown>): { text: string; caption: string; html: string } {
   const rich = payload.rich_message;
   const html = richHtml(rich);
@@ -102,6 +163,9 @@ function textFromPayload(method: string, payload: Record<string, unknown>): { te
   if (method === "editMessageText" && typeof payload.text === "string") {
     return { text: payload.text, caption: "", html: payload.text };
   }
+  if ((method === "editMessageText" || method === "sendRichMessage") && html) {
+    return { text: html, caption: html, html };
+  }
   return { text, caption, html: html || text || caption };
 }
 
@@ -110,8 +174,11 @@ function fakeMessage(method: string, payload: Record<string, unknown>): Record<s
   const messageId = nextMessageId;
   nextMessageId += 1;
   const extracted = textFromPayload(method, payload);
-  const { buttons, keyboardRows } = extractButtons(payload.reply_markup);
-  const hasPhoto = method === "sendPhoto" || method === "sendRichMessage" && Boolean(asRecord(payload.rich_message)?.photo);
+  const extractedButtons = extractButtons(payload.reply_markup);
+  const richButtons = buttonsFromRich(payload.rich_message);
+  const buttons = extractedButtons.buttons.length ? extractedButtons.buttons : richButtons;
+  const keyboardRows = extractedButtons.keyboardRows.length ? extractedButtons.keyboardRows : richButtons.map((button) => [button]);
+  const hasPhoto = method === "sendPhoto" || Boolean(payload.photo) || richHasPhotoBlock(payload.rich_message);
   const screen: RecordedScreen = {
     chatId: Number.isFinite(chatId) ? chatId : null,
     messageId,
@@ -121,7 +188,7 @@ function fakeMessage(method: string, payload: Record<string, unknown>): Record<s
     html: extracted.html,
     buttons,
     keyboardRows,
-    hasPhoto: method === "sendPhoto" || Boolean(payload.photo),
+    hasPhoto,
     parseMode: typeof payload.parse_mode === "string" ? payload.parse_mode : null,
   };
   messages.set(chatKey(chatId, messageId), screen);
@@ -168,11 +235,15 @@ function mockResult(method: string, payload: Record<string, unknown>): unknown {
       const key = chatKey(payload.chat_id, payload.message_id);
       const existing = messages.get(key);
       const extracted = textFromPayload(method, payload);
-      const { buttons, keyboardRows } = extractButtons(payload.reply_markup);
+      const extractedButtons = extractButtons(payload.reply_markup);
+      const richButtons = buttonsFromRich(payload.rich_message);
+      const buttons = extractedButtons.buttons.length ? extractedButtons.buttons : richButtons;
+      const keyboardRows = extractedButtons.keyboardRows.length ? extractedButtons.keyboardRows : richButtons.map((button) => [button]);
       if (existing) {
         existing.text = extracted.text || existing.text;
         existing.caption = extracted.caption || existing.caption;
         existing.html = extracted.html || existing.html;
+        if (richHasPhotoBlock(payload.rich_message) || payload.media) existing.hasPhoto = true;
         if (buttons.length) {
           existing.buttons = buttons;
           existing.keyboardRows = keyboardRows;

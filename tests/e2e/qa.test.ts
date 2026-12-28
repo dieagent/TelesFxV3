@@ -92,8 +92,9 @@ function lastInvoicePayload(calls: Array<{ method: string; payload: Record<strin
 function visibleText(calls: Array<{ method: string; payload: Record<string, unknown> }>): string {
   return calls
     .map((call) => {
-      const rich = call.payload.rich_message as { html?: string } | undefined;
-      return [call.payload.text, call.payload.caption, rich?.html].filter((part) => typeof part === "string").join("\n");
+      const rich = call.payload.rich_message as { html?: string; blocks?: unknown } | undefined;
+      const blocks = rich?.blocks ? JSON.stringify(rich.blocks) : "";
+      return [call.payload.text, call.payload.caption, rich?.html, blocks].filter((part) => typeof part === "string").join("\n");
     })
     .join("\n");
 }
