@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { databaseConfigured, sqlOne } from "@/lib/db";
 import { loadQuote } from "@/lib/market/service";
 import { telegramConfigured } from "@/lib/telegram/token";
+import { formatGoldPrice } from "@/lib/format/price";
 
 export const dynamic = "force-dynamic";
 
@@ -20,15 +21,16 @@ export async function GET() {
     health.databaseError = error instanceof Error ? error.message : "error";
   }
   try {
-    const { quote, stale, disagreement } = await loadQuote();
+    const { quote, status, statusLabel, disagreement } = await loadQuote();
     health.quote = {
-      mid: quote.mid,
-      bid: quote.bid,
-      ask: quote.ask,
+      mid: formatGoldPrice(quote.mid),
+      bid: formatGoldPrice(quote.bid),
+      ask: formatGoldPrice(quote.ask),
       sourceTimestamp: quote.sourceTimestamp,
       provider: quote.provider,
       sourceLabel: quote.sourceLabel,
-      stale,
+      status,
+      statusLabel,
       disagreement,
     };
   } catch (error) {

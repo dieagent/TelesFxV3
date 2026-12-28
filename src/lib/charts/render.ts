@@ -1,6 +1,7 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { ema } from "@/lib/analysis/indicators";
 import type { Candle } from "@/lib/market/types";
+import { formatAbsoluteTime } from "@/lib/format/time";
 
 export type ChartLevels = {
   entry?: number | null;
@@ -101,7 +102,7 @@ export async function renderCandleChart(input: {
   ctx.fillText(`${input.symbol}  ${input.timeframe}${input.levels?.direction ? `  ${input.levels.direction}` : ""}`, pad.l, 36);
   ctx.fillStyle = "#8aa0b5";
   ctx.font = "16px sans-serif";
-  const generatedAt = input.generatedAt ?? new Date().toISOString();
+  const generatedAt = formatAbsoluteTime(input.generatedAt ?? new Date().toISOString()) ?? (input.generatedAt ?? new Date().toISOString());
   ctx.fillText(`Source: ${input.provider}   Candles: ${candles.length}   Generated: ${generatedAt}`, pad.l, height - 18);
   return canvas.toBuffer("image/png");
 }

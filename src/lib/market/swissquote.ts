@@ -1,3 +1,4 @@
+import { fetchJson } from "@/lib/market/http";
 import type { Candle, MarketDataProvider, Quote } from "@/lib/market/types";
 import type { Timeframe } from "@/lib/config";
 
@@ -6,15 +7,10 @@ export class SwissquoteQuoteProvider implements MarketDataProvider {
 
   async getQuote(): Promise<Quote> {
     const receivedAt = new Date().toISOString();
-    const response = await fetch(
-      "https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD",
-      { cache: "no-store" },
-    );
-    if (!response.ok) throw new Error(`swissquote ${response.status}`);
-    const data = (await response.json()) as Array<{
+    const data = await fetchJson<Array<{
       spreadProfilePrices: Array<{ spreadProfile: string; bid: number; ask: number }>;
       ts: number;
-    }>;
+    }>>("https://forex-data-feed.swissquote.com/public-quotes/bboquotes/instrument/XAU/USD");
     const book = data[0]?.spreadProfilePrices?.find((row) => row.spreadProfile === "premium")
       ?? data[0]?.spreadProfilePrices?.[0];
     if (!book) throw new Error("swissquote returned no XAU/USD book");
