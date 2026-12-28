@@ -98,7 +98,7 @@ async function importAndReply(bot: Bot, ctx: Context, ids: string[], announce = 
       .map((sticker) => `<tg-emoji emoji-id="${sticker.custom_emoji_id}">${sticker.emoji || "•"}</tg-emoji>`)
       .join(" ");
     await bot.api.sendRichMessage(ctx.chat!.id, {
-      html: `<h3>${escapeHtml(pack.title)}</h3><p>${pack.stickers.length} custom emoji imported.</p><p>${preview}</p><tg-button-row align="center"><tg-button type="callback_data" data="emoji:default:${pack.setName}">Set as default pack</tg-button><tg-button type="callback_data" data="emoji:remove:${pack.setName}">Remove pack</tg-button></tg-button-row><tg-button-row align="center"><tg-button type="callback_data" data="emoji:all:${pack.setName}">Show all</tg-button></tg-button-row>`,
+      html: `<h3>${escapeHtml(pack.title)}</h3><p>${pack.stickers.length} custom emoji imported.</p><p>${preview}</p><tg-button-row align="center"><tg-button type="callback_data" data="emoji:default:${pack.setName}">Set as default pack</tg-button><tg-button type="callback_data" data="emoji:remove:${pack.setName}">Remove pack</tg-button></tg-button-row><tg-button-row align="center"><tg-button type="callback_data" data="emoji:all:${pack.setName}">Show all</tg-button></tg-button-row><tg-button-row align="center"><tg-button type="callback_data" data="nav:back">Back</tg-button><tg-button type="callback_data" data="nav:home">Home</tg-button></tg-button-row>`,
     });
   }
 }

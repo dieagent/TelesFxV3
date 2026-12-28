@@ -6,9 +6,46 @@ import { fillTemplate } from "@/lib/copy/render";
 import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyLists, CopyValues } from "@/lib/copy/types";
 import { resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
+import { sql, sqlOne } from "@/lib/db";
 import { enqueueOwnerLog } from "@/lib/owner-log";
 import { safeErrorMessage } from "@/lib/telegram/redact";
 import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
+
+const NAV_ROW = `<tg-button-row align="center"><tg-button type="callback_data" data="nav:back">Back</tg-button><tg-button type="callback_data" data="nav:home">Home</tg-button></tg-button-row>`;
+
+function looksLikeHome(html: string): boolean {
+  return html.includes('data="hub:sig"') || html.includes('data="hub:mkt"') || html.includes('data="hub:vip"');
+}
+
+function withDeskNav(html: string, keyboard: InlineKeyboard, home: boolean): { html: string; keyboard: InlineKeyboard } {
+  const hasBack = html.includes('data="nav:back"') || keyboard.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data === "nav:back");
+  const hasHome = html.includes('data="nav:home"') || keyboard.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data === "nav:home");
+  if (home || looksLikeHome(html) || (hasBack && hasHome)) return { html, keyboard };
+  const missing = [
+    hasBack ? "" : `<tg-button type="callback_data" data="nav:back">Back</tg-button>`,
+    hasHome ? "" : `<tg-button type="callback_data" data="nav:home">Home</tg-button>`,
+  ].join("");
+  const next = new InlineKeyboard();
+  for (const row of keyboard.inline_keyboard) next.row(...row);
+  const row: Array<{ text: string; callback_data: string }> = [];
+  if (!hasBack) row.push({ text: "Back", callback_data: "nav:back" });
+  if (!hasHome) row.push({ text: "Home", callback_data: "nav:home" });
+  if (row.length) next.row(...row);
+  return { html: `${html}<tg-button-row align="center">${missing}</tg-button-row>`, keyboard: next };
+}
+
+async function rememberDeskMessage(chatId: number, messageId: number): Promise<void> {
+  await sql(
+    `insert into chat_nav_state (chat_id, last_bot_message_id, updated_at)
+     values ($1,$2, now())
+     on conflict (chat_id) do update set last_bot_message_id = excluded.last_bot_message_id, updated_at = now()`,
+    [chatId, messageId],
+  ).catch(() => undefined);
+}
+
+async function deleteQuiet(bot: Bot, chatId: number, messageId: number): Promise<void> {
+  await bot.api.deleteMessage(chatId, messageId).catch(() => undefined);
+}
 
 let customEmojiFallbackLogged = false;
 
@@ -27,7 +64,31 @@ export async function sendCopy(
     ctx.callbackQuery && ctx.chat?.type !== "private"
       ? { callback_query_id: ctx.callbackQuery.id }
       : undefined;
-  await sendCopyToChat(bot, chatId, key, values, lists, locale, extra, ephemeral, threadParams(ctx));
+  const rendered = await renderPrepared(key, values, lists, locale, extra, String(chatId));
+  const nav = withDeskNav(rendered.richHtml, rendered.keyboard ?? new InlineKeyboard(), key === "menu.main" || key === "menu.main_owner");
+  const tapped = ctx.callbackQuery?.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message : null;
+  const invoice = Boolean(tapped && "invoice" in tapped && tapped.invoice);
+  if (ctx.callbackQuery && tapped && ctx.chat?.type === "private" && !invoice) {
+    try {
+      await bot.api.editMessageText(chatId, tapped.message_id, { html: nav.html });
+      await rememberDeskMessage(chatId, tapped.message_id);
+      return;
+    } catch {
+      // Send a fresh screen below and remove the stale one.
+    }
+  }
+  const sentId = await deliverCopy(bot, chatId, nav.html, nav.keyboard, ephemeral, threadParams(ctx), key);
+  if (ctx.chat?.type === "private" && sentId) {
+    if (tapped && !invoice && tapped.message_id !== sentId) await deleteQuiet(bot, chatId, tapped.message_id);
+    const state = await sqlOne<{ last_bot_message_id: number | null }>(
+      "select last_bot_message_id from chat_nav_state where chat_id = $1",
+      [chatId],
+    ).catch(() => null);
+    if (state?.last_bot_message_id && state.last_bot_message_id !== sentId && state.last_bot_message_id !== tapped?.message_id) {
+      await deleteQuiet(bot, chatId, state.last_bot_message_id);
+    }
+    await rememberDeskMessage(chatId, sentId);
+  }
 }
 
 export async function sendCopyToChat(
@@ -42,34 +103,46 @@ export async function sendCopyToChat(
   thread: ThreadParams = {},
 ): Promise<void> {
   const rendered = await renderPrepared(key, values, lists, locale, extra, String(chatId));
+  await deliverCopy(bot, chatId, rendered.richHtml, rendered.keyboard ?? new InlineKeyboard(), ephemeral, thread, key);
+}
+
+async function deliverCopy(
+  bot: Bot,
+  chatId: number,
+  html: string,
+  keyboard: InlineKeyboard,
+  ephemeral: { callback_query_id: string } | undefined,
+  thread: ThreadParams,
+  key: string,
+): Promise<number | null> {
   try {
-    await bot.api.sendRichMessage(chatId, { html: rendered.richHtml }, {
+    const sent = await bot.api.sendRichMessage(chatId, { html }, {
       ephemeral_message_parameters: ephemeral,
       ...thread,
     });
-    return;
+    return sent.message_id;
   } catch (error) {
     console.error("sendRichMessage failed", key, safeErrorMessage(error));
     if (isCustomEmojiError(error)) {
       await noteCustomEmojiFallback(error);
       try {
-        await bot.api.sendRichMessage(chatId, { html: stripCustomEmoji(rendered.richHtml) }, {
+        const sent = await bot.api.sendRichMessage(chatId, { html: stripCustomEmoji(html) }, {
           ephemeral_message_parameters: ephemeral,
           ...thread,
         });
-        return;
+        return sent.message_id;
       } catch (retryError) {
         console.error("sendRichMessage retry failed", key, safeErrorMessage(retryError));
       }
     }
   }
-
-  await bot.api.sendMessage(chatId, rendered.fallbackHtml, {
+  const sent = await bot.api.sendMessage(chatId, fallbackHtml(html), {
     parse_mode: "HTML",
-    reply_markup: rendered.keyboard,
+    reply_markup: keyboard,
     ephemeral_message_parameters: ephemeral,
     ...thread,
   });
+  return sent.message_id;
 }
 
 async function renderPrepared(

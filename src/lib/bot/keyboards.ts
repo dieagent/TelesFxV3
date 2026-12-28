@@ -30,7 +30,7 @@ export function performanceMenu(): InlineKeyboard {
 }
 
 export function backMenu(): InlineKeyboard {
-  return new InlineKeyboard().text("Main desk", "menu:home");
+  return new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home");
 }
 
 export function chartMenu(): InlineKeyboard {
@@ -73,7 +73,8 @@ export function ownerMenu(): InlineKeyboard {
     .text("Cards", "owner:cards").row()
     .text("Business", "owner:business")
     .text("Log group", "owner:log").row()
-    .text("Main desk", "menu:home");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 export function approvalKeyboard(publicId: string): InlineKeyboard {
@@ -81,5 +82,6 @@ export function approvalKeyboard(publicId: string): InlineKeyboard {
     .text("Approve", `sig:approve:${publicId}`)
     .text("Reject", `sig:reject:${publicId}`)
     .row()
-    .text("Owner desk", "menu:owner");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }

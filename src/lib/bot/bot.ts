@@ -306,19 +306,23 @@ function register(bot: Bot) {
 
     if (data.startsWith("sig:")) {
       if (!await isOwnerAsync(ctx.from.id)) {
-        await ctx.reply("Signal approval is restricted to the owner.");
+        await ctx.reply("Signal approval is restricted to the owner.", { reply_markup: new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home") });
+        const tapped = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+        if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
         return;
       }
       const [, action, publicId] = data.split(":");
       const transport = botTransport(bot);
       if (action === "approve" && publicId) {
         const result = await approveSignal(publicId, ctx.from.id, transport);
-        await ctx.reply(result.message, { reply_markup: ownerMenu() });
+        await ctx.reply(result.message, { reply_markup: new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home") });
+        const tapped = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+        if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
         return;
       }
       if (action === "reject" && publicId) {
         const result = await rejectSignal(publicId, ctx.from.id);
-        await ctx.reply(result.message, { reply_markup: ownerMenu() });
+        await ctx.reply(result.message, { reply_markup: new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home") });
         return;
       }
     }
@@ -516,6 +520,8 @@ function register(bot: Bot) {
         ]);
         await enqueueOwnerLog("admin", `Kill switch set to ${next ? "ON" : "OFF"} by ${ctx.from.id}`);
         await ctx.reply(`Kill switch is now ${next ? "ON" : "OFF"}.`, { reply_markup: ownerMenu() });
+        const tapped = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+        if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
         return;
       }
       if (data === "owner:ai-status" || data === "owner:ai") {
@@ -539,8 +545,10 @@ function register(bot: Bot) {
       }
       if (data === "owner:pending") {
         const cards = await pendingApprovalCards();
+        const tapped = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
         if (!cards.length) {
           await ctx.reply("No signals are waiting for approval.", { reply_markup: ownerMenu() });
+          if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
           return;
         }
         for (const card of cards) {
@@ -549,6 +557,7 @@ function register(bot: Bot) {
             reply_markup: approvalKeyboard(card.signal.public_id),
           });
         }
+        if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
         return;
       }
       if (data === "owner:mode") {
@@ -794,7 +803,7 @@ function register(bot: Bot) {
   bot.on("message:text", async (ctx) => {
     if (await consumeOwnerPanelText(bot, ctx)) return;
     if (ctx.message.text.startsWith("/")) {
-      const sent = await ctx.reply("That command is not on this desk. Open the menu and pick a screen.", {
+      const sent = await ctx.reply("I didn't catch that. Open the menu and pick a screen.", {
         reply_markup: { inline_keyboard: [[{ text: "Menu", callback_data: "nav:home" }]] },
       });
       const { scheduleCleanup } = await import("@/lib/nav/present");

@@ -369,6 +369,7 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
     `<details><summary>2. Key levels</summary><p>Support ${support}. Resistance ${resistance}.</p></details>`,
     `<details><summary>3. Risk plan</summary><p>A chart is context. Stops belong on a stored signal, not on a glance.</p></details>`,
     `<details><summary>4. What invalidates it</summary><p>A close through the marked swing flips the bias. Wait for the next stored candle.</p></details>`,
+    `<details><summary>Why this view</summary><p>${escapeText(why)} Key levels are the latest confirmed swings on this timeframe.</p></details>`,
   ].join("");
   return screen("market.chart", html, [
     tfRow([...CHART_TIMEFRAMES], timeframe),

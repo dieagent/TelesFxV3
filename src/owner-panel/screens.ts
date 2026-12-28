@@ -3,9 +3,9 @@ import { escapeHtml } from "@/lib/bot/format";
 import { formatDeskTime } from "@/lib/time/display";
 
 function formatIst(value: string | Date | null | undefined): string {
-  if (!value) return "—";
+  if (!value) return "unavailable";
   const formatted = formatDeskTime(value, "Asia/Kolkata");
-  return formatted === "time unavailable" ? "—" : formatted;
+  return formatted === "time unavailable" ? "unavailable" : formatted;
 }
 import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { loadOwnerStats, recentReferralRows } from "@/owner-panel/stats";
@@ -18,7 +18,7 @@ import type { PanelSession } from "@/owner-panel/session";
 import { formatPrice } from "@/lib/bot/format";
 
 function nav(copy: Record<string, string>, back: string): InlineKeyboard {
-  return new InlineKeyboard().text(t(copy, "back"), back).text(t(copy, "home"), "op:home");
+  return new InlineKeyboard().text(t(copy, "back"), back).text(t(copy, "home"), "nav:home");
 }
 
 function screen(html: string, keyboard: InlineKeyboard, extra: Partial<PanelScreen> = {}): PanelScreen {
@@ -43,7 +43,8 @@ export async function homeScreen(): Promise<PanelScreen> {
     .text(t(copy, "broadcast"), "op:bc")
     .text(t(copy, "settings"), "op:set").row()
     .text(t(copy, "users"), "op:usr").row()
-    .text(t(copy, "desk"), "menu:home");
+    .text("Back", "nav:back")
+    .text(t(copy, "desk"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "home_title"))}</h2>`,
     `<p>${escapeHtml(t(copy, "home_intro"))}</p>`,
@@ -58,7 +59,7 @@ export async function deniedScreen(): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   return screen(
     `<h2>Owner panel</h2><p>${escapeHtml(t(copy, "denied"))}</p>`,
-    new InlineKeyboard().text(t(copy, "desk"), "menu:home"),
+    new InlineKeyboard().text("Back", "nav:back").text(t(copy, "desk"), "nav:home"),
   );
 }
 
@@ -71,7 +72,7 @@ export async function statsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "stats_signals"), "op:stats:s")
     .text(t(copy, "stats_referrals"), "op:stats:f").row()
     .text(t(copy, "back"), "op:home")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "stats_title"))}</h2>`,
     table(
@@ -166,7 +167,7 @@ export async function signalsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "signals_open"), "op:sig:open")
     .text(t(copy, "signals_history"), "op:sig:hist").row()
     .text(t(copy, "back"), "op:home")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "signals_title"))}</h2>`,
     `<p>Create a setup, preview the card, then approve it for the channel.</p>`,
@@ -181,7 +182,7 @@ export async function signalSideScreen(): Promise<PanelScreen> {
     .text(t(copy, "signal_long"), "op:sig:L").success()
     .text(t(copy, "signal_short"), "op:sig:S").danger().row()
     .text(t(copy, "back"), "op:sig")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(`<h2>${escapeHtml(t(copy, "signal_side"))}</h2><p>XAUUSD only. Pick long or short.</p>`, keyboard);
 }
 
@@ -191,9 +192,9 @@ export async function signalEntryScreen(session: PanelSession): Promise<PanelScr
     .text(t(copy, "signal_entry_live"), "op:sig:live").row()
     .text(t(copy, "signal_entry_type"), "op:sig:etype").row()
     .text(t(copy, "back"), "op:sig:new")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(
-    `<h2>${escapeHtml(t(copy, "signal_entry"))}</h2><p>Side: <b>${escapeHtml(session.signal?.direction ?? "—")}</b></p><p>Use the live mid or type a price.</p>`,
+    `<h2>${escapeHtml(t(copy, "signal_entry"))}</h2><p>Side: <b>${escapeHtml(session.signal?.direction ?? "unavailable")}</b></p><p>Use the live mid or type a price.</p>`,
     keyboard,
   );
 }
@@ -209,7 +210,7 @@ export async function signalPreviewScreen(session: PanelSession): Promise<PanelS
   const keyboard = new InlineKeyboard()
     .text(t(copy, "signal_save"), "op:sig:save").success().row()
     .text(t(copy, "back"), "op:sig:new")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "signal_preview"))}</h2>`,
     preview.html,
@@ -226,7 +227,7 @@ export async function signalListScreen(kind: "pend" | "open" | "hist"): Promise<
   for (const row of rows.slice(0, 6)) {
     keyboard.text(`${row.public_id} · ${row.direction}`, `op:sig:v:${row.public_id}`).row();
   }
-  keyboard.text(t(copy, "back"), "op:sig").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:sig").text(t(copy, "home"), "nav:home");
   const html = rows.length
     ? [
         `<h2>${escapeHtml(title)}</h2>`,
@@ -261,7 +262,7 @@ export async function signalViewScreen(publicId: string): Promise<PanelScreen> {
     keyboard.text(t(copy, "signal_edit"), `op:sig:ed:${publicId}`).row();
   }
   keyboard.text(t(copy, "signal_close"), `op:sig:cl:${publicId}`).row();
-  keyboard.text(t(copy, "back"), "op:sig").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:sig").text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(publicId)}</h2>`,
     table(["Field", "Value"], [
@@ -281,7 +282,7 @@ export async function broadcastHubScreen(): Promise<PanelScreen> {
   const keyboard = new InlineKeyboard()
     .text(t(copy, "broadcast_new"), "op:bc:new").row()
     .text(t(copy, "back"), "op:home")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(
     `<h2>${escapeHtml(t(copy, "broadcast_title"))}</h2><p>Compose text, optionally attach a card, preview, then confirm.</p><details><summary>Rate limit</summary><p>Sends go through the stored queue with spacing between recipients.</p></details>`,
     keyboard,
@@ -294,7 +295,7 @@ export async function broadcastCardScreen(): Promise<PanelScreen> {
     .text(t(copy, "broadcast_card"), "op:bc:card").row()
     .text(t(copy, "broadcast_no_card"), "op:bc:nocard").row()
     .text(t(copy, "back"), "op:bc")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(`<h2>Card</h2><p>Attach the announcement card in the same message as the text?</p>`, keyboard);
 }
 
@@ -305,7 +306,7 @@ export async function broadcastAudienceScreen(): Promise<PanelScreen> {
     .text(t(copy, "broadcast_vip"), "op:bc:vip").row()
     .text(t(copy, "broadcast_free"), "op:bc:free").row()
     .text(t(copy, "back"), "op:bc")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(`<h2>${escapeHtml(t(copy, "broadcast_audience"))}</h2>`, keyboard);
 }
 
@@ -316,7 +317,7 @@ export async function broadcastPreviewScreen(session: PanelSession): Promise<Pan
   const keyboard = new InlineKeyboard()
     .text(t(copy, "broadcast_confirm"), "op:bc:cfm").row()
     .text(t(copy, "back"), "op:bc")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "broadcast_preview"))}</h2>`,
     table(["Field", "Value"], [
@@ -346,7 +347,7 @@ export async function broadcastConfirmScreen(session: PanelSession): Promise<Pan
   const keyboard = new InlineKeyboard()
     .text(t(copy, "broadcast_send"), "op:bc:go").success().row()
     .text(t(copy, "back"), "op:bc:prev")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(
     `<h2>${escapeHtml(t(copy, "broadcast_confirm"))}</h2><p>Send to <b>${recipients.length}</b> chats in <b>${escapeHtml(audience)}</b>?</p>`,
     keyboard,
@@ -359,7 +360,7 @@ export async function broadcastProgressScreen(jobId: string): Promise<PanelScree
   const keyboard = new InlineKeyboard()
     .text(t(copy, "broadcast_progress"), `op:bc:st:${jobId}`).row()
     .text(t(copy, "back"), "op:bc")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>Broadcast ${escapeHtml(jobId)}</h2>`,
     table(["Field", "Value"], [
@@ -387,7 +388,7 @@ export async function settingsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings_copy"), "op:set:copy").row()
     .text(t(copy, "settings_publish"), "op:set:pub").row()
     .text(t(copy, "back"), "op:home")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "settings_title"))}</h2>`,
     table(["Setting", "Value"], [
@@ -409,11 +410,11 @@ export async function settingsPricesScreen(): Promise<PanelScreen> {
   for (const plan of snap.plans) {
     keyboard.text(`${plan.code} · ${plan.stars_price ?? "unset"}`, `op:set:pl:${plan.code}`).row();
   }
-  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "settings_prices"))}</h2>`,
     snap.plans.length
-      ? table(["Plan", "Stars", "Days"], snap.plans.map((plan) => [plan.code, String(plan.stars_price ?? "unset"), String(plan.duration_days ?? "—")]))
+      ? table(["Plan", "Stars", "Days"], snap.plans.map((plan) => [plan.code, String(plan.stars_price ?? "unset"), String(plan.duration_days ?? "open")]))
       : `<p>No plans stored.</p>`,
   ].join("");
   return screen(html, keyboard);
@@ -440,7 +441,7 @@ export async function settingsPublishScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings_pub_on"), "op:set:pon")
     .text(t(copy, "settings_pub_off"), "op:set:poff").row()
     .text(t(copy, "back"), "op:set")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(
     `<h2>${escapeHtml(t(copy, "settings_publish"))}</h2>${table(["Setting", "Value"], [
       ["Mode", snap.signals.publishMode],
@@ -475,11 +476,11 @@ export async function settingsEmojiScreen(): Promise<PanelScreen> {
   const keys = [...new Set(pools.map((row) => row.key))].slice(0, 8);
   for (const key of keys) keyboard.text(key, `op:set:ek:${key}`).row();
   keyboard.text("Add pool row", "op:set:ea").row();
-  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "settings_emoji"))}</h2>`,
     pools.length
-      ? table(["Key", "Emoji", "Id", "Weight"], pools.slice(0, 12).map((row) => [row.key, row.emoji ?? "—", row.custom_emoji_id, String(row.weight)]))
+      ? table(["Key", "Emoji", "Id", "Weight"], pools.slice(0, 12).map((row) => [row.key, row.emoji ?? "unavailable", row.custom_emoji_id, String(row.weight)]))
       : `<p>No emoji_map rows yet. Import a pack with /emojipack, then add a pool row.</p>`,
     `<details><summary>Library sample</summary><p>${library.map((row) => `${escapeHtml(row.emoji)} ${escapeHtml(row.custom_emoji_id)}`).join("<br>") || "Library is empty."}</p></details>`,
     `<p>Send <code>key custom_emoji_id weight</code> to add or update a pool row.</p>`,
@@ -494,7 +495,7 @@ export async function settingsCopyScreen(): Promise<PanelScreen> {
   const keyboard = new InlineKeyboard();
   for (const row of situations.slice(0, 8)) keyboard.text(`${row.situation} (${row.n})`, `op:set:cs:${row.situation}`).row();
   keyboard.text("Add variant", "op:set:ca").row();
-  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(t(copy, "settings_copy"))}</h2>`,
     variants.length
@@ -513,7 +514,7 @@ export async function settingsCopySituationScreen(situation: string): Promise<Pa
     keyboard.text(`${row.variant_id} · ${row.enabled ? "on" : "off"}`, `op:set:ct:${situation}:${row.variant_id}`).row();
   }
   keyboard.text("Edit body", `op:set:ce:${situation}`).row();
-  keyboard.text(t(copy, "back"), "op:set:copy").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:set:copy").text(t(copy, "home"), "nav:home");
   const html = variants.length
     ? `<h2>${escapeHtml(situation)}</h2>${variants.map((row) => `<details><summary>${escapeHtml(row.variant_id)}</summary><p>${escapeHtml(row.body)}</p></details>`).join("")}`
     : `<h2>${escapeHtml(situation)}</h2><p>No variants stored for this situation.</p>`;
@@ -525,7 +526,7 @@ export async function usersHubScreen(): Promise<PanelScreen> {
   const keyboard = new InlineKeyboard()
     .text(t(copy, "users_search"), "op:usr:find").row()
     .text(t(copy, "back"), "op:home")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   return screen(`<h2>${escapeHtml(t(copy, "users_title"))}</h2><p>Search by Telegram id or username, then grant, extend, revoke, ban, or unban.</p>`, keyboard);
 }
 
@@ -536,9 +537,9 @@ export async function usersResultScreen(query: string): Promise<PanelScreen> {
   for (const row of rows) {
     keyboard.text(`${row.telegram_user_id} @${row.username ?? "none"}`, `op:usr:v:${row.telegram_user_id}`).row();
   }
-  keyboard.text(t(copy, "back"), "op:usr").text(t(copy, "home"), "op:home");
+  keyboard.text(t(copy, "back"), "op:usr").text(t(copy, "home"), "nav:home");
   const html = rows.length
-    ? `<h2>Results</h2>${table(["Id", "Username", "VIP"], rows.map((row) => [row.telegram_user_id, row.username ?? "—", row.status ?? "none"]))}`
+    ? `<h2>Results</h2>${table(["Id", "Username", "VIP"], rows.map((row) => [row.telegram_user_id, row.username ?? "unavailable", row.status ?? "none"]))}`
     : `<h2>Results</h2><p>${escapeHtml(t(copy, "users_empty"))}</p>`;
   return screen(html, keyboard);
 }
@@ -555,12 +556,12 @@ export async function userViewScreen(telegramUserId: number): Promise<PanelScree
     .text(t(copy, "users_revoke"), `op:usr:r:${telegramUserId}`).row()
     .text(card.is_blocked ? t(copy, "users_unban") : t(copy, "users_ban"), card.is_blocked ? `op:usr:u:${telegramUserId}` : `op:usr:b:${telegramUserId}`).row()
     .text(t(copy, "back"), "op:usr")
-    .text(t(copy, "home"), "op:home");
+    .text(t(copy, "home"), "nav:home");
   const html = [
     `<h2>${escapeHtml(card.first_name ?? "Member")}</h2>`,
     table(["Field", "Value"], [
       ["Telegram id", card.telegram_user_id],
-      ["Username", card.username ?? "—"],
+      ["Username", card.username ?? "unavailable"],
       ["VIP", card.status ?? "none"],
       ["Expiry", formatIst(card.expires_at)],
       ["Banned", card.is_blocked ? "yes" : "no"],

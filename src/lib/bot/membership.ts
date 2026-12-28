@@ -36,11 +36,22 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
   });
 }
 
-async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?: InlineKeyboard, thread: { message_thread_id?: number; direct_messages_topic_id?: number } = {}) {
+async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?: InlineKeyboard, thread: { message_thread_id?: number; direct_messages_topic_id?: number } = {}, replaceId?: number | null) {
+  const markup = keyboard ?? new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home");
+  const hasNav = markup.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data === "nav:home");
+  const body = hasNav || html.includes('data="nav:home"')
+    ? html
+    : `${html}<tg-button-row align="center"><tg-button type="callback_data" data="nav:back">Back</tg-button><tg-button type="callback_data" data="nav:home">Home</tg-button></tg-button-row>`;
+  let sentId: number | null = null;
   try {
-    await bot.api.sendRichMessage(chatId, { html }, { ...(keyboard ? { reply_markup: keyboard } : {}), ...thread });
+    const sent = await bot.api.sendRichMessage(chatId, { html: body }, { reply_markup: markup, ...thread });
+    sentId = sent.message_id;
   } catch {
-    await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: keyboard, ...thread });
+    const sent = await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: markup, ...thread });
+    sentId = sent.message_id;
+  }
+  if (replaceId && sentId && replaceId !== sentId) {
+    await bot.api.deleteMessage(chatId, replaceId).catch(() => undefined);
   }
 }
 
@@ -80,7 +91,8 @@ function referralKeyboard(settings: Awaited<ReturnType<typeof loadCommercialSett
   return new InlineKeyboard()
     .text(label(settings, "requestPayout"), "ref:payout")
     .row()
-    .text(label(settings, "back"), "menu:home");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 function ownerFinanceKeyboard(settings: Awaited<ReturnType<typeof loadCommercialSettings>>) {
@@ -89,7 +101,8 @@ function ownerFinanceKeyboard(settings: Awaited<ReturnType<typeof loadCommercial
     .text(label(settings, "ownerRevenue"), "own:revenue").row()
     .text(label(settings, "ownerCommissions"), "own:commissions")
     .text(label(settings, "ownerPayouts"), "own:payouts").row()
-    .text("Owner desk", "menu:owner");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 function isMembershipCallback(data: string): boolean {
@@ -215,7 +228,7 @@ export function registerMembershipHandlers(bot: Bot) {
       ? rows.map((row) => `${row.telegram_user_id} · @${row.username ?? "none"} · ${row.first_name ?? ""} · ${row.status ?? "none"} · ${row.expires_at ?? "n/a"}`).join("\n")
       : "No matching stored members.";
     await ctx.reply(text, {
-      reply_markup: new InlineKeyboard().text("Owner desk", "menu:owner"),
+      reply_markup: new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home"),
     });
   });
 
@@ -309,15 +322,19 @@ export function registerMembershipHandlers(bot: Bot) {
       const planCode = data.startsWith("mem:pay:") ? data.slice("mem:pay:".length) : settings.plan.code;
       try {
         const invoice = await sendVipInvoice({ api: api(), chatId, userId: user.id, planCode });
+        const tappedId = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
         if (invoice.mode === "link" && invoice.link) {
           await sendRichOrHtml(
             bot,
             chatId,
             `<h2>${escapeHtml(invoice.plan.name)}</h2><p>${invoice.plan.starsPrice} Stars every 30 days.</p><p><a href="${escapeHtml(invoice.link)}">${escapeHtml(label(settings, "invoiceLink"))}</a></p>`,
-            new InlineKeyboard().url(label(settings, "invoiceLink"), invoice.link).row().text(label(settings, "back"), "menu:membership"),
+            new InlineKeyboard().url(label(settings, "invoiceLink"), invoice.link).row().text("Back", "nav:back").text("Home", "nav:home"),
+            {},
+            tappedId,
           );
         } else {
           await ephemeral(bot, ctx, "<p>Invoice sent. Complete payment in Telegram Stars.</p>");
+          if (tappedId) await bot.api.deleteMessage(chatId, tappedId).catch(() => undefined);
         }
       } catch (error) {
         await ephemeral(bot, ctx, `<p>${escapeHtml(error instanceof Error ? error.message : "Invoice unavailable")}</p>`);
@@ -374,13 +391,23 @@ export function registerMembershipHandlers(bot: Bot) {
 
     if (data === "ref:payout") {
       const result = await requestPayout({ userId: user.id, telegramUserId: ctx.from.id });
-      await ephemeral(bot, ctx, result.ok ? `<p>Payout ${escapeHtml(result.payoutId)} requested for ${escapeHtml(result.amount)} Stars.</p>` : `<p>${escapeHtml(result.error)}</p>`);
+      const tappedId = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+      await sendRichOrHtml(
+        bot,
+        chatId,
+        result.ok ? `<p>Payout ${escapeHtml(result.payoutId)} requested for ${escapeHtml(result.amount)} Stars.</p>` : `<p>${escapeHtml(result.error)}</p>`,
+        new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home"),
+        {},
+        tappedId,
+      );
       return;
     }
 
     if (data === "owner:members" || data.startsWith("own:")) {
       if (!await isOwnerAsync(ctx.from.id)) {
-        await ctx.reply("Owner desk is restricted.");
+        await ctx.reply("Owner desk is restricted.", { reply_markup: new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home") });
+        const tappedId = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+        if (tappedId) await bot.api.deleteMessage(chatId, tappedId).catch(() => undefined);
         return;
       }
       if (data === "owner:members" || data === "own:members") {
@@ -392,7 +419,8 @@ export function registerMembershipHandlers(bot: Bot) {
           `<pre>${escapeHtml(rows.map((row) => `${row.telegram_user_id} @${row.username ?? "-"} ${row.status ?? "none"}`).join("\n") || "No stored members.")}</pre>`,
           "<p>Search with /members username_or_id. Grant with /grantvip ID. Revoke with /revokevip ID.</p>",
         ].join("");
-        await sendRichOrHtml(bot, chatId, html, ownerFinanceKeyboard(settings));
+        const tappedId = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
+        await sendRichOrHtml(bot, chatId, html, ownerFinanceKeyboard(settings), {}, tappedId);
         return;
       }
       if (data === "own:revenue") {
@@ -403,11 +431,14 @@ export function registerMembershipHandlers(bot: Bot) {
         const refunds = report.refunds.length
           ? report.refunds.map((row) => `${row.currency}: ${row.total} from ${row.n} refunds`).join("\n")
           : "No refunds stored.";
+        const tappedId = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
         await sendRichOrHtml(
           bot,
           chatId,
           `<h2>Subscription revenue</h2><pre>${escapeHtml(verified)}</pre><pre>${escapeHtml(refunds)}</pre><p>Trading P/L is not included.</p>`,
           ownerFinanceKeyboard(settings),
+          {},
+          tappedId,
         );
         return;
       }
