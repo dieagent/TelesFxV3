@@ -43,6 +43,27 @@ async function loadLibrary(): Promise<{ rows: LibraryRow[]; overrides: Record<st
 
 export async function resolveEmoji(key: string): Promise<ResolvedEmoji> {
   const unicode = unicodeForKey(key);
+  const pool = await sql<{ custom_emoji_id: string; weight: number; emoji: string }>(
+    `select m.custom_emoji_id, m.weight, l.emoji
+       from emoji_map m
+       join emoji_library l on l.custom_emoji_id = m.custom_emoji_id
+      where m.key = $1`,
+    [key],
+  ).catch(() => []);
+  if (pool.length) {
+    const total = pool.reduce((sum, row) => sum + Math.max(1, row.weight), 0);
+    let ticket = Math.random() * total;
+    const chosenPool = pool.find((row) => {
+      ticket -= Math.max(1, row.weight);
+      return ticket <= 0;
+    }) ?? pool[0];
+    return {
+      key,
+      unicode: chosenPool.emoji || unicode,
+      customEmojiId: chosenPool.custom_emoji_id,
+      html: `<tg-emoji emoji-id="${chosenPool.custom_emoji_id}">${chosenPool.emoji || unicode}</tg-emoji>`,
+    };
+  }
   const library = await loadLibrary();
   const overrideId = library.overrides[key];
   const override = overrideId ? library.rows.find((row) => row.custom_emoji_id === overrideId) : undefined;

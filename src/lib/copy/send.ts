@@ -2,6 +2,8 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { keyboardFromCopy } from "@/lib/copy/keyboard";
 import { fallbackHtml, legacyHtmlToRich, richButtonsHtml, stripCustomEmoji } from "@/lib/copy/rich";
 import { renderCopy } from "@/lib/copy/store";
+import { fillTemplate } from "@/lib/copy/render";
+import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyLists, CopyValues } from "@/lib/copy/types";
 import { resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { enqueueOwnerLog } from "@/lib/owner-log";
@@ -39,7 +41,7 @@ export async function sendCopyToChat(
   ephemeral?: { callback_query_id: string },
   thread: ThreadParams = {},
 ): Promise<void> {
-  const rendered = await renderPrepared(key, values, lists, locale, extra);
+  const rendered = await renderPrepared(key, values, lists, locale, extra, String(chatId));
   try {
     await bot.api.sendRichMessage(chatId, { html: rendered.richHtml }, {
       ephemeral_message_parameters: ephemeral,
@@ -76,8 +78,11 @@ async function renderPrepared(
   lists: CopyLists,
   locale: string,
   extra?: InlineKeyboard,
+  chatId = "global",
 ) {
-  const rendered = await renderCopy(key, values, lists, locale);
+  const base = await renderCopy(key, values, lists, locale);
+  const picked = await pickCopyVariant(key, chatId, base.text);
+  const rendered = picked.body === base.text ? base : { ...base, text: fillTemplate(picked.body, values, { html: true }) };
   const withEmoji = await resolveEmojiHtml(rendered.text);
   const richBody = legacyHtmlToRich(withEmoji);
   const iconKeys = rendered.buttons.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
