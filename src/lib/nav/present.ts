@@ -1,25 +1,20 @@
 import { InputFile, type Bot, type Context } from "grammy";
-import { keyboardFromCopy } from "@/lib/copy/keyboard";
-import { fallbackHtml, legacyHtmlToRich, richButtonsHtml, stripCustomEmoji } from "@/lib/copy/rich";
-import type { CopyButton } from "@/lib/copy/types";
+import { renderRich, stripCustomEmojiBlocks } from "@/copy/renderRich";
+import { situationForScreen } from "@/copy/situations";
 import { sql, sqlOne } from "@/lib/db";
-import { resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import type { DeskScreen } from "@/lib/nav/types";
 import { safeErrorMessage } from "@/lib/telegram/redact";
 import { threadParams } from "@/lib/telegram/thread";
 
 type Prepared = {
-  richHtml: string;
-  fallbackHtml: string;
-  caption: string;
-  buttons: CopyButton[][];
-  keyboard: ReturnType<typeof keyboardFromCopy>;
+  html: string;
+  blocks: unknown[];
 };
 
 export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): Promise<void> {
   const chatId = ctx.chat?.id;
   if (!chatId) return;
-  const prepared = await prepare(screen);
+  const prepared = await prepare(screen, chatId);
   const tapped = callbackMessage(ctx);
   const state = await loadState(chatId);
   const thread = threadParams(ctx);
@@ -27,13 +22,13 @@ export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): P
   if (ctx.callbackQuery && tapped?.messageId) {
     const current = tapped.messageId === state?.last_bot_message_id;
     if (current) {
-      const edited = await editInPlace(bot, chatId, tapped.messageId, Boolean(tapped.hasPhoto), screen, prepared);
+      const edited = await editInPlace(bot, chatId, tapped.messageId, prepared);
       if (edited) {
         await remember(chatId, tapped.messageId, screen.id, state?.history ?? []);
         return;
       }
     }
-    const sentId = await sendScreen(bot, chatId, screen, prepared, thread);
+    const sentId = await sendScreen(bot, chatId, prepared, thread);
     if (sentId) {
       await deleteQuiet(bot, chatId, tapped.messageId);
       if (state?.last_bot_message_id && state.last_bot_message_id !== tapped.messageId) {
@@ -49,125 +44,87 @@ export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): P
     if (state?.last_bot_message_id) await deleteQuiet(bot, chatId, state.last_bot_message_id);
     if (ctx.message?.message_id) await deleteQuiet(bot, chatId, ctx.message.message_id);
   }
-  const sentId = await sendScreen(bot, chatId, screen, prepared, thread);
+  const sentId = await sendScreen(bot, chatId, prepared, thread);
   if (sentId) await remember(chatId, sentId, screen.id, pushHistory(state?.history ?? [], state?.last_screen ?? null));
 }
 
 export async function presentChat(bot: Bot, chatId: number, screen: DeskScreen): Promise<number | null> {
-  const prepared = await prepare(screen);
+  const prepared = await prepare(screen, chatId);
   const state = await loadState(chatId);
   if (state?.last_bot_message_id) await deleteQuiet(bot, chatId, state.last_bot_message_id);
-  const sentId = await sendScreen(bot, chatId, screen, prepared, {});
+  const sentId = await sendScreen(bot, chatId, prepared, {});
   if (sentId) await remember(chatId, sentId, screen.id, pushHistory(state?.history ?? [], state?.last_screen ?? null));
   return sentId;
 }
 
 /** Sends a smoke-test screen without deleting earlier preview messages. */
 export async function presentPreviewChat(bot: Bot, chatId: number, screen: DeskScreen): Promise<number | null> {
-  const prepared = await prepare(screen);
-  return sendScreen(bot, chatId, screen, prepared, {});
+  const prepared = await prepare(screen, chatId);
+  return sendScreen(bot, chatId, prepared, {});
 }
 
-async function prepare(screen: DeskScreen): Promise<Prepared> {
-  const withEmoji = await resolveEmojiHtml(screen.html);
-  const richBody = legacyHtmlToRich(withEmoji);
-  const iconKeys = screen.buttons.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
-  const icons = await resolveButtonIcons(iconKeys);
-  const richHtml = `${richBody}${richBody.includes("<tg-button-row") ? "" : richButtonsHtml(screen.buttons, icons)}`;
-  const fallback = fallbackHtml(richHtml);
-  return {
-    richHtml,
-    fallbackHtml: fallback,
-    caption: fallback.slice(0, 1000),
+async function prepare(screen: DeskScreen, chatId: number): Promise<Prepared> {
+  const rendered = await renderRich(screen.situation ?? situationForScreen(screen.id), {
+    chatId,
+    values: screen.values,
+    lists: screen.lists,
     buttons: screen.buttons,
-    keyboard: keyboardFromCopy(screen.buttons, icons),
-  };
+    photo: screen.photo,
+    fallbackHtml: screen.html,
+    highlight: screen.id === "home",
+  });
+  return { html: rendered.html, blocks: rendered.blocks };
 }
 
 async function sendScreen(
   bot: Bot,
   chatId: number,
-  screen: DeskScreen,
   prepared: Prepared,
   thread: { message_thread_id?: number; direct_messages_topic_id?: number },
 ): Promise<number | null> {
-  if (screen.photo) {
-    try {
-      const message = await bot.api.sendRichMessage(chatId, {
-        html: `<img src="tg://photo?id=card"/>${prepared.richHtml}`,
-        media: [{ id: "card", media: { type: "photo", media: new InputFile(screen.photo.buffer, screen.photo.filename) } }],
-      }, thread);
-      return message.message_id;
-    } catch (error) {
-      console.error("rich photo failed", screen.id, safeErrorMessage(error));
+  try {
+    const message = await bot.api.sendRichMessage(chatId, { blocks: prepared.blocks as never }, thread);
+    return message.message_id;
+  } catch (error) {
+    console.error("rich blocks send failed", safeErrorMessage(error));
+    if (isCustomEmojiError(error)) {
       try {
-        const message = await bot.api.sendPhoto(chatId, new InputFile(screen.photo.buffer, screen.photo.filename), {
-          caption: prepared.caption,
-          parse_mode: "HTML",
-          reply_markup: prepared.keyboard,
-          ...thread,
-        });
+        const message = await bot.api.sendRichMessage(chatId, { blocks: stripCustomEmojiBlocks(prepared.blocks as never) as never }, thread);
         return message.message_id;
-      } catch (photoError) {
-        console.error("sendPhoto failed", screen.id, safeErrorMessage(photoError));
+      } catch (retryError) {
+        console.error("rich blocks retry failed", safeErrorMessage(retryError));
       }
     }
   }
   try {
-    const message = await bot.api.sendRichMessage(chatId, { html: prepared.richHtml }, thread);
+    const message = await bot.api.sendRichMessage(chatId, { html: prepared.html }, thread);
     return message.message_id;
   } catch (error) {
-    console.error("sendRichMessage failed", screen.id, safeErrorMessage(error));
-    if (isCustomEmojiError(error)) {
-      try {
-        const message = await bot.api.sendRichMessage(chatId, { html: stripCustomEmoji(prepared.richHtml) }, thread);
-        return message.message_id;
-      } catch (retryError) {
-        console.error("sendRichMessage retry failed", screen.id, safeErrorMessage(retryError));
-      }
-    }
+    console.error("rich html send failed", safeErrorMessage(error));
+    return null;
   }
-  const message = await bot.api.sendMessage(chatId, prepared.fallbackHtml, {
-    parse_mode: "HTML",
-    reply_markup: prepared.keyboard,
-    ...thread,
-  });
-  return message.message_id;
 }
 
 async function editInPlace(
   bot: Bot,
   chatId: number,
   messageId: number,
-  hasPhoto: boolean,
-  screen: DeskScreen,
   prepared: Prepared,
 ): Promise<boolean> {
   try {
-    if (screen.photo) {
-      if (hasPhoto) {
-        await bot.api.editMessageMedia(chatId, messageId, {
-          type: "photo",
-          media: new InputFile(screen.photo.buffer, screen.photo.filename),
-          caption: prepared.caption,
-          parse_mode: "HTML",
-        }, { reply_markup: prepared.keyboard });
-        return true;
-      }
-      await bot.api.editMessageText(chatId, messageId, {
-        html: `<img src="tg://photo?id=card"/>${prepared.richHtml}`,
-        media: [{ id: "card", media: { type: "photo", media: new InputFile(screen.photo.buffer, screen.photo.filename) } }],
-      });
-      return true;
-    }
-    if (hasPhoto) return false;
-    await bot.api.editMessageText(chatId, messageId, { html: prepared.richHtml });
+    await bot.api.editMessageText(chatId, messageId, { blocks: prepared.blocks as never });
     return true;
   } catch (error) {
     const message = safeErrorMessage(error).toLowerCase();
     if (message.includes("not modified")) return true;
-    console.error("edit in place failed", screen.id, safeErrorMessage(error));
-    return false;
+    console.error("edit rich blocks failed", safeErrorMessage(error));
+    try {
+      await bot.api.editMessageText(chatId, messageId, { html: prepared.html });
+      return true;
+    } catch (retryError) {
+      console.error("edit rich html failed", safeErrorMessage(retryError));
+      return false;
+    }
   }
 }
 
@@ -250,3 +207,5 @@ export async function flushCleanup(bot: Bot): Promise<number> {
   }
   return deleted;
 }
+
+void InputFile;

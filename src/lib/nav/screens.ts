@@ -46,11 +46,11 @@ function navRow(parent: string | null): CopyButton[] {
   return row;
 }
 
-function screen(id: string, html: string, buttons: CopyButton[][], photo?: DeskScreen["photo"]): DeskScreen {
+function screen(id: string, html: string, buttons: CopyButton[][], photo?: DeskScreen["photo"], values?: DeskScreen["values"]): DeskScreen {
   const parent = PARENT[id] ?? null;
   const rows = [...buttons];
   if (id !== "home") rows.push(navRow(parent));
-  return { id, parent, html, buttons: rows, photo };
+  return { id, parent, html, buttons: rows, photo, values };
 }
 
 function hubButtons(items: Array<{ label: string; callback: string; emoji?: string }>): CopyButton[][] {
@@ -195,7 +195,20 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
     `<details><summary>How to read this desk</summary><p>Price is the latest stored quote, shown to 2 decimals. When gold is shut, the desk says market closed and keeps the last real price. Signals stay research records, not orders.</p></details>`,
     `<footer>TELES FX V3 · trading intelligence</footer>`,
   ].join("");
-  return { id: "home", parent: null, html, buttons };
+  return {
+    id: "home",
+    parent: null,
+    html,
+    buttons,
+    situation: "home",
+    values: {
+      first_name: ctx.firstName,
+      price: snapshot?.price ?? "unavailable",
+      market_status: snapshot?.statusLabel ?? "Price unavailable",
+      membership_status: badge,
+      session: snapshot?.session ?? "session unavailable",
+    },
+  };
 }
 
 function hubScreen(id: string, title: string, line: string, items: Array<{ label: string; callback: string; emoji?: string }>): DeskScreen {
@@ -209,11 +222,11 @@ async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
   if (!rows.length) {
     return screen("signals.today", `<h3>Signals › Today</h3><p>No active signal is stored right now. The desk does not invent a setup.</p><details><summary>What happens next</summary><p>When a setup passes the gate, it appears here with entry, stop and targets.</p></details>`, [
       [{ text: "Recent results", callback_data: "sig:results" }],
-    ]);
+    ], undefined, { signal_count: "0" });
   }
   const buttons = rows.map((row) => [{ text: `${row.public_id} · ${row.direction}`, callback_data: `sig:open:${row.public_id}` }]);
   const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(row.direction)}</td><td>${formatPrice(Number(row.entry))}</td><td>${escapeText(row.status)}</td></tr>`).join("");
-  return screen("signals.today", `<h3>Signals › Today</h3><table bordered><tr><th>Id</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons);
+  return screen("signals.today", `<h3>Signals › Today</h3><table bordered><tr><th>Id</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons, undefined, { signal_count: String(rows.length) });
 }
 
 async function signalsResults(ctx: ScreenContext): Promise<DeskScreen> {
@@ -243,7 +256,13 @@ async function performanceScreen(ctx: ScreenContext): Promise<DeskScreen> {
     { text: period === "24H" ? "· 24H" : "24H", callback_data: "perf:24H" },
     { text: period === "7D" ? "· 7D" : "7D", callback_data: "perf:7D" },
     { text: period === "30D" ? "· 30D" : "30D", callback_data: "perf:30D" },
-  ]], photo);
+  ]], photo, {
+    decided: String(stats?.decided ?? 0),
+    wins: String(stats?.wins ?? 0),
+    losses: String(stats?.losses ?? 0),
+    win_rate: win,
+    period_label: period,
+  });
 }
 
 async function alertsScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -315,7 +334,14 @@ async function priceScreen(_ctx: ScreenContext): Promise<DeskScreen> {
     ? `Market closed, last price ${snapshot.price ?? "unavailable"}`
     : snapshot?.statusLabel ?? "Price unavailable";
   const html = `<h3>Market › Live price</h3><p>${escapeText(status)}</p><table bordered>${rows}</table><details><summary>How to read this</summary><p>Mid is the latest real quote, shown to 2 decimals. Day high, low and change come from stored candles when the feed provides them. Closed markets keep the last real price.</p></details>`;
-  return screen("market.price", html, [[{ text: "Refresh", callback_data: "mkt:price" }, { text: "Charts", callback_data: "mkt:charts" }]], photo);
+  return screen("market.price", html, [[{ text: "Refresh", callback_data: "mkt:price" }, { text: "Charts", callback_data: "mkt:charts" }]], photo, {
+    price: snapshot?.price ?? "unavailable",
+    bid: snapshot?.bid ?? "not stored",
+    ask: snapshot?.ask ?? "not stored",
+    session: snapshot?.session ?? "session unavailable",
+    updated_at: snapshot?.updatedCombined ?? "update time unavailable",
+    market_status: status,
+  });
 }
 
 async function chartsMenu(ctx: ScreenContext): Promise<DeskScreen> {
@@ -450,7 +476,13 @@ async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
   }
   const table = settings.plans.map((plan) => `<tr><td>${escapeText(plan.name)}</td><td>${plan.starsPrice} Stars</td><td>${plan.durationDays ?? "open"} days</td></tr>`).join("");
   const buttons = settings.plans.map((plan) => [{ text: `Buy ${plan.name}`, callback_data: `mem:pay:${plan.code}`, style: "primary" as const }]);
-  return screen(id, `<h3>VIP › ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>Status: <b>${membershipIsActive(membership) ? "VIP active" : "Free desk"}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons);
+  return screen(id, `<h3>VIP › ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>Status: <b>${membershipIsActive(membership) ? "VIP active" : "Free desk"}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, undefined, {
+    membership_status: membershipIsActive(membership) ? "VIP active" : "Free desk",
+    plan_rows: settings.plans.map((plan) => `${plan.name}: ${plan.starsPrice} Stars`).join(" · "),
+    plan_name: settings.plans[0]?.name ?? "VIP",
+    stars_price: String(settings.plans[0]?.starsPrice ?? "not stored"),
+    plan_days: String(settings.plans[0]?.durationDays ?? "not stored"),
+  });
 }
 
 async function vipStatus(ctx: ScreenContext): Promise<DeskScreen> {

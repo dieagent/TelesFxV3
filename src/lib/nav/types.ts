@@ -1,4 +1,4 @@
-import type { CopyButton } from "@/lib/copy/types";
+import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
 
 export type DeskPhoto = {
   buffer: Buffer;
@@ -12,6 +12,9 @@ export type DeskScreen = {
   buttons: CopyButton[][];
   photo?: DeskPhoto;
   protect?: boolean;
+  situation?: string;
+  values?: CopyValues;
+  lists?: CopyLists;
 };
 
 export type NavButton = {
