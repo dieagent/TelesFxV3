@@ -29,6 +29,8 @@ import { botTransport } from "@/lib/telegram/transport";
 import { registerMembershipHandlers } from "@/lib/bot/membership";
 import { registerEmojiHandlers } from "@/lib/emoji/commands";
 import { cachedBotToken, resolveBotToken } from "@/lib/telegram/token";
+import { consumeOwnerPanelText, registerOwnerPanel } from "@/owner-panel";
+import { registerNotificationSettings } from "@/notifications";
 
 let botSingleton: Bot | null = null;
 let botTokenUsed = "";
@@ -52,6 +54,8 @@ export function getBot(): Bot {
   trackBotHandlers(bot);
   registerMembershipHandlers(bot);
   registerEmojiHandlers(bot);
+  registerOwnerPanel(bot);
+  registerNotificationSettings(bot);
   bot.on("purchased_paid_media", async () => {
     // Paid media purchases are acknowledged by Telegram. No desk entitlement is granted here.
   });
@@ -781,6 +785,7 @@ function register(bot: Bot) {
   });
 
   bot.on("message:text", async (ctx) => {
+    if (await consumeOwnerPanelText(bot, ctx)) return;
     if (ctx.message.text.startsWith("/")) {
       const sent = await ctx.reply("That command is not on this desk. Open the menu and pick a screen.", {
         reply_markup: { inline_keyboard: [[{ text: "Menu", callback_data: "nav:home" }]] },

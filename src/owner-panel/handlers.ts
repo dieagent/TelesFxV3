@@ -1,0 +1,463 @@
+import type { Bot, Context } from "grammy";
+import { isOwnerAsync } from "@/lib/config";
+import { optionalBotTransport } from "@/lib/telegram/transport";
+import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
+import { presentPanelScreen } from "@/owner-panel/present";
+import {
+  deniedScreen,
+  errorScreen,
+  renderPanelScreen,
+  settingsJsonScreen,
+  signalWaitScreen,
+  userViewScreen,
+} from "@/owner-panel/screens";
+import { loadPanelSession, savePanelSession, type PanelSession } from "@/owner-panel/session";
+import {
+  approveFromPanel,
+  closeFromPanel,
+  liveMid,
+  parsePrice,
+  rejectFromPanel,
+  saveManualSignal,
+  validateDraft,
+} from "@/owner-panel/signals";
+import { previewBroadcastCard, queueOwnerBroadcast, sendBroadcastBatch } from "@/owner-panel/broadcast";
+import {
+  saveCopyVariant,
+  setPublicationEnabled,
+  setPublishMode,
+  settingsSnapshot,
+  updateJsonSetting,
+  updatePlanPrice,
+  updateReferralPercent,
+} from "@/owner-panel/settings";
+import { extendUserVip, grantUserVip, revokeUserVip, setUserBanned } from "@/owner-panel/users";
+
+async function show(bot: Bot, ctx: Context, session: PanelSession): Promise<void> {
+  if (!ctx.from) return;
+  await savePanelSession(ctx.from.id, session);
+  try {
+    await presentPanelScreen(bot, ctx, await renderPanelScreen(session));
+  } catch {
+    await presentPanelScreen(bot, ctx, await errorScreen());
+  }
+}
+
+async function requireOwner(ctx: Context): Promise<boolean> {
+  return isOwnerAsync(ctx.from?.id);
+}
+
+export async function openOwnerPanel(bot: Bot, ctx: Context): Promise<void> {
+  if (!ctx.from) return;
+  if (!(await requireOwner(ctx))) {
+    await presentPanelScreen(bot, ctx, await deniedScreen());
+    return;
+  }
+  await show(bot, ctx, { screen: "home", back: "home" });
+}
+
+export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: string): Promise<void> {
+  if (!ctx.from) return;
+  if (!(await requireOwner(ctx))) {
+    await presentPanelScreen(bot, ctx, await deniedScreen());
+    return;
+  }
+  const copy = await loadOwnerPanelCopy();
+  let session = await loadPanelSession(ctx.from.id);
+
+  const go = async (screen: string, back: string, patch: Partial<PanelSession> = {}) => {
+    session = { ...session, ...patch, screen, back, wait: patch.wait };
+    await show(bot, ctx, session);
+  };
+
+  if (data === "op:home") return go("home", "home", { wait: undefined });
+  if (data === "op:stats") return go("stats", "home");
+  if (data === "op:stats:u") return go("stats:u", "stats");
+  if (data === "op:stats:r") return go("stats:r", "stats");
+  if (data === "op:stats:s") return go("stats:s", "stats");
+  if (data === "op:stats:f") return go("stats:f", "stats");
+  if (data === "op:sig") return go("sig", "home");
+  if (data === "op:sig:new") return go("sig:new", "sig", { signal: {} });
+  if (data === "op:sig:L" || data === "op:sig:S") {
+    return go("sig:entry", "sig:new", { signal: { direction: data === "op:sig:L" ? "LONG" : "SHORT" } });
+  }
+  if (data === "op:sig:live") {
+    const mid = await liveMid();
+    if (mid === null) {
+      await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_entry"), t(copy, "signal_need_number"), "op:sig:new"));
+      session.wait = "signal_entry";
+      await savePanelSession(ctx.from.id, session);
+      return;
+    }
+    session.signal = { ...session.signal, entry: mid };
+    session.wait = "signal_sl";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_sl"), t(copy, "signal_need_number"), "op:sig:new"));
+    return;
+  }
+  if (data === "op:sig:etype") {
+    session.wait = "signal_entry";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_entry"), t(copy, "signal_need_number"), "op:sig:new"));
+    return;
+  }
+  if (data === "op:sig:pend") return go("sig:pend", "sig");
+  if (data === "op:sig:open") return go("sig:open", "sig");
+  if (data === "op:sig:hist") return go("sig:hist", "sig");
+  if (data.startsWith("op:sig:v:")) return go(`sig:v:${data.slice(9)}`, "sig");
+  if (data.startsWith("op:sig:ok:")) {
+    const result = await approveFromPanel(data.slice(9), ctx.from.id, optionalBotTransport());
+    await presentPanelScreen(bot, ctx, await signalWaitScreen("Approval", result.message, "op:sig"));
+    return;
+  }
+  if (data.startsWith("op:sig:no:")) {
+    const result = await rejectFromPanel(data.slice(9), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen("Reject", result.message, "op:sig"));
+    return;
+  }
+  if (data.startsWith("op:sig:cl:")) {
+    const result = await closeFromPanel(data.slice(9), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen("Close", result.message, "op:sig"));
+    return;
+  }
+  if (data.startsWith("op:sig:ed:")) {
+    session.wait = "signal_edit";
+    session.signal = { ...session.signal, publicId: data.slice(9) };
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(
+      bot,
+      ctx,
+      await signalWaitScreen(t(copy, "signal_edit"), "Send entry SL TP1 as three numbers, for example 2650.5 2644 2657", "op:sig"),
+    );
+    return;
+  }
+  if (data === "op:sig:save") {
+    if (!validateDraft(session.signal ?? {}).ok) {
+      await presentPanelScreen(bot, ctx, await signalWaitScreen("Preview", t(copy, "signal_invalid"), "op:sig:new"));
+      return;
+    }
+    const saved = await saveManualSignal(session.signal ?? {}, ctx.from.id);
+    return go(`sig:v:${saved.public_id}`, "sig", { signal: { publicId: saved.public_id } });
+  }
+  if (data === "op:sig:tpskip") {
+    const draft = { ...session.signal };
+    if (draft.tp2 === undefined) draft.tp2 = null;
+    else draft.tp3 = null;
+    if (draft.tp1 && (draft.tp2 === null || draft.tp3 === null || draft.tp3 !== undefined)) {
+      return go("sig:preview", "sig:new", { signal: draft, wait: undefined });
+    }
+    session.signal = draft;
+    session.wait = draft.tp2 === null ? undefined : "signal_tp3";
+    await savePanelSession(ctx.from.id, session);
+    if (draft.tp2 === null) return go("sig:preview", "sig:new", { signal: draft });
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_tp"), "Send TP3 or tap skip.", "op:sig:new"));
+    return;
+  }
+
+  if (data === "op:bc") return go("bc", "home");
+  if (data === "op:bc:new") {
+    session = { ...session, screen: "bc", back: "home", wait: "broadcast_text", broadcast: {} };
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "broadcast_new"), t(copy, "broadcast_text"), "op:bc"));
+    return;
+  }
+  if (data === "op:bc:card" || data === "op:bc:nocard") {
+    return go("bc:aud", "bc", { broadcast: { ...session.broadcast, withCard: data === "op:bc:card" } });
+  }
+  if (data === "op:bc:all" || data === "op:bc:vip" || data === "op:bc:free") {
+    const audience = data.slice(6) as "all" | "vip" | "free";
+    return go("bc:prev", "bc:aud", { broadcast: { ...session.broadcast, audience } });
+  }
+  if (data === "op:bc:prev") return go("bc:prev", "bc:aud");
+  if (data === "op:bc:cfm") return go("bc:cfm", "bc:prev");
+  if (data === "op:bc:go") {
+    const text = session.broadcast?.text?.trim();
+    const audience = session.broadcast?.audience ?? "all";
+    if (!text) {
+      await presentPanelScreen(bot, ctx, await signalWaitScreen("Broadcast", t(copy, "broadcast_text"), "op:bc"));
+      return;
+    }
+    let photo: Buffer | undefined;
+    if (session.broadcast?.withCard) {
+      try {
+        photo = await previewBroadcastCard();
+      } catch {
+        photo = undefined;
+      }
+    }
+    const queued = await queueOwnerBroadcast({ text, audience, photo });
+    await sendBroadcastBatch(optionalBotTransport());
+    return go(`bc:st:${queued.jobId}`, "bc", { broadcast: { ...session.broadcast, jobId: queued.jobId } });
+  }
+  if (data.startsWith("op:bc:st:")) return go(`bc:st:${data.slice(9)}`, "bc");
+
+  if (data === "op:set") return go("set", "home");
+  if (data === "op:set:price") return go("set:price", "set");
+  if (data.startsWith("op:set:pl:")) {
+    session.wait = "plan_price";
+    session.planCode = data.slice(10);
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_prices"), t(copy, "settings_price_prompt"), "op:set:price"));
+    return;
+  }
+  if (data === "op:set:ref") {
+    session.wait = "referral_percent";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_referral"), t(copy, "settings_percent_prompt"), "op:set"));
+    return;
+  }
+  if (data === "op:set:card") return go("set:card", "set");
+  if (data === "op:set:menu") {
+    const snap = await settingsSnapshot();
+    session.wait = "json:menu_config";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await settingsJsonScreen(t(copy, "settings_menu"), snap.menu));
+    return;
+  }
+  if (data === "op:set:emoji") {
+    const snap = await settingsSnapshot();
+    session.wait = "json:emoji_vibe_pools";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await settingsJsonScreen(t(copy, "settings_emoji"), snap.emoji));
+    return;
+  }
+  if (data === "op:set:copy") return go("set:copy", "set");
+  if (data.startsWith("op:set:ck:")) {
+    session.wait = "copy_body";
+    session.copyKey = data.slice(10);
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "settings_copy"), `Send the new body for ${session.copyKey}.`, "op:set:copy"));
+    return;
+  }
+  if (data === "op:set:pub") return go("set:pub", "set");
+  if (data === "op:set:man") {
+    await setPublishMode("manual", ctx.from.id);
+    return go("set:pub", "set");
+  }
+  if (data === "op:set:auto") {
+    await setPublishMode("auto", ctx.from.id);
+    return go("set:pub", "set");
+  }
+  if (data === "op:set:pon") {
+    await setPublicationEnabled(true, ctx.from.id);
+    return go("set:pub", "set");
+  }
+  if (data === "op:set:poff") {
+    await setPublicationEnabled(false, ctx.from.id);
+    return go("set:pub", "set");
+  }
+
+  if (data === "op:usr") return go("usr", "home");
+  if (data === "op:usr:find") {
+    session.wait = "user_search";
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "users_search"), t(copy, "users_prompt"), "op:usr"));
+    return;
+  }
+  if (data.startsWith("op:usr:v:")) return go(`usr:v:${data.slice(9)}`, "usr", { selectedUser: Number(data.slice(9)) });
+  if (data.startsWith("op:usr:g:")) {
+    await grantUserVip(Number(data.slice(9)), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await userViewScreen(Number(data.slice(9))));
+    return;
+  }
+  if (data.startsWith("op:usr:e:")) {
+    await extendUserVip(Number(data.slice(9)), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await userViewScreen(Number(data.slice(9))));
+    return;
+  }
+  if (data.startsWith("op:usr:r:")) {
+    await revokeUserVip(Number(data.slice(9)), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await userViewScreen(Number(data.slice(9))));
+    return;
+  }
+  if (data.startsWith("op:usr:b:") || data.startsWith("op:usr:u:")) {
+    const id = Number(data.slice(9));
+    await setUserBanned(id, data.startsWith("op:usr:b:"), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await userViewScreen(id));
+    return;
+  }
+
+  await show(bot, ctx, { screen: session.back === "home" ? "home" : session.back, back: "home" });
+}
+
+export async function consumeOwnerPanelText(bot: Bot, ctx: Context): Promise<boolean> {
+  if (!ctx.from || !ctx.message?.text || ctx.message.text.startsWith("/")) return false;
+  if (!(await requireOwner(ctx))) return false;
+  const session = await loadPanelSession(ctx.from.id);
+  if (!session.wait) return false;
+  const copy = await loadOwnerPanelCopy();
+  const text = ctx.message.text.trim();
+
+  const fail = async (message: string) => {
+    await presentPanelScreen(bot, ctx, await signalWaitScreen("Owner panel", message, "op:home"));
+  };
+
+  if ((session.wait === "signal_tp2" || session.wait === "signal_tp3") && text.toLowerCase() === "skip") {
+    const draft = { ...session.signal };
+    if (session.wait === "signal_tp2") {
+      draft.tp2 = null;
+      draft.tp3 = null;
+    } else {
+      draft.tp3 = null;
+    }
+    session.signal = draft;
+    session.wait = undefined;
+    session.screen = "sig:preview";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "signal_entry" || session.wait === "signal_sl" || session.wait === "signal_tp1" || session.wait === "signal_tp2" || session.wait === "signal_tp3") {
+    const price = parsePrice(text);
+    if (price === null) {
+      await fail(t(copy, "signal_need_number"));
+      return true;
+    }
+    const draft = { ...session.signal };
+    if (session.wait === "signal_entry") {
+      draft.entry = price;
+      session.wait = "signal_sl";
+      session.signal = draft;
+      await savePanelSession(ctx.from.id, session);
+      await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_sl"), t(copy, "signal_need_number"), "op:sig:new"));
+      return true;
+    }
+    if (session.wait === "signal_sl") {
+      draft.stopLoss = price;
+      session.wait = "signal_tp1";
+      session.signal = draft;
+      await savePanelSession(ctx.from.id, session);
+      await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_tp"), "Send TP1.", "op:sig:new"));
+      return true;
+    }
+    if (session.wait === "signal_tp1") {
+      draft.tp1 = price;
+      session.wait = "signal_tp2";
+      session.signal = draft;
+      await savePanelSession(ctx.from.id, session);
+      await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_tp"), "Send TP2, or send skip.", "op:sig:new"));
+      return true;
+    }
+    if (session.wait === "signal_tp2") {
+      draft.tp2 = price;
+      session.wait = "signal_tp3";
+      session.signal = draft;
+      await savePanelSession(ctx.from.id, session);
+      await presentPanelScreen(bot, ctx, await signalWaitScreen(t(copy, "signal_tp"), "Send TP3, or send skip.", "op:sig:new"));
+      return true;
+    }
+    draft.tp3 = price;
+    session.signal = draft;
+    session.wait = undefined;
+    session.screen = "sig:preview";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "signal_edit") {
+    const parts = text.split(/\s+/).map(Number);
+    if (parts.length < 3 || parts.some((value) => !Number.isFinite(value))) {
+      await fail(t(copy, "signal_need_number"));
+      return true;
+    }
+    const publicId = session.signal?.publicId;
+    if (!publicId) {
+      await fail("No signal selected.");
+      return true;
+    }
+    const result = await (await import("@/owner-panel/signals")).editFromPanel(publicId, ctx.from.id, {
+      entry: parts[0],
+      stopLoss: parts[1],
+      tp1: parts[2],
+      tp2: parts[3] ?? null,
+      tp3: parts[4] ?? null,
+    });
+    session.wait = undefined;
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await signalWaitScreen("Edit", result.message, `op:sig:v:${publicId}`));
+    return true;
+  }
+
+  if (session.wait === "broadcast_text") {
+    session.broadcast = { ...session.broadcast, text };
+    session.wait = undefined;
+    session.screen = "bc:card";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "user_search") {
+    session.userQuery = text.replace(/^@/, "");
+    session.wait = undefined;
+    session.screen = "usr:res";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "plan_price") {
+    const stars = Number(text);
+    if (!session.planCode || !Number.isInteger(stars) || stars <= 0) {
+      await fail(t(copy, "settings_price_prompt"));
+      return true;
+    }
+    await updatePlanPrice(session.planCode, stars, ctx.from.id);
+    session.wait = undefined;
+    session.screen = "set:price";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "referral_percent") {
+    const percent = Number(text);
+    if (!Number.isFinite(percent) || percent < 0) {
+      await fail(t(copy, "settings_percent_prompt"));
+      return true;
+    }
+    await updateReferralPercent(percent, ctx.from.id);
+    session.wait = undefined;
+    session.screen = "set";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait?.startsWith("json:")) {
+    try {
+      await updateJsonSetting(session.wait.slice(5), text, ctx.from.id);
+    } catch {
+      await fail(t(copy, "settings_json_prompt"));
+      return true;
+    }
+    session.wait = undefined;
+    session.screen = "set";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  if (session.wait === "copy_body" && session.copyKey) {
+    try {
+      await saveCopyVariant(session.copyKey, text, ctx.from.id);
+    } catch {
+      await fail("That copy key could not be saved.");
+      return true;
+    }
+    session.wait = undefined;
+    session.screen = "set:copy";
+    await show(bot, ctx, session);
+    return true;
+  }
+
+  return false;
+}
+
+export function registerOwnerPanel(bot: Bot): void {
+  bot.command("panel", async (ctx) => {
+    await openOwnerPanel(bot, ctx);
+  });
+
+  bot.on("callback_query:data", async (ctx, next) => {
+    const data = ctx.callbackQuery.data;
+    if (!data.startsWith("op:")) return next();
+    await ctx.answerCallbackQuery();
+    await handleOwnerPanelCallback(bot, ctx, data);
+  });
+}

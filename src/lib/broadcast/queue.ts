@@ -2,13 +2,19 @@ import { sql, sqlOne } from "@/lib/db";
 import { emitDeskEvent } from "@/lib/events";
 
 export type BroadcastPayload = {
-  kind: "signal" | "signal_update" | "signal_result";
+  kind: "signal" | "signal_update" | "signal_result" | "owner_broadcast";
   signalId: string;
   publicId: string;
   html: string;
   photoBase64?: string;
   photoName?: string;
 };
+
+function notificationKeyFor(kind: BroadcastPayload["kind"]): "new_signals" | "tp_sl_hits" | "promos" {
+  if (kind === "signal") return "new_signals";
+  if (kind === "owner_broadcast") return "promos";
+  return "tp_sl_hits";
+}
 
 export type TelegramTransport = {
   sendMessage(chatId: number, html: string): Promise<{ messageId: number }>;
@@ -46,7 +52,9 @@ export async function subscribedMemberChatIds(): Promise<number[]> {
     `select a.telegram_user_id::text as telegram_user_id
      from memberships m
      join telegram_accounts a on a.user_id = m.user_id
-     where lower(m.status) = 'active'
+     join users u on u.id = m.user_id
+     where u.is_blocked = false
+       and lower(m.status) in ('active', 'granted')
        and (m.expires_at is null or m.expires_at > now())`,
   );
   return rows.map((row) => Number(row.telegram_user_id)).filter((id) => Number.isFinite(id));
@@ -76,6 +84,15 @@ export async function drainBroadcastQueue(
     for (const recipient of recipients) {
       const chatId = Number(recipient.chat_id);
       try {
+        const { telegramUserWants } = await import("@/notifications/store");
+        if (chatId > 0 && !(await telegramUserWants(chatId, notificationKeyFor(job.payload.kind)))) {
+          await sql("update broadcast_recipients set status = 'skipped', attempts = attempts + 1, last_error = $2 where id = $1", [
+            recipient.id,
+            "notification_opt_out",
+          ]);
+          skipped += 1;
+          continue;
+        }
         let messageId: number | null = null;
         if (job.payload.photoBase64 && transport.sendPhoto) {
           const photo = Buffer.from(job.payload.photoBase64, "base64");
@@ -89,7 +106,7 @@ export async function drainBroadcastQueue(
           "update broadcast_recipients set status = 'sent', attempts = attempts + 1, sent_at = now(), last_error = null where id = $1",
           [recipient.id],
         );
-        if (messageId !== null) {
+        if (messageId !== null && job.payload.signalId && job.payload.signalId !== "0") {
           await sql(
             `insert into telegram_messages (chat_id, message_id, signal_id, kind)
              values ($1,$2,$3,$4) on conflict (chat_id, message_id) do nothing`,
