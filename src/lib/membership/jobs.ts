@@ -74,10 +74,16 @@ export async function sendExpiryReminders(api: TelegramApi | null, now = new Dat
   let sent = 0;
   for (const row of rows) {
     if (!row.telegram_user_id) continue;
+    const { telegramUserWants } = await import("@/notifications/store");
+    const { formatIst } = await import("@/notifications/time");
+    if (!(await telegramUserWants(Number(row.telegram_user_id), "vip_expiry"))) {
+      await sql("update memberships set reminder_sent_at = now(), updated_at = now() where id = $1", [row.id]);
+      continue;
+    }
     try {
       await api.sendMessage(
         Number(row.telegram_user_id),
-        `Your VIP membership expires at ${row.expires_at}. Open Membership to renew or cancel auto-renew.`,
+        `Your VIP membership expires at ${formatIst(row.expires_at)}. Open Membership to renew or cancel auto-renew.`,
       );
       await sql("update memberships set reminder_sent_at = now(), updated_at = now() where id = $1", [row.id]);
       await emitEvent({
