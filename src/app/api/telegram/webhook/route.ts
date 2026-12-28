@@ -31,6 +31,8 @@ export async function POST(request: Request) {
   }
 
   try {
+    const { refreshOwnerIds } = await import("@/lib/owner-ids");
+    await refreshOwnerIds();
     const bot = getBot();
     const handler = webhookCallback(bot, "std/http", {
       secretToken: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),

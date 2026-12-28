@@ -15,6 +15,8 @@ export async function POST(request: Request) {
   }
   const base = process.env.PUBLIC_BASE_URL?.trim();
   if (!base) return NextResponse.json({ error: "PUBLIC_BASE_URL is not configured" }, { status: 400 });
+  const { ensureOwnerClaimCode } = await import("@/lib/owner-ids");
+  await ensureOwnerClaimCode();
   const bot = getBot();
   const allowed = allowedUpdatesFromHandlers();
   await bot.api.setWebhook(`${base.replace(/\/$/, "")}/api/telegram/webhook`, {

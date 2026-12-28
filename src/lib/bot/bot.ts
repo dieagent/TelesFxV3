@@ -1,5 +1,6 @@
 import { Bot, InlineKeyboard, InputFile } from "grammy";
-import { env, isOwner, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { claimOwner, rememberChatId } from "@/lib/owner-ids";
 import { sql, sqlOne } from "@/lib/db";
 import { renderCandleChart } from "@/lib/charts/render";
 import { loadCandles, loadQuote, persistMarketSnapshot } from "@/lib/market/service";
@@ -95,7 +96,7 @@ function register(bot: Bot) {
     const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
     const rendered = await renderCopy("menu.main", values, {}, user.locale);
     const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-    await sendCopy(bot, ctx, "onboarding.returning", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
+    await sendCopy(bot, ctx, "onboarding.returning", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
   });
 
   bot.command("menu", async (ctx) => {
@@ -104,7 +105,7 @@ function register(bot: Bot) {
     const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
     const rendered = await renderCopy("menu.main", values, {}, user.locale);
     const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-    await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
+    await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
   });
 
   bot.on("callback_query:data", async (ctx) => {
@@ -143,7 +144,7 @@ function register(bot: Bot) {
       const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
       const rendered = await renderCopy("menu.main", values, {}, user.locale);
       const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
+      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
       return;
     }
 
@@ -151,7 +152,7 @@ function register(bot: Bot) {
       const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
       const rendered = await renderCopy("menu.main", values, {}, user.locale);
       const { keyboardFromCopy } = await import("@/lib/copy/keyboard");
-      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), isOwner(ctx.from.id)));
+      await sendCopy(bot, ctx, "menu.main", values, {}, user.locale, ownerKeyboard(keyboardFromCopy(rendered.buttons), await isOwnerAsync(ctx.from.id)));
       return;
     }
 
@@ -441,7 +442,7 @@ function register(bot: Bot) {
     }
 
     if (data.startsWith("owner:") || data.startsWith("adm:") || data === "menu:owner") {
-      if (!isOwner(ctx.from.id)) {
+      if (!await isOwnerAsync(ctx.from.id)) {
         await sendCopy(bot, ctx, "admin.denied", {}, {}, user.locale);
         return;
       }
@@ -553,7 +554,7 @@ function register(bot: Bot) {
   });
 
   bot.command("copilot", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) {
+    if (!await isOwnerAsync(ctx.from?.id)) {
       await ctx.reply("Owner only.");
       return;
     }
@@ -563,14 +564,14 @@ function register(bot: Bot) {
   });
 
   bot.command("cardpreview", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id)) return;
     const kind = ctx.message?.text?.split(/\s+/)[1] ?? "price";
     const png = await renderLiveCard(kind, { draft: true, userId: (await userFromCtx(ctx)).id, name: ctx.from?.first_name ?? "Owner", telegramUserId: ctx.from?.id });
     await ctx.replyWithPhoto(new InputFile(png, `${kind}-preview.png`), { caption: `Preview for ${kind}. Not saved until /cardsave ${kind}.` });
   });
 
   bot.command("cardedit", async (ctx) => {
-    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.from) return;
     const parts = ctx.message?.text?.split(/\s+/) ?? [];
     const kind = parts[1];
     const path = parts[2];
@@ -589,7 +590,7 @@ function register(bot: Bot) {
   });
 
   bot.command("cardsave", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id)) return;
     const kind = ctx.message?.text?.split(/\s+/)[1];
     if (!kind) return;
     await publishDraft(kind);
@@ -597,7 +598,7 @@ function register(bot: Bot) {
   });
 
   bot.command("carddiscard", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id)) return;
     const kind = ctx.message?.text?.split(/\s+/)[1];
     if (!kind) return;
     await discardDraft(kind);
@@ -605,7 +606,7 @@ function register(bot: Bot) {
   });
 
   bot.command("copypreview", async (ctx) => {
-    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.from) return;
     const key = ctx.message?.text?.split(/\s+/)[1] ?? "menu.main";
     const user = await userFromCtx(ctx);
     const rendered = await renderCopy(key, await deskValues(user.id, ctx.from.first_name ?? "Owner"), {}, user.locale, true);
@@ -613,7 +614,7 @@ function register(bot: Bot) {
   });
 
   bot.command("copyedit", async (ctx) => {
-    if (!isOwner(ctx.from?.id) || !ctx.from) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.from) return;
     const text = ctx.message?.text ?? "";
     const match = text.match(/^\/copyedit(?:@\w+)?\s+(\S+)\s+([\s\S]+)$/);
     if (!match) {
@@ -625,7 +626,7 @@ function register(bot: Bot) {
   });
 
   bot.command("copysave", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id)) return;
     const key = ctx.message?.text?.split(/\s+/)[1];
     if (!key) return;
     await publishCopyDraft(key);
@@ -633,15 +634,40 @@ function register(bot: Bot) {
   });
 
   bot.command("copydiscard", async (ctx) => {
-    if (!isOwner(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id)) return;
     const key = ctx.message?.text?.split(/\s+/)[1];
     if (!key) return;
     await discardCopyDraft(key);
     await ctx.reply(`Discarded copy draft ${key}.`);
   });
 
+  bot.command("claim", async (ctx) => {
+    if (!ctx.from) return;
+    const code = ctx.message?.text?.split(/\s+/)[1] ?? "";
+    const ok = code ? await claimOwner(ctx.from.id, code) : false;
+    await ctx.reply(ok ? "Owner access claimed." : "Claim code is invalid or already used.");
+  });
+
+  bot.on("my_chat_member", async (ctx) => {
+    const update = ctx.myChatMember;
+    const status = update.new_chat_member.status;
+    if (status !== "administrator" && status !== "member") return;
+    const chat = update.chat;
+    if (chat.type === "channel") {
+      await rememberChatId("signal_channel_id", String(chat.id));
+      return;
+    }
+    if (chat.type === "group" || chat.type === "supergroup") {
+      await rememberChatId("owner_log_group_id", String(chat.id));
+    }
+  });
+
+  bot.on("channel_post", async (ctx) => {
+    if (ctx.chat?.type === "channel") await rememberChatId("signal_channel_id", String(ctx.chat.id));
+  });
+
   bot.command("setloggroup", async (ctx) => {
-    if (!isOwner(ctx.from?.id) || !ctx.chat) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.chat) return;
     if (ctx.chat.type === "private") {
       await ctx.reply("Run /setloggroup inside the private owner log group.");
       return;

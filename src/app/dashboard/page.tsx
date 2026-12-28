@@ -28,8 +28,16 @@ export default async function DashboardPage({
       "select status, detail, created_at from data_health_events order by id desc limit 1",
     );
     const kill = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'kill_switch'");
+    const owners = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'owner_telegram_ids'");
+    const channel = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'signal_channel_id'");
+    const logGroup = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'owner_log_group_id'");
+    const claim = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'owner_claim_hash'");
     body = [
       `Users: ${users?.n ?? "0"}`,
+      `Owner ids: ${JSON.stringify(owners?.value ?? [])}`,
+      `Signal channel: ${JSON.stringify(channel?.value ?? null)}`,
+      `Log group: ${JSON.stringify(logGroup?.value ?? null)}`,
+      `Owner claim: ${claim?.value ? "code issued; send /claim with the code from the server log" : "not pending"}`,
       `Kill switch: ${JSON.stringify(kill?.value ?? false)}`,
       `Last health: ${health ? `${health.status} · ${health.detail} · ${health.created_at}` : "none"}`,
       "Signal counts:",

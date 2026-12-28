@@ -24,6 +24,11 @@ export function isOwner(telegramUserId: number | undefined): boolean {
   return ownerIds().has(telegramUserId);
 }
 
+export async function isOwnerAsync(telegramUserId: number | undefined): Promise<boolean> {
+  const { isOwnerId } = await import("@/lib/owner-ids");
+  return isOwnerId(telegramUserId);
+}
+
 export const TIMEFRAMES = ["M1", "M5", "M15", "M30", "H1", "H4", "D1"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
