@@ -51,7 +51,7 @@ export function userFacingChunks(call: TelegramCall): string[] {
   if (rich) {
     if (typeof rich.html === "string") chunks.push(rich.html);
     if (typeof rich.markdown === "string") chunks.push(rich.markdown);
-    if (Array.isArray(rich.blocks)) chunks.push(JSON.stringify(rich.blocks));
+    if (Array.isArray(rich.blocks)) chunks.push(flattenRich(rich.blocks));
   }
   const markup = asRecord(payload.reply_markup);
   const rows = Array.isArray(markup?.inline_keyboard) ? (markup!.inline_keyboard as unknown[]) : [];
@@ -85,6 +85,40 @@ export function htmlLooksValid(html: string): string | null {
   return null;
 }
 
+function flattenRich(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(flattenRich).join(" ");
+  if (!node || typeof node !== "object") return "";
+  const record = node as Record<string, unknown>;
+  if (typeof record.alternative_text === "string") return record.alternative_text;
+  return Object.values(record).map(flattenRich).join(" ");
+}
+
+function buttonsFromBlocks(blocks: unknown): Array<{ text: string; callback_data?: string }> {
+  const buttons: Array<{ text: string; callback_data?: string }> = [];
+  const walk = (node: unknown) => {
+    if (Array.isArray(node)) {
+      node.forEach(walk);
+      return;
+    }
+    const record = asRecord(node);
+    if (!record) return;
+    if (record.type === "buttons" && Array.isArray(record.buttons)) {
+      for (const button of record.buttons) {
+        const item = asRecord(button);
+        if (!item) continue;
+        buttons.push({
+          text: flattenRich(item.text),
+          callback_data: typeof item.callback_data === "string" ? item.callback_data : undefined,
+        });
+      }
+    }
+    for (const value of Object.values(record)) walk(value);
+  };
+  walk(blocks);
+  return buttons;
+}
+
 function buttonsOf(call: TelegramCall): Array<{ text: string; callback_data?: string }> {
   const markup = asRecord(call.payload.reply_markup);
   const rows = Array.isArray(markup?.inline_keyboard) ? (markup!.inline_keyboard as unknown[]) : [];
@@ -110,6 +144,7 @@ function buttonsOf(call: TelegramCall): Array<{ text: string; callback_data?: st
       callback_data: data,
     });
   }
+  buttons.push(...buttonsFromBlocks(rich?.blocks));
   return buttons;
 }
 
@@ -139,6 +174,7 @@ function richHasPhoto(call: TelegramCall): boolean {
   const rich = asRecord(call.payload.rich_message);
   if (!rich) return false;
   if (Array.isArray(rich.media) && rich.media.length) return true;
+  if (Array.isArray(rich.blocks) && rich.blocks.some((block) => asRecord(block)?.type === "photo")) return true;
   return typeof rich.html === "string" && /<img\b/i.test(rich.html);
 }
 

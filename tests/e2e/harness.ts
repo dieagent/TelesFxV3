@@ -193,13 +193,30 @@ export function callbackButtons(calls: TelegramCall[]): Array<{ text: string; da
         if (button.callback_data) push(button.text ?? "", button.callback_data);
       }
     }
-    const rich = call.payload.rich_message as { html?: string } | undefined;
+    const rich = call.payload.rich_message as { html?: string; blocks?: unknown } | undefined;
     const html = [rich?.html, call.payload.text, call.payload.caption].filter((part) => typeof part === "string").join("\n");
     for (const match of html.matchAll(/<tg-button(?!-row)\b([^>]*)>([\s\S]*?)<\/tg-button>/gi)) {
       const attrs = match[1] ?? "";
       const data = attrs.match(/\b(?:data|callback_data)="([^"]+)"/)?.[1];
       if (data) push(match[2]?.replace(/<[^>]+>/g, "") ?? "", data);
     }
+    const walk = (node: unknown) => {
+      if (Array.isArray(node)) {
+        node.forEach(walk);
+        return;
+      }
+      if (!node || typeof node !== "object") return;
+      const record = node as Record<string, unknown>;
+      if (record.type === "buttons" && Array.isArray(record.buttons)) {
+        for (const button of record.buttons) {
+          if (!button || typeof button !== "object") continue;
+          const item = button as { text?: unknown; callback_data?: string };
+          if (item.callback_data) push(typeof item.text === "string" ? item.text : "", item.callback_data);
+        }
+      }
+      Object.values(record).forEach(walk);
+    };
+    walk(rich?.blocks);
   }
   return found;
 }

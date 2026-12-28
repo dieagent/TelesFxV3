@@ -30,9 +30,9 @@ describe("copy library", () => {
           event_time: "14:30",
           currency: "USD",
           event_name: "CPI <test>",
-          forecast: "—",
-          previous: "—",
-          actual: "—",
+          forecast: "not stored",
+          previous: "not stored",
+          actual: "not stored",
         },
       ],
     });

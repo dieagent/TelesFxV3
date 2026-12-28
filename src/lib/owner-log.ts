@@ -48,6 +48,7 @@ type TelegramApi = {
   createForumTopic: (chatId: string, name: string) => Promise<{ message_thread_id: number }>;
   sendMessage: (chatId: string, text: string, other?: { message_thread_id?: number }) => Promise<unknown>;
   sendPhoto: (chatId: string, photo: Buffer, other?: { caption?: string; message_thread_id?: number }) => Promise<unknown>;
+  sendRichMessage?: (chatId: string, rich: { html: string }, other?: { message_thread_id?: number }) => Promise<unknown>;
 };
 
 async function threadFor(api: TelegramApi, chatId: string, category: string, isForum: boolean): Promise<number | undefined> {
@@ -85,7 +86,10 @@ export async function flushOwnerLogQueue(api: TelegramApi, limit = 8): Promise<n
   for (const row of rows) {
     try {
       const thread = await threadFor(api, chatId, row.category, isForum);
-      if (row.photo_base64) {
+      const html = `<h3>Owner log · ${row.category}</h3><p>${row.body.replace(/</g, "&lt;")}</p><footer>TELES FX V3 · times in IST</footer>`;
+      if (api.sendRichMessage) {
+        await api.sendRichMessage(chatId, { html }, { message_thread_id: thread });
+      } else if (row.photo_base64) {
         await api.sendPhoto(chatId, Buffer.from(row.photo_base64, "base64"), { caption: row.body.slice(0, 900), message_thread_id: thread });
       } else {
         await api.sendMessage(chatId, `[${row.category}] ${row.body}`, { message_thread_id: thread });

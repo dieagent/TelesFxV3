@@ -90,11 +90,20 @@ function lastInvoicePayload(calls: Array<{ method: string; payload: Record<strin
   return null;
 }
 
+function flattenRich(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(flattenRich).join(" ");
+  if (!node || typeof node !== "object") return "";
+  return Object.values(node as Record<string, unknown>).map(flattenRich).join(" ");
+}
+
 function visibleText(calls: Array<{ method: string; payload: Record<string, unknown> }>): string {
   return calls
     .map((call) => {
-      const rich = call.payload.rich_message as { html?: string } | undefined;
-      return [call.payload.text, call.payload.caption, rich?.html].filter((part) => typeof part === "string").join("\n");
+      const rich = call.payload.rich_message as { html?: string; blocks?: unknown } | undefined;
+      return [call.payload.text, call.payload.caption, rich?.html, flattenRich(rich?.blocks)]
+        .filter((part) => typeof part === "string" && part)
+        .join("\n");
     })
     .join("\n");
 }
@@ -244,6 +253,7 @@ describe("e2e webhook harness", () => {
     expect(Number(attribution?.n ?? 0)).toBe(1);
 
     const vipUser = { id: 700203, first_name: "VipDeep", username: "vip_deep", language_code: "en" };
+    await onboard(vipUser);
     const vip = await sendText(vipUser, "/start vip", ["/start vip"]);
     expect(vip.status).toBe(200);
     const vipText = visibleText(vip.calls).toLowerCase();

@@ -13,7 +13,7 @@ The suite posts real-shaped Telegram updates to `/api/telegram/webhook` with a m
 3. Photo messages produced no reply. Repro: send a photo in private chat. Fix: photo handler with Back and Home.
 4. Membership routing swallowed hub owner callbacks such as `own:home` and `own:stats`. Repro: owner `/start`, press Owner panel. Fix: unmatched `own:` callbacks call `next()`.
 
-## Remaining findings (23)
+## Remaining findings (26)
 
 Menu and navigation UI findings are listed here and were not patched in this change, because another agent owns those files.
 
@@ -192,11 +192,19 @@ Menu and navigation UI findings are listed here and were not patched in this cha
 
 - Area: nav
 - Isolated fix candidate: no (nav/UI)
+- Detail: back=false home=true buttons=🔗 Join VIP channel:vip:channel | 💎 My VIP:vip:status | 🏠 Menu:nav:home
+- Repro:
+  1. successful_payment Stars
+
+## 20. Non-home screen is missing Back and Home buttons
+
+- Area: nav
+- Isolated fix candidate: no (nav/UI)
 - Detail: back=false home=false buttons=📂 My tickets:sup:list
 - Repro:
   1. custom emoji message
 
-## 20. Non-home screen is missing Back and Home buttons
+## 21. Non-home screen is missing Back and Home buttons
 
 - Area: nav
 - Isolated fix candidate: no (nav/UI)
@@ -204,7 +212,7 @@ Menu and navigation UI findings are listed here and were not patched in this cha
 - Repro:
   1. owner custom emoji import
 
-## 21. Non-home screen is missing Back and Home buttons
+## 22. Non-home screen is missing Back and Home buttons
 
 - Area: nav
 - Isolated fix candidate: no (nav/UI)
@@ -213,7 +221,25 @@ Menu and navigation UI findings are listed here and were not patched in this cha
   1. signal flow
   1. owner:pending
 
-## 22. Non-home screen is missing Back and Home buttons
+## 23. Photo or card was sent without its text and buttons in one message
+
+- Area: nav
+- Isolated fix candidate: no (nav/UI)
+- Detail: sendPhoto caption="" buttons=0 followedBy=sendRichMessage
+- Repro:
+  1. signal flow
+  1. sig:approve:TFX-20261228-0001
+
+## 24. Photo or card was sent without its text and buttons in one message
+
+- Area: nav
+- Isolated fix candidate: no (nav/UI)
+- Detail: sendPhoto caption="" buttons=0 followedBy=sendMessage
+- Repro:
+  1. signal flow
+  1. sig:approve:TFX-20261228-0001
+
+## 25. Non-home screen is missing Back and Home buttons
 
 - Area: nav
 - Isolated fix candidate: no (nav/UI)
@@ -222,11 +248,11 @@ Menu and navigation UI findings are listed here and were not patched in this cha
   1. signal flow
   1. sig:approve:TFX-20261228-0001
 
-## 23. Navigation sent a new message instead of editing or deleting the previous bot message
+## 26. Navigation sent a new message instead of editing or deleting the previous bot message
 
 - Area: nav
 - Isolated fix candidate: no (nav/UI)
-- Detail: methods=sendPhoto, sendPhoto, sendMessage
+- Detail: methods=sendRichMessage, sendRichMessage, sendMessage
 - Repro:
   1. signal flow
   1. sig:approve:TFX-20261228-0001

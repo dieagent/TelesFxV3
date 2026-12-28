@@ -24,7 +24,7 @@ export function formatSignalPost(input: {
     signal.confidence ? `Confidence: <code>${signal.confidence}</code>` : null,
     signal.invalidation ? `Invalidation: ${escapeHtml(signal.invalidation)}` : null,
     signal.analysis_summary ? `\n${escapeHtml(signal.analysis_summary)}` : null,
-    `Data time: <code>${escapeHtml(formatAbsoluteTime(String(signal.data_timestamp)) ?? String(signal.data_timestamp))}</code>`,
+    `Data time: <code>${escapeHtml(formatAbsoluteTime(String(signal.data_timestamp)) ?? "time unavailable")}</code>`,
     `Source: ${escapeHtml(signal.provider_code)}`,
     "",
     "Research signal only. Not an order and not a promise of profit.",
