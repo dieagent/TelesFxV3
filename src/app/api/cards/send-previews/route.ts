@@ -6,7 +6,7 @@ import { V5_KINDS } from "@/lib/cards/v5-data";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 export async function POST(request: Request) {
   const secret = process.env.CRON_SECRET?.trim();
@@ -20,7 +20,14 @@ export async function POST(request: Request) {
     try {
       const png = await renderLiveCard(kind, { name: "Teles", telegramUserId: 7049127887, period: "30D" });
       await bot.api.sendPhoto(7049127887, new InputFile(png, `${kind}.png`), {
-        caption: `${kind} preview. Live data where stored. Signal publication is off.`,
+        caption: `<b>${kind}</b>\nLive data where stored. Signal publication is off.`,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "Back", callback_data: "nav:back" },
+            { text: "Home", callback_data: "nav:home" },
+          ]],
+        },
       });
       sent.push(kind);
     } catch (error) {

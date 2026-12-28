@@ -21,9 +21,9 @@ export async function POST(request: Request) {
       direction: "BUY",
       direction_icon: "",
       tp1: "live level unavailable",
-      tp2: "—",
-      tp3: "—",
-      pips_moved: "—",
+      tp2: "not stored",
+      tp3: "not stored",
+      pips_moved: "not stored",
       hit_at: "Demo only. No signal outcome was invented.",
     });
   }

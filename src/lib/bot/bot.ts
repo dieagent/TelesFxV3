@@ -79,7 +79,7 @@ async function deskValues(userId: string, firstName: string): Promise<Record<str
   try {
     const { quote, stale } = await loadQuote();
     price = formatPrice(quote.mid);
-    marketStatus = stale ? "stale" : "live";
+    marketStatus = stale ? "updated earlier" : "live";
   } catch {
     price = "unavailable";
   }
