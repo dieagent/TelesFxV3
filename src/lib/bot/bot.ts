@@ -27,6 +27,7 @@ import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
 import { verifiedStats } from "@/lib/signals/stats";
 import { botTransport } from "@/lib/telegram/transport";
 import { registerMembershipHandlers } from "@/lib/bot/membership";
+import { registerEmojiHandlers } from "@/lib/emoji/commands";
 import { cachedBotToken, resolveBotToken } from "@/lib/telegram/token";
 
 let botSingleton: Bot | null = null;
@@ -50,6 +51,7 @@ export function getBot(): Bot {
   resetRegisteredUpdates();
   trackBotHandlers(bot);
   registerMembershipHandlers(bot);
+  registerEmojiHandlers(bot);
   bot.on("purchased_paid_media", async () => {
     // Paid media purchases are acknowledged by Telegram. No desk entitlement is granted here.
   });
@@ -136,6 +138,8 @@ function register(bot: Bot) {
     await ctx.answerCallbackQuery();
     const chatId = ctx.chat?.id;
     if (!chatId || !ctx.from) return;
+
+    if (data.startsWith("emoji:")) return;
 
     if (data.startsWith("lang:")) {
       const locale = data.slice(5);

@@ -1,0 +1,101 @@
+import { sql, sqlOne } from "@/lib/db";
+import { knownEmojiKey, tagsForUnicode, unicodeForKey } from "@/lib/emoji/dictionary";
+
+export type ResolvedEmoji = {
+  key: string;
+  unicode: string;
+  customEmojiId: string | null;
+  html: string;
+};
+
+type LibraryRow = {
+  custom_emoji_id: string;
+  emoji: string;
+  set_name: string;
+  is_default: boolean;
+  tags: string[] | null;
+};
+
+const cache = globalThis as unknown as { telesEmojiCache?: { at: number; rows: LibraryRow[]; overrides: Record<string, string> } };
+
+export function clearEmojiCache(): void {
+  cache.telesEmojiCache = undefined;
+}
+
+async function loadLibrary(): Promise<{ rows: LibraryRow[]; overrides: Record<string, string> }> {
+  if (cache.telesEmojiCache && Date.now() - cache.telesEmojiCache.at < 30_000) return cache.telesEmojiCache;
+  try {
+    const rows = await sql<LibraryRow>(
+      `select l.custom_emoji_id, l.emoji, l.set_name, p.is_default, l.tags
+         from emoji_library l
+         join emoji_packs p on p.set_name = l.set_name
+        order by p.is_default desc, l.position asc`,
+    );
+    const overrideRows = await sql<{ key: string; custom_emoji_id: string }>("select key, custom_emoji_id from emoji_key_overrides");
+    const overrides: Record<string, string> = {};
+    for (const row of overrideRows) overrides[row.key] = row.custom_emoji_id;
+    cache.telesEmojiCache = { at: Date.now(), rows, overrides };
+    return cache.telesEmojiCache;
+  } catch {
+    return { rows: [], overrides: {} };
+  }
+}
+
+export async function resolveEmoji(key: string): Promise<ResolvedEmoji> {
+  const unicode = unicodeForKey(key);
+  const library = await loadLibrary();
+  const overrideId = library.overrides[key];
+  const override = overrideId ? library.rows.find((row) => row.custom_emoji_id === overrideId) : undefined;
+  const tagged = library.rows.find((row) => (row.tags ?? []).includes(key) || tagsForUnicode(row.emoji).includes(key));
+  const chosen = override ?? tagged;
+  const customEmojiId = chosen?.custom_emoji_id ?? null;
+  const shown = chosen?.emoji || unicode;
+  return {
+    key,
+    unicode: shown,
+    customEmojiId,
+    html: customEmojiId ? `<tg-emoji emoji-id="${customEmojiId}">${shown}</tg-emoji>` : shown,
+  };
+}
+
+export async function resolveEmojiHtml(text: string): Promise<string> {
+  const keys = [...text.matchAll(/\{e:([a-z0-9_]+)\}/g)].map((match) => match[1]);
+  let out = text;
+  for (const key of new Set(keys)) {
+    const resolved = await resolveEmoji(key);
+    out = out.replaceAll(`{e:${key}}`, resolved.html);
+  }
+  return out;
+}
+
+export async function resolveButtonIcons(keys: string[]): Promise<Record<string, string>> {
+  const icons: Record<string, string> = {};
+  for (const key of keys) {
+    const resolved = await resolveEmoji(key);
+    if (resolved.customEmojiId) icons[key] = resolved.customEmojiId;
+  }
+  return icons;
+}
+
+export async function listEmojiMappings(): Promise<Array<{ key: string; unicode: string; customEmojiId: string | null }>> {
+  const { EMOJI_KEYS } = await import("@/lib/emoji/dictionary");
+  const unique = [...new Set(EMOJI_KEYS.map((item) => item.key))];
+  const rows = [];
+  for (const key of unique) {
+    const resolved = await resolveEmoji(key);
+    rows.push({ key, unicode: resolved.unicode, customEmojiId: resolved.customEmojiId });
+  }
+  return rows;
+}
+
+export async function setEmojiOverride(key: string, customEmojiId: string): Promise<void> {
+  if (!knownEmojiKey(key)) throw new Error("unknown emoji key");
+  const exists = await sqlOne<{ custom_emoji_id: string }>("select custom_emoji_id from emoji_library where custom_emoji_id = $1", [customEmojiId]);
+  if (!exists) throw new Error("emoji is not in the library");
+  await sql(
+    `insert into emoji_key_overrides (key, custom_emoji_id, updated_at) values ($1, $2, now())
+     on conflict (key) do update set custom_emoji_id = excluded.custom_emoji_id, updated_at = now()`,
+    [key, customEmojiId],
+  );
+  clearEmojiCache();
+}

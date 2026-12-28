@@ -22,6 +22,7 @@ import { commissionReport, membershipOverview, referralDashboard, revenueReport,
 import { billingModeFor, label, loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { grammyTelegram } from "@/lib/membership/telegram";
 import { handleChatMemberUpdate, handleJoinRequest, issueVipInvite, latestInviteForUser } from "@/lib/membership/vip";
+import { sendCopy } from "@/lib/copy/send";
 
 async function userFromCtx(ctx: { from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
   if (!ctx.from) throw new Error("missing telegram user");
@@ -279,23 +280,26 @@ export function registerMembershipHandlers(bot: Bot) {
     const chatId = ctx.chat?.id;
     if (!chatId || !ctx.from) return;
 
-    if (data === "menu:membership") {
+    if (data === "menu:membership" || data === "vip:plans") {
       const membership = await currentMembership(user.id);
-      const active = membershipIsActive(membership);
-      const priceLine = planConfigured(settings)
+      const planRows = planConfigured(settings)
         ? settings.plans
             .map((plan) => `${plan.name}: ${plan.starsPrice} Stars${plan.durationDays ? ` / ${plan.durationDays} days` : ""}`)
             .join("\n")
         : "No subscription price is configured yet.";
-      const html = [
-        `<h2>${escapeHtml(label(settings, "membership"))}</h2>`,
-        `<p>Status: <b>${escapeHtml(membership?.status ?? "none")}</b></p>`,
-        `<p>Expiry: <code>${escapeHtml(membership?.expires_at ?? "n/a")}</code></p>`,
-        `<p>Auto-renew: ${membership?.auto_renew ? "on" : "off"}</p>`,
-        `<p>${escapeHtml(priceLine)}</p>`,
-        "<p>Trading P/L is separate from subscription revenue.</p>",
-      ].join("");
-      await sendRichOrHtml(bot, chatId, html, membershipKeyboard(settings, active, Boolean(membership?.auto_renew), settings.billingMode));
+      await sendCopy(bot, ctx, "vip.plans", {
+        membership_status: membership?.status ?? "none",
+        plan_rows: planRows,
+        plan_name: settings.plans[0]?.name ?? "VIP",
+        plan_days: settings.plans[0]?.durationDays ?? "",
+        stars_price: settings.plans[0]?.starsPrice ?? "",
+      }, {
+        plan_rows: settings.plans.map((plan) => ({
+          plan_name: plan.name,
+          plan_days: plan.durationDays ?? "",
+          stars_price: plan.starsPrice ?? "",
+        })),
+      }, user.locale);
       return;
     }
 
@@ -356,18 +360,17 @@ export function registerMembershipHandlers(bot: Bot) {
       const commissionLines = Object.keys(dash.balances).length
         ? Object.entries(dash.balances).map(([status, total]) => `${status}: ${total} XTR`)
         : ["No commission rows stored."];
-      const html = [
-        `<h2>${escapeHtml(label(settings, "referrals"))}</h2>`,
-        `<p>Code: <code>${escapeHtml(code)}</code></p>`,
-        `<p>Link: ${escapeHtml(link)}</p>`,
-        `<p>Verified joins: <b>${escapeHtml(dash.joins)}</b></p>`,
-        `<p>Paid conversions: <b>${escapeHtml(dash.paidConversions)}</b></p>`,
-        `<p>${commissionLines.map(escapeHtml).join("<br>")}</p>`,
-        settings.commission.kind
-          ? `<p>Rule: ${escapeHtml(settings.commission.kind)} ${escapeHtml(String(settings.commission.percent ?? settings.commission.fixedAmount ?? ""))}</p>`
-          : "<p>Commission is shown only after a rule is configured.</p>",
-      ].join("");
-      await sendRichOrHtml(bot, chatId, html, referralKeyboard(settings));
+      await sendCopy(bot, ctx, "referral.hub", {
+        referral_count: dash.joins,
+        qualified_count: dash.paidConversions,
+        commission_on_hold: dash.balances.held ?? dash.balances.hold ?? "0",
+        commission_available: dash.balances.available ?? dash.balances.released ?? "0",
+        commission_paid: dash.balances.paid ?? "0",
+        referral_link: link,
+        commission_rule: settings.commission.kind
+          ? `${settings.commission.kind} ${settings.commission.percent ?? settings.commission.fixedAmount ?? ""}`.trim()
+          : "Commission is shown only after a rule is configured.",
+      }, {}, user.locale);
       return;
     }
 

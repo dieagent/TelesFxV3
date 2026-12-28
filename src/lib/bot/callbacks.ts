@@ -18,6 +18,7 @@ const ALIASES: Record<string, string> = {
   "aca:home": "menu:academy",
   "set:home": "menu:language",
   "set:lang": "menu:language",
+  "set:lang:en": "lang:en",
   "sup:home": "menu:support",
   "legal:risk": "legal:risk",
   "ob:start": "ob:start",

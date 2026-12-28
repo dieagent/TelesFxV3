@@ -5,6 +5,7 @@ export type CopyButton = {
   copy_text?: { text: string } | string;
   style?: "primary" | "success" | "danger" | "link";
   disabled?: boolean;
+  icon_key?: string;
 };
 
 export type CopyTemplate = {
@@ -45,5 +46,7 @@ export type RenderedCopy = {
   parseMode: "HTML" | null;
   buttons: CopyButton[][];
   rich: Record<string, unknown> | null;
+  richHtml: string;
+  fallbackHtml: string;
   type: string;
 };

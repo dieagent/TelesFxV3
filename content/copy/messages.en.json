@@ -19,24 +19,40 @@
     {
       "key": "onboarding.welcome",
       "section": "onboarding",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "⚜️ <b>TELES FX V3</b>\n<i>Gold signals. Clean levels. Zero noise.</i>\n\nWelcome, <b>{first_name}</b> 👋\n\nYou just stepped into a focused XAUUSD desk built for traders who want structure:\n<blockquote>• Live Gold market and real chart images\n• Signals with clear entry, stop loss and targets\n• Economic calendar and market news\n• VIP membership, referrals and rewards</blockquote>\nBefore we start, pick your language and read the risk note. It takes a few seconds.",
+      "body": "<h3>{e:gold} Gold signals, built to be read.</h3>\n<p>Welcome, <b>{first_name}</b>. A focused XAUUSD desk with structure.</p>\n<blockquote><b>Clean levels. Zero noise.</b><br>Gold signals written so the entry, the stop, and the target stay easy to check.</blockquote>\n<ul>\n<li>{e:ok} Live Gold prices and real chart images</li>\n<li>{e:new_signal} Signals with entry, stop loss and targets</li>\n<li>{e:vip} VIP membership, referrals and rewards</li>\n</ul>\n<table bordered>\n<tr><th>What you get</th><th>On this desk</th></tr>\n<tr><td>{e:up} Live Gold</td><td>Price, chart, session</td></tr>\n<tr><td>{e:new_signal} Signals</td><td>Entry, stop, targets</td></tr>\n<tr><td>{e:vip} VIP</td><td>Membership in Stars</td></tr>\n<tr><td>{e:referral} Referrals</td><td>Invite link and rewards</td></tr>\n</table>\n<footer>TELES FX V3 · trading intelligence</footer>",
       "buttons": [
         [
           {
-            "text": "🌐 Language",
-            "callback_data": "set:lang"
-          },
-          {
-            "text": "⚠️ Risk note",
-            "callback_data": "legal:risk"
+            "text": "Get started",
+            "callback_data": "ob:start",
+            "style": "success",
+            "icon_key": "launch"
           }
         ],
         [
           {
-            "text": "🚀 Get started",
-            "callback_data": "ob:start"
+            "text": "Language",
+            "callback_data": "set:lang",
+            "icon_key": "language"
+          },
+          {
+            "text": "Risk note",
+            "callback_data": "legal:risk",
+            "icon_key": "risk"
+          }
+        ],
+        [
+          {
+            "text": "Website",
+            "url": "https://telesads.org",
+            "icon_key": "website"
+          },
+          {
+            "text": "Support",
+            "callback_data": "sup:home",
+            "icon_key": "support"
           }
         ]
       ],
@@ -101,20 +117,23 @@
     {
       "key": "onboarding.risk_ack",
       "section": "onboarding",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "⚠️ <b>Risk disclosure</b>\n\nPlease read this before using Teles Fx V3.\n<blockquote expandable>Trading Gold (XAUUSD) and other leveraged products involves a high level of risk and may not be suitable for everyone. You can lose part or all of the money you trade.\n\nSignals, analysis, charts and commentary from Teles Fx V3 are <b>informational only</b>. They are not financial, investment or trading advice, and they are not a recommendation to buy or sell anything.\n\nPast results do not predict future results. No signal, strategy or tool can guarantee a profit or prevent a loss.\n\nYou are responsible for your own decisions. Only trade money you can afford to lose, and consider speaking with a licensed adviser.</blockquote>\nTap <b>I understand</b> to continue.",
+      "body": "<h3>{e:risk} Risk disclosure</h3>\n<p>Please read this before using Teles Fx V3.</p>\n<blockquote expandable>Trading Gold (XAUUSD) and other leveraged products involves a high level of risk and may not be suitable for everyone. You can lose part or all of the money you trade.<br><br>Signals, analysis, charts and commentary from Teles Fx V3 are <b>informational only</b>. They are not financial, investment or trading advice.<br><br>Past results do not predict future results. Only trade money you can afford to lose.</blockquote>\n<p>Tap <b>I understand</b> to continue.</p>",
       "buttons": [
         [
           {
-            "text": "✅ I understand",
-            "callback_data": "ob:risk:accept"
+            "text": "I understand",
+            "callback_data": "ob:risk:accept",
+            "style": "success",
+            "icon_key": "ok"
           }
         ],
         [
           {
-            "text": "✖️ Not now",
-            "callback_data": "ob:risk:decline"
+            "text": "Not now",
+            "callback_data": "ob:risk:decline",
+            "icon_key": "fail"
           }
         ]
       ],
@@ -407,9 +426,9 @@
     {
       "key": "menu.main",
       "section": "menu",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "⚜️ <b>TELES FX V3</b> · Main menu\n\nHey <b>{first_name}</b>, what are we looking at?\n<blockquote>XAUUSD <code>{price}</code> · {market_status}\nMembership: <b>{membership_status}</b></blockquote>",
+      "body": "<h3>{e:gold} TELES FX V3</h3>\n<p>Hey <b>{first_name}</b>, what are we looking at?</p>\n<blockquote><b>XAUUSD</b> <code>{price}</code> · {market_status}<br>Membership: <b>{membership_status}</b></blockquote>",
       "buttons": [
         [
           {
@@ -677,9 +696,9 @@
     {
       "key": "menu.help",
       "section": "menu",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "❓ <b>Help</b>\n\nUse the buttons to move around. Commands also work anytime:\n<blockquote><code>/start</code> · open the bot\n<code>/menu</code> · main menu\n<code>/price</code> · live Gold price\n<code>/signals</code> · latest signals\n<code>/vip</code> · membership\n<code>/referral</code> · your invite link\n<code>/settings</code> · preferences\n<code>/support</code> · contact support</blockquote>",
+      "body": "<h3>{e:support} Help</h3>\n<p>Use the buttons to move around. Commands also work anytime.</p>\n<details><summary>/start</summary><p>Open the bot.</p></details>\n<details><summary>/menu</summary><p>Main menu.</p></details>\n<details><summary>/price</summary><p>Live Gold price.</p></details>\n<details><summary>/signals</summary><p>Latest signals.</p></details>\n<details><summary>/vip</summary><p>Membership.</p></details>\n<details><summary>/referral</summary><p>Your invite link.</p></details>",
       "buttons": [
         [
           {
@@ -1732,9 +1751,9 @@
     {
       "key": "calendar.today",
       "section": "calendar",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "🗓 <b>Economic calendar · Today</b>\n<i>{date} · {timezone}</i>\n\n{event_rows}\n\n<blockquote>Impact: 🔴 High · 🟠 Medium · 🟡 Low</blockquote>\n<i>High-impact events can move Gold sharply. Source: {calendar_source}</i>",
+      "body": "<h3>{e:calendar} Calendar · {date}</h3>\n<p>{timezone} · {calendar_source}</p>\n<p>{event_rows}</p>",
       "buttons": [
         [
           {
@@ -2126,9 +2145,9 @@
     {
       "key": "news.latest",
       "section": "news",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "📰 <b>Gold market news</b>\n\n{news_rows}\n\n<i>Headlines link to their original publishers. Source list: {news_sources}</i>",
+      "body": "<h3>{e:news} Market news</h3>\n<p>{news_sources}</p>\n<p>{news_rows}</p>",
       "buttons": [
         [
           {
@@ -3161,9 +3180,9 @@
     {
       "key": "signal.detail",
       "section": "signals",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "📄 <b>Signal #{signal_id}</b>\n🥇 <b>XAUUSD</b> · {direction_icon} <b>{direction}</b> · <i>{signal_status}</i>\n\n<pre>Entry   {entry_low} – {entry_high}\nSL      {sl}\nTP1     {tp1}\nTP2     {tp2}\nTP3     {tp3}</pre>\n<pre>Risk/Reward  {risk_reward}\nTimeframe    {timeframe}\nStrategy     {strategy_name}\nPublished    {published_at}\nValid until  {valid_until}</pre>\n<blockquote expandable><b>Timeline</b>\n{signal_timeline}</blockquote>\n⚠️ <i>Trading Gold carries risk. Signals are informational, not financial advice, and results are never guaranteed.</i>",
+      "body": "<h3>{e:new_signal} Signal #{signal_id}</h3>\n<p>XAUUSD · <b>{direction}</b> · {signal_status}</p>\n<table bordered compact>\n<tr><th>Level</th><th>Price</th></tr>\n<tr><td>Entry</td><td>{entry_low} – {entry_high}</td></tr>\n<tr><td>Stop loss</td><td>{sl}</td></tr>\n<tr><td>TP1</td><td>{tp1}</td></tr>\n<tr><td>TP2</td><td>{tp2}</td></tr>\n<tr><td>TP3</td><td>{tp3}</td></tr>\n</table>\n<details><summary>Why this setup</summary><p>{strategy_name} · {timeframe}</p><p>{signal_timeline}</p></details>\n<footer>Trading Gold carries risk. Signals are informational, not financial advice.</footer>",
       "buttons": [
         [
           {
@@ -3590,10 +3609,10 @@
     {
       "key": "performance.summary",
       "section": "performance",
-      "type": "caption",
+      "type": "rich",
       "parse_mode": "HTML",
       "media": "photo",
-      "body": "📊 <b>Performance · {period_label}</b>\n\n<pre>Signals closed  {signals_closed}\nTP hit          {tp_count}\nSL hit          {sl_count}\nBreakeven       {breakeven_count}\nWin rate        {win_rate}\nNet pips        {net_pips}</pre>\n<i>Updated {updated_at}. Includes every closed signal in the period.</i>\n<blockquote>Past performance does not guarantee future results.</blockquote>",
+      "body": "<h3>{e:stats} Performance</h3>\n<p>{period_label}</p>\n<table bordered>\n<tr><th>Metric</th><th>Value</th></tr>\n<tr><td>Win rate</td><td>{win_rate}</td></tr>\n<tr><td>Signals</td><td>{signal_count}</td></tr>\n</table>",
       "buttons": [
         [
           {
@@ -4284,10 +4303,10 @@
     {
       "key": "leaderboard.referrals",
       "section": "leaderboard",
-      "type": "caption",
+      "type": "rich",
       "parse_mode": "HTML",
       "media": "photo",
-      "body": "🏆 <b>Referral leaderboard · {period_label}</b>\n\n{leaderboard_rows}\n\nYour rank: <b>{rank}</b>\n<i>Ranked by qualified referrals in the period.</i>",
+      "body": "<h3>{e:leaderboard} Referral leaderboard</h3>\n<p>{leaderboard_rows}</p>",
       "buttons": [
         [
           {
@@ -5848,18 +5867,22 @@
     {
       "key": "vip.plans",
       "section": "vip",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "💎 <b>VIP plans</b>\n\n{plan_rows}\n\n<i>Prices are in Telegram Stars ⭐. Memberships last for the period shown.</i>",
+      "body": "<h3>{e:vip} VIP plans</h3>\n<p>Status: <b>{membership_status}</b></p>\n<table bordered striped>\n<tr><th>Plan</th><th>Price</th></tr>\n<tr><td>{plan_name}</td><td>{stars_price} Stars · {plan_days} days</td></tr>\n</table>\n<p>{plan_rows}</p>\n<footer>Prices stay unset until the owner configures them. Trading P/L is separate from subscription revenue.</footer>",
       "buttons": [
         [
           {
-            "text": "💎 Choose plan",
-            "callback_data": "vip:plans:choose"
-          },
+            "text": "Choose plan",
+            "callback_data": "mem:pay",
+            "style": "primary",
+            "icon_key": "premium"
+          }
+        ],
+        [
           {
-            "text": "⬅️ Back",
-            "callback_data": "nav:back"
+            "text": "Menu",
+            "callback_data": "nav:home"
           }
         ]
       ],
@@ -7150,37 +7173,31 @@
     {
       "key": "referral.hub",
       "section": "referrals",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "🤝 <b>Referrals & rewards</b>\n\nInvite traders and earn a commission when they buy an eligible membership.\n<blockquote>Invited: <b>{referral_count}</b>\nQualified: <b>{qualified_count}</b>\nOn hold: <b>{commission_on_hold}</b> ⭐\nAvailable: <b>{commission_available}</b> ⭐\nPaid out: <b>{commission_paid}</b> ⭐</blockquote>",
+      "body": "<h3>{e:referral} Referrals and rewards</h3>\n<p>Invite traders and earn a commission when they buy an eligible membership.</p>\n<table bordered>\n<tr><th>Tier</th><th>Count</th></tr>\n<tr><td>Invited</td><td>{referral_count}</td></tr>\n<tr><td>Qualified</td><td>{qualified_count}</td></tr>\n<tr><td>On hold</td><td>{commission_on_hold}</td></tr>\n<tr><td>Available</td><td>{commission_available}</td></tr>\n<tr><td>Paid out</td><td>{commission_paid}</td></tr>\n</table>\n<p>Your link: <code>{referral_link}</code></p>\n<p>{commission_rule}</p>",
       "buttons": [
         [
           {
-            "text": "🔗 My link",
-            "callback_data": "ref:link"
-          },
+            "text": "Copy link",
+            "copy_text": "{referral_link}",
+            "icon_key": "referral"
+          }
+        ],
+        [
           {
-            "text": "📒 Rewards",
+            "text": "Rewards",
             "callback_data": "ref:history"
+          },
+          {
+            "text": "Leaderboard",
+            "callback_data": "lb:home",
+            "icon_key": "leaderboard"
           }
         ],
         [
           {
-            "text": "💸 Request payout",
-            "callback_data": "ref:payout"
-          },
-          {
-            "text": "🏆 Leaderboard",
-            "callback_data": "lb:home"
-          }
-        ],
-        [
-          {
-            "text": "📜 Rules",
-            "callback_data": "ref:rules"
-          },
-          {
-            "text": "🏠 Menu",
+            "text": "Menu",
             "callback_data": "nav:home"
           }
         ]
@@ -11146,9 +11163,9 @@
     {
       "key": "settings.language",
       "section": "settings",
-      "type": "text",
+      "type": "rich",
       "parse_mode": "HTML",
-      "body": "🌐 <b>Language</b>\n\nCurrent: <b>{language_name}</b>\nChoose your language:",
+      "body": "<h3>{e:language} Language</h3>\n<p>Current: <b>{language_name}</b></p>\n<p>Choose your language.</p>",
       "buttons": [
         [
           {

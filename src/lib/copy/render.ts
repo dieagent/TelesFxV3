@@ -149,6 +149,8 @@ export function renderCopyTemplate(
     parseMode: template.parse_mode,
     buttons: fillButtons(template.buttons, values),
     rich,
+    richHtml: text,
+    fallbackHtml: text,
     type: template.type,
   };
 }
