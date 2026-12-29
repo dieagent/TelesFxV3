@@ -88,6 +88,19 @@ function pickString(records: Array<Record<string, unknown> | null>, keys: string
   return null;
 }
 
+/** jsonbValue turns the stored "-100…" string into a number, so a chat id can arrive as either. */
+function pickChatId(records: Array<Record<string, unknown> | null>, keys: string[]): string | null {
+  for (const record of records) {
+    if (!record) continue;
+    for (const key of keys) {
+      const value = record[key];
+      if (typeof value === "number" && Number.isSafeInteger(value)) return String(value);
+      if (typeof value === "string" && value.trim()) return value.trim();
+    }
+  }
+  return null;
+}
+
 function pickBoolean(records: Array<Record<string, unknown> | null>, keys: string[], fallback: boolean): boolean {
   for (const record of records) {
     if (!record) continue;
@@ -303,7 +316,7 @@ export async function loadCommercialSettings(): Promise<CommercialSettings> {
     commissionOnRenewals: pickBoolean(records, ["commission_on_renewals", "commissionOnRenewals"], true),
     vipAccessMode: accessMode === "channel_subscription" ? "channel_subscription" : "bot_invoice",
     billingMode: billingMode === "one_time" || durationDays !== 30 ? "one_time" : "subscription",
-    vipChannelId: pickString(records, ["vip_channel_id", "vipChannelId"]) || env("VIP_CHANNEL_ID") || "",
+    vipChannelId: pickChatId(records, ["vip_channel_id", "vipChannelId"]) || env("VIP_CHANNEL_ID") || "",
     labels,
   };
 }

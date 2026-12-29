@@ -28,7 +28,9 @@ export type PublishResult = {
 async function destinationChats(): Promise<number[]> {
   const { storedChatId } = await import("@/lib/owner-ids");
   const signalChannel = (await storedChatId("signal_channel_id")) ?? env("SIGNAL_CHANNEL_ID");
-  return [signalChannel, env("VIP_CHANNEL_ID")]
+  // The owner confirms the VIP channel inside the bot; the env value is only a fallback.
+  const { storedVipChannelId } = await import("@/lib/membership/channel");
+  return [signalChannel, await storedVipChannelId()]
     .map((value) => Number(value))
     .filter((id) => Number.isSafeInteger(id) && id < 0);
 }
