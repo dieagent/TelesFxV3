@@ -242,6 +242,7 @@ describe("stars payments and membership", () => {
     expect(refund.refunded).toBe(true);
     expect(api.calls.some((call) => call.method === "refundStarPayment")).toBe(true);
     expect((await currentMembership(buyer.user.id))?.status).toBe("refunded");
+    expect(api.calls.some((call) => call.method === "banChatMember")).toBe(true);
     const commissions = await commissionReport();
     expect(commissions.some((row) => row.status === "REVERSED")).toBe(true);
     const revenue = await revenueReport();
