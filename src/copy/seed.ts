@@ -16,16 +16,12 @@ export async function ensureCopyVariantsSeeded(): Promise<void> {
   await seeding;
 }
 
-async function seedCopyVariants(): Promise<void> {
-  const existing = await sqlOne<{ n: string }>(
-    "select count(*)::text as n from copy_variants where variant_id like 'r%'",
-  ).catch(() => null);
-  if (Number(existing?.n ?? 0) >= 200) return;
-  const file = JSON.parse(readFileSync(path.join(process.cwd(), "content/copy/variants.en.json"), "utf8")) as VariantFile;
-  await sql("update copy_variants set enabled = false, updated_at = now() where variant_id ~ '^[vwt][0-9]{2}$'").catch(() => undefined);
+const FEATURE_SITUATIONS = new Set(["signal.detail", "me.stats", "market.mood", "market.mood.explain"]);
+
+async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {
   const chunkSize = 40;
-  for (let i = 0; i < file.variants.length; i += chunkSize) {
-    const chunk = file.variants.slice(i, i + chunkSize);
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize);
     const params: unknown[] = [];
     const values = chunk.map((row, index) => {
       const base = index * 3;
@@ -39,4 +35,17 @@ async function seedCopyVariants(): Promise<void> {
       params,
     );
   }
+}
+
+async function seedCopyVariants(): Promise<void> {
+  const file = JSON.parse(readFileSync(path.join(process.cwd(), "content/copy/variants.en.json"), "utf8")) as VariantFile;
+  const existing = await sqlOne<{ n: string }>(
+    "select count(*)::text as n from copy_variants where variant_id like 'r%'",
+  ).catch(() => null);
+  if (Number(existing?.n ?? 0) >= 200) {
+    await upsertVariants(file.variants.filter((row) => FEATURE_SITUATIONS.has(row.situation)));
+    return;
+  }
+  await sql("update copy_variants set enabled = false, updated_at = now() where variant_id ~ '^[vwt][0-9]{2}$'").catch(() => undefined);
+  await upsertVariants(file.variants);
 }

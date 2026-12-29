@@ -124,19 +124,14 @@ async function loadChatUser(chatId: number): Promise<TelegramUserRow | null> {
   ).catch(() => null);
 }
 
-function isNotModified(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  return message.toLowerCase().includes("not modified");
-}
-
-export async function refreshOpenSignalScreens(bot: { api: { editMessageText: Function } }): Promise<number> {
+export async function refreshOpenSignalScreens(bot: import("grammy").Bot): Promise<number> {
   let edits = 0;
   try {
     const chats = await listSignalDetailChats();
     if (!chats.length) return 0;
-    const [{ buildScreen }, { renderRich }, { situationForScreen }] = await Promise.all([
+    const [{ buildScreen }, { editRichDesk }, { situationForScreen }] = await Promise.all([
       import("@/lib/nav/screens"),
-      import("@/copy/renderRich"),
+      import("@/copy/sendRich"),
       import("@/copy/situations"),
     ]);
     for (const chat of chats) {
@@ -157,23 +152,16 @@ export async function refreshOpenSignalScreens(bot: { api: { editMessageText: Fu
           ...(screen.values ?? {}),
           ...(progress ? liveProgressCopyValues(progress) : {}),
         };
-        const rendered = await renderRich(screen.situation ?? situationForScreen(screen.id), {
-          chatId: chat.chatId,
+        const edited = await editRichDesk(bot, chat.chatId, chat.messageId, {
+          situation: screen.situation ?? situationForScreen(screen.id),
           values,
           lists: screen.lists,
           buttons: screen.buttons,
           photo: screen.photo,
           fallbackHtml: progress ? `${screen.html}${liveProgressFallbackHtml(progress)}` : screen.html,
+          appendHtml: screen.appendHtml,
         });
-        try {
-          await bot.api.editMessageText(chat.chatId, chat.messageId, { blocks: rendered.blocks });
-          edits += 1;
-        } catch (error) {
-          if (isNotModified(error)) {
-            edits += 1;
-            continue;
-          }
-        }
+        if (edited) edits += 1;
       } catch {
         // Skip a chat that cannot be rebuilt; the tick must keep going.
       }

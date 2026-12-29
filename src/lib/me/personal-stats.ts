@@ -329,7 +329,7 @@ export async function loadPersonalStats(userId: string, timeZone?: string): Prom
       priceAlerts: Number.isFinite(priceAlerts) ? priceAlerts : 0,
       membershipStatus: stats.membershipStatus,
     }),
-    "Personal stats use stored desk rows only.",
+    "Personal stats use your desk activity only.",
   );
   return stats;
 }
@@ -349,7 +349,7 @@ export function personalStatsCopyValues(stats: PersonalStats): Record<string, st
     personal_wins: safeText(stats.personalWins, "0"),
     personal_losses: safeText(stats.personalLosses, "0"),
     personal_decided: safeText(stats.personalDecided, "0"),
-    stats_detail: safeText(stats.detail, "Personal stats use stored desk rows only."),
+    stats_detail: safeText(stats.detail, "Personal stats use your desk activity only."),
   };
 }
 
