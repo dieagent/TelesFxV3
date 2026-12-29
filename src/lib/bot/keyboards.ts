@@ -26,7 +26,8 @@ export function performanceMenu(): InlineKeyboard {
     .text("7D", "perf:7D")
     .text("30D", "perf:30D")
     .row()
-    .text("Main desk", "menu:home");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 export function backMenu(): InlineKeyboard {
@@ -35,12 +36,16 @@ export function backMenu(): InlineKeyboard {
 
 export function chartMenu(): InlineKeyboard {
   return new InlineKeyboard()
-    .text("M15", "chart:M15")
-    .text("H1", "chart:H1")
-    .text("H4", "chart:H4")
-    .text("D1", "chart:D1")
+    .text("M5", "cht:tf:M5")
+    .text("M15", "cht:tf:M15")
+    .text("M30", "cht:tf:M30")
     .row()
-    .text("Main desk", "menu:home");
+    .text("H1", "cht:tf:H1")
+    .text("H4", "cht:tf:H4")
+    .text("D1", "cht:tf:D1")
+    .row()
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 export function languageMenu(): InlineKeyboard {
@@ -49,7 +54,8 @@ export function languageMenu(): InlineKeyboard {
     .text("العربية", "lang:ar").row()
     .text("हिन्दी", "lang:hi")
     .text("اردو", "lang:ur").row()
-    .text("Main desk", "menu:home");
+    .text("Back", "nav:back")
+    .text("Home", "nav:home");
 }
 
 export function onboardingKeyboard(): InlineKeyboard {

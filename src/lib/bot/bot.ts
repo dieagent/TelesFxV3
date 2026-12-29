@@ -211,11 +211,11 @@ function register(bot: Bot) {
           bid: formatPrice(quote.bid),
           ask: formatPrice(quote.ask),
           spread: formatPrice(quote.spread),
-          change: "—",
-          change_pct: "—",
+          change: "unavailable",
+          change_pct: "unavailable",
           session: sessionLabel(),
           updated_at: quote.sourceTimestamp,
-          data_source: `${quote.provider}/${quote.sourceLabel}${stale ? " · stale" : ""}`,
+          data_source: `${quote.provider}/${quote.sourceLabel}${stale ? " · delayed" : ""}`,
         }, {}, user.locale);
         await ctx.replyWithPhoto(new InputFile(png, "xauusd-price.png"), {
           caption: caption.caption,
@@ -229,10 +229,10 @@ function register(bot: Bot) {
           spread: formatPrice(quote.spread),
           day_high: "—",
           day_low: "—",
-          change: "—",
-          change_pct: "—",
+          change: "unavailable",
+          change_pct: "unavailable",
           session: sessionLabel(),
-          market_status: stale ? "stale" : "live",
+          market_status: stale ? "delayed" : "live",
           updated_at: quote.sourceTimestamp,
           data_source: `${quote.provider}/${quote.sourceLabel}`,
         }, {}, user.locale);
@@ -263,13 +263,13 @@ function register(bot: Bot) {
         });
         const last = candles.at(-1);
         const first = candles[0];
-        const changePct = first && last && first.close ? (((last.close - first.close) / first.close) * 100).toFixed(2) : "—";
+        const changePct = first && last && first.close ? (((last.close - first.close) / first.close) * 100).toFixed(2) : "unavailable";
         const caption = await copyCaption("charts.ready", {
           timeframe,
-          price: last ? formatPrice(last.close) : "—",
-          change_pct: changePct === "—" ? "—" : `${changePct}%`,
+          price: last ? formatPrice(last.close) : "unavailable",
+          change_pct: changePct === "unavailable" ? "unavailable" : `${changePct}%`,
           candle_count: String(candles.length),
-          updated_at: last?.openTime ?? "—",
+          updated_at: last?.openTime ?? "time unavailable",
           data_source: candles[0]?.provider ?? "unknown",
         }, {}, user.locale);
         await ctx.replyWithPhoto(new InputFile(png, `xauusd-${timeframe}.png`), {
@@ -347,9 +347,9 @@ function register(bot: Bot) {
             event_time: event.time,
             currency: event.currency ?? event.countryCode,
             event_name: event.name,
-            forecast: event.forecast ?? "—",
-            previous: event.previous ?? "—",
-            actual: event.actual ?? "—",
+            forecast: event.forecast ?? "not stored",
+            previous: event.previous ?? "not stored",
+            actual: event.actual ?? "not stored",
           })),
         }, user.locale);
       } catch {
@@ -395,7 +395,7 @@ function register(bot: Bot) {
             news_title: item.title,
             news_url: item.url,
             news_source: item.publisher ?? item.source,
-            published_at: item.publishedAt ?? "—",
+            published_at: item.publishedAt ?? "time unavailable",
           })),
         }, user.locale);
       } catch {
@@ -455,7 +455,7 @@ function register(bot: Bot) {
         [user.id],
       );
       await sendCopy(bot, ctx, "support.ticket_opened", {
-        ticket_id: thread?.id ?? "—",
+        ticket_id: thread?.id ?? "pending",
         first_name: ctx.from.first_name ?? "trader",
       }, {}, user.locale);
       return;
@@ -495,7 +495,7 @@ function register(bot: Bot) {
           news_feed_status: "checked on request",
           database_status: "reachable",
           ai_status: ai ? "on" : "off",
-          last_signal_at: "—",
+          last_signal_at: "not recorded",
           checked_at: new Date().toISOString(),
         }, {}, user.locale);
         return;
@@ -803,8 +803,13 @@ function register(bot: Bot) {
   bot.on("message:text", async (ctx) => {
     if (await consumeOwnerPanelText(bot, ctx)) return;
     if (ctx.message.text.startsWith("/")) {
-      const sent = await ctx.reply("I didn't catch that. Open the menu and pick a screen.", {
-        reply_markup: { inline_keyboard: [[{ text: "Menu", callback_data: "nav:home" }]] },
+      const sent = await ctx.reply("That command isn't on the desk menu — tap Home to jump back in.", {
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "Back", callback_data: "nav:back" },
+            { text: "Home", callback_data: "nav:home" },
+          ]],
+        },
       });
       const { scheduleCleanup } = await import("@/lib/nav/present");
       if (ctx.chat?.id) {

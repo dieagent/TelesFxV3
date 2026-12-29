@@ -1,6 +1,7 @@
-import { InputFile, type Bot, type Context } from "grammy";
+import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { renderRich, stripCustomEmojiBlocks } from "@/copy/renderRich";
 import { situationForScreen } from "@/copy/situations";
+import type { CopyButton } from "@/lib/copy/types";
 import { sql, sqlOne } from "@/lib/db";
 import type { DeskScreen } from "@/lib/nav/types";
 import { safeErrorMessage } from "@/lib/telegram/redact";
@@ -9,7 +10,43 @@ import { threadParams } from "@/lib/telegram/thread";
 type Prepared = {
   html: string;
   blocks: unknown[];
+  buttons: CopyButton[][];
+  photo?: DeskScreen["photo"];
 };
+
+function buildFallbackKeyboard(buttons: CopyButton[][]): InlineKeyboard | undefined {
+  if (!buttons.length) return undefined;
+  const kb = new InlineKeyboard();
+  let hasAny = false;
+  buttons.forEach((row, rowIndex) => {
+    if (rowIndex > 0 && hasAny) kb.row();
+    for (const btn of row) {
+      if (btn.url) {
+        kb.url(btn.text, btn.url);
+        hasAny = true;
+      } else if (btn.callback_data) {
+        kb.text(btn.text, btn.callback_data);
+        hasAny = true;
+      } else if (btn.copy_text) {
+        kb.copyText(btn.text, btn.copy_text);
+        hasAny = true;
+      }
+    }
+  });
+  return hasAny ? kb : undefined;
+}
+
+function toPlainCaption(html: string): string {
+  return html
+    .replace(/<details>\s*<summary>(.*?)<\/summary>/gi, "\n<b>$1</b>\n")
+    .replace(/<\/?(details|table|tbody|thead|tr)[^>]*>/gi, "\n")
+    .replace(/<\/?(td|th)[^>]*>/gi, " ")
+    .replace(/<\/?(h[1-6]|p|footer|ul|ol|li)[^>]*>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim()
+    .slice(0, 980);
+}
 
 export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): Promise<void> {
   const chatId = ctx.chat?.id;
@@ -73,7 +110,7 @@ async function prepare(screen: DeskScreen, chatId: number): Promise<Prepared> {
     fallbackHtml: screen.html,
     highlight: screen.id === "home",
   });
-  return { html: rendered.html, blocks: rendered.blocks };
+  return { html: rendered.html, blocks: rendered.blocks, buttons: screen.buttons, photo: screen.photo };
 }
 
 async function sendScreen(
@@ -96,8 +133,17 @@ async function sendScreen(
       }
     }
   }
+  const reply_markup = buildFallbackKeyboard(prepared.buttons);
   try {
-    const message = await bot.api.sendRichMessage(chatId, { html: prepared.html }, thread);
+    if (prepared.photo) {
+      const message = await bot.api.sendPhoto(
+        chatId,
+        new InputFile(prepared.photo.buffer, prepared.photo.filename),
+        { caption: toPlainCaption(prepared.html), parse_mode: "HTML", reply_markup, ...thread },
+      );
+      return message.message_id;
+    }
+    const message = await bot.api.sendRichMessage(chatId, { html: prepared.html }, { ...thread, ...(reply_markup ? { reply_markup } : {}) } as never);
     return message.message_id;
   } catch (error) {
     console.error("rich html send failed", safeErrorMessage(error));
@@ -118,8 +164,10 @@ async function editInPlace(
     const message = safeErrorMessage(error).toLowerCase();
     if (message.includes("not modified")) return true;
     console.error("edit rich blocks failed", safeErrorMessage(error));
+    if (prepared.photo) return false;
     try {
-      await bot.api.editMessageText(chatId, messageId, { html: prepared.html });
+      const reply_markup = buildFallbackKeyboard(prepared.buttons);
+      await bot.api.editMessageText(chatId, messageId, { html: prepared.html }, reply_markup ? ({ reply_markup } as never) : undefined);
       return true;
     } catch (retryError) {
       console.error("edit rich html failed", safeErrorMessage(retryError));
@@ -208,4 +256,3 @@ export async function flushCleanup(bot: Bot): Promise<number> {
   return deleted;
 }
 
-void InputFile;

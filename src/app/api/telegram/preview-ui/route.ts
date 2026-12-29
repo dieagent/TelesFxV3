@@ -23,8 +23,8 @@ export async function POST(request: Request) {
     membership_status: "preview",
     plan_rows: planRows,
     plan_name: settings.plans[0]?.name ?? "VIP",
-    plan_days: settings.plans[0]?.durationDays ?? "—",
-    stars_price: settings.plans[0]?.starsPrice ?? "—",
+    plan_days: settings.plans[0]?.durationDays ?? "not set",
+    stars_price: settings.plans[0]?.starsPrice ?? "not set",
   });
   await sendCopyToChat(bot, ownerId, "referral.hub", {
     referral_count: "0",

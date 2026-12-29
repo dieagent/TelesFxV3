@@ -49,9 +49,10 @@ export async function livePriceCard(): Promise<PriceCardData> {
 
 export async function liveCalendarCard(): Promise<CalendarCardData> {
   const now = new Date();
+  const timeZone = await loadDisplayTimeZone();
   let events: CalendarCardData["events"] = [];
   try {
-    const week = await loadCalendarWeekView({ now, highImpactOnly: true });
+    const week = await loadCalendarWeekView({ now, timeZone, highImpactOnly: true });
     events = week.days.flatMap((day) => day.events).slice(0, 4).map((row) => ({
       time: row.timeLabel,
       title: `${row.currency} ${row.name}`,
@@ -60,12 +61,21 @@ export async function liveCalendarCard(): Promise<CalendarCardData> {
   } catch {
     events = [];
   }
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  }).formatToParts(now);
+  const year = Number(parts.find((p) => p.type === "year")?.value ?? now.getUTCFullYear());
+  const monthIndex = Math.max(0, Number(parts.find((p) => p.type === "month")?.value ?? now.getUTCMonth() + 1) - 1);
+  const highlightDay = Number(parts.find((p) => p.type === "day")?.value ?? now.getUTCDate());
   return {
     sample: false,
-    monthLabel: now.toLocaleString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }),
-    year: now.getUTCFullYear(),
-    monthIndex: now.getUTCMonth(),
-    highlightDay: now.getUTCDate(),
+    monthLabel: now.toLocaleString("en-US", { month: "short", year: "numeric", timeZone }),
+    year,
+    monthIndex,
+    highlightDay,
     session: sessionLabel(now),
     events,
   };
@@ -246,15 +256,16 @@ export async function liveResultCard(): Promise<ResultCardData> {
     closed_at: string | null;
   }>("select public_id, direction, entry::text as entry, status, closed_at from signals where status in ('CLOSED','STOP_LOSS_HIT','TP1_HIT','TP2_HIT','TP3_HIT') order by id desc limit 1");
   if (!signal) {
+    const timeZone = await loadDisplayTimeZone();
     return {
       sample: false,
       outcome: "NONE",
       symbol: "XAUUSD",
-      direction: "—",
+      direction: "NONE",
       entry: "unavailable",
       exit: "unavailable",
       moveLabel: "No result",
-      timestamp: new Date().toISOString(),
+      timestamp: formatAbsoluteTime(new Date(), timeZone) ?? "time unavailable",
       signalId: "none",
     };
   }
