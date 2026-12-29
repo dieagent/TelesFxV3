@@ -161,7 +161,7 @@ export function styleButtons(rows: CopyButton[][], config: ButtonStyleConfig): C
     }
     const plain = plainButtonLabel(next.text).toLowerCase();
     const navKey = plain === "back" ? "nav:back" : plain === "home" ? "nav:home" : undefined;
-    const configured = lookup(config.icons, navKey ?? data);
+    const configured = plain === "today" && data === "sig:today" ? "calendar" : lookup(config.icons, navKey ?? data);
     // Selection uses its explicit check icon; known actions otherwise use the semantic map.
     if (navKey || next.icon_key !== "ok") next.icon_key = configured ?? next.icon_key;
     if (navKey) next.style = lookup(config.styles, navKey);

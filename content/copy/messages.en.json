@@ -115,6 +115,77 @@
       "notes": "Language list is rendered from enabled locales. Only English ships in this library; add one button per enabled locale."
     },
     {
+      "key": "onboarding.agreement",
+      "section": "onboarding",
+      "type": "rich",
+      "parse_mode": "HTML",
+      "body": "<h1>TELES FX V3</h1><p>Welcome, <b>{first_name}</b>. Before opening your gold desk, please read this agreement.</p><blockquote><b>Trading risk</b><br>Gold (XAUUSD) and leveraged trading carry a high risk of loss. You may lose some or all of the money you trade.</blockquote><p>Signals, charts and research are informational, not personal financial or investment advice. Past performance does not guarantee future results.</p><p>By selecting <b>I agree and continue</b>, you acknowledge the risks and take responsibility for your trading decisions. You can read our terms before continuing.</p>",
+      "buttons": [
+        [
+          {
+            "text": "I agree and continue",
+            "callback_data": "ob:risk:accept",
+            "style": "success",
+            "icon_key": "ok"
+          }
+        ],
+        [
+          {
+            "text": "Read terms",
+            "callback_data": "ob:terms",
+            "icon_key": "info"
+          },
+          {
+            "text": "Decline",
+            "callback_data": "ob:risk:decline",
+            "icon_key": "fail"
+          }
+        ]
+      ],
+      "placeholders": [
+        "first_name"
+      ],
+      "notes": "Mandatory first-use risk agreement; no Home or other feature buttons before acceptance."
+    },
+    {
+      "key": "onboarding.agreement_terms",
+      "section": "onboarding",
+      "type": "rich",
+      "parse_mode": "HTML",
+      "body": "<h3>{e:info} Terms</h3><p>{terms_text}</p><p>Return to the agreement to accept or decline.</p>",
+      "buttons": [
+        [
+          {
+            "text": "Review agreement",
+            "callback_data": "ob:start",
+            "icon_key": "back"
+          }
+        ]
+      ],
+      "placeholders": [
+        "terms_text"
+      ],
+      "notes": "Owner-managed terms available before consent."
+    },
+    {
+      "key": "onboarding.agreement_declined",
+      "section": "onboarding",
+      "type": "rich",
+      "parse_mode": "HTML",
+      "body": "<h3>Agreement not accepted</h3><p>No problem. The desk stays locked until you accept the risk agreement. You can read it again at any time.</p>",
+      "buttons": [
+        [
+          {
+            "text": "Review agreement",
+            "callback_data": "ob:start",
+            "icon_key": "back"
+          }
+        ]
+      ],
+      "placeholders": [],
+      "notes": "Declining does not grant access."
+    },
+    {
       "key": "onboarding.risk_ack",
       "section": "onboarding",
       "type": "rich",

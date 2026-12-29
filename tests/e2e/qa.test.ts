@@ -162,6 +162,34 @@ describe("e2e webhook harness", () => {
     expect(collectedBugs().some((bug) => bug.detail.includes("setWebhook"))).toBe(false);
   });
 
+  it("requires explicit first-use consent before menu, direct commands and old callbacks", async () => {
+    const fresh = { id: 700900, first_name: "Consent", username: "consent_e2e", language_code: "en" };
+    const start = await sendText(fresh, "/start");
+    const agreement = (calls: typeof start.calls) => callbackButtons(calls).map(b => b.data);
+    expect(start.status).toBe(200);
+    expect(agreement(start.calls)).toContain("ob:risk:accept");
+    expect(agreement(start.calls)).not.toContain("nav:home");
+    for (const command of ["/menu", "/price", "/signals", "/vip"]) {
+      const result = await sendText(fresh, command);
+      expect(agreement(result.calls)).toContain("ob:risk:accept");
+      expect(agreement(result.calls)).not.toContain("hub:sig");
+    }
+    const terms = await press(fresh, "ob:terms");
+    expect(agreement(terms.calls)).toContain("ob:start");
+    const declined = await press(fresh, "ob:risk:decline");
+    expect(agreement(declined.calls)).toContain("ob:start");
+    const blocked = await press(fresh, "hub:mkt", { old: true });
+    expect(agreement(blocked.calls)).toContain("ob:risk:accept");
+    const accepted = await press(fresh, "ob:risk:accept");
+    expect(agreement(accepted.calls)).toEqual(expect.arrayContaining(["hub:sig","hub:mkt","hub:vip","hub:me"]));
+    expect(agreement(accepted.calls)).not.toContain("hub:aca");
+    expect(agreement(accepted.calls)).not.toContain("hub:sup");
+    const account = await press(fresh, "hub:me");
+    expect(agreement(account.calls)).toEqual(expect.arrayContaining(["hub:aca","hub:sup","me:profile","me:set","me:ref"]));
+    const stored = await sqlOne<{risk_accepted_at: string | null}>("select u.risk_accepted_at from users u join telegram_accounts a on a.user_id=u.id where a.telegram_user_id=$1",[fresh.id]);
+    expect(stored?.risk_accepted_at).toBeTruthy();
+  });
+
   it("runs every public command for a normal user with AI off", async () => {
     await onboard(USER);
     for (const command of USER_COMMANDS) {

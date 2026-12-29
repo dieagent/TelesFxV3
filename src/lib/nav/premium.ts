@@ -137,8 +137,8 @@ export function liveMarketTable(values: CopyValues): string {
 
 export function styledNav(parent: string | null): CopyButton[] {
   const row: CopyButton[] = [];
-  if (parent) row.push({ text: `${unicodeForKey("menu")} Back`, callback_data: "nav:back", icon_key: "menu" });
-  row.push({ text: `${unicodeForKey("gold")} Home`, callback_data: "nav:home", icon_key: "gold", style: "primary" });
+  if (parent) row.push({ text: "Back", callback_data: "nav:back", icon_key: "back" });
+  row.push({ text: "Home", callback_data: "nav:home", icon_key: "home", style: "primary" });
   return row;
 }
 

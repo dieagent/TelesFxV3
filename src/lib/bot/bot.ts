@@ -1,5 +1,5 @@
 import { sendRichDesk } from "@/copy/sendRich";
-import { Bot, InlineKeyboard, InputFile } from "grammy";
+import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
 import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
 import { claimOwner, rememberChatId } from "@/lib/owner-ids";
 import { sql, sqlOne } from "@/lib/db";
@@ -60,6 +60,51 @@ export function getBot(): Bot {
       await ctx.answerCallbackQuery().catch(() => undefined);
     }
   });
+  // The consent gate runs before every private-chat feature handler (including
+  // membership, owner UI and old callbacks), not only /start.
+  bot.use(async (ctx, next) => {
+    if (!ctx.from) return next();
+    if (ctx.preCheckoutQuery) {
+      const user = await userFromCtx(ctx);
+      if (!user.risk_accepted_at) {
+        await ctx.answerPreCheckoutQuery(false, { error_message: "Please open the bot and accept the risk agreement before checkout." });
+        return;
+      }
+      return next();
+    }
+    if (ctx.chat?.type !== "private" || (!ctx.message && !ctx.callbackQuery) || ctx.message?.successful_payment) return next();
+    const text = ctx.message?.text ?? "";
+    // /start preserves referrals; terms and payment help remain available before consent.
+    if (/^\/(?:start|terms|paysupport|claim)(?:@\w+)?(?:\s|$)/i.test(text)) return next();
+    const user = await userFromCtx(ctx);
+    if (user.risk_accepted_at) return next();
+    const raw = ctx.callbackQuery && "data" in ctx.callbackQuery ? String(ctx.callbackQuery.data) : "";
+    const action = canonicalCallback(raw);
+    if (ctx.callbackQuery) await ctx.answerCallbackQuery().catch(() => undefined);
+    if (action === "onboard:accept") {
+      await acceptRisk(user.id);
+      const { openScreen } = await import("@/lib/nav/open");
+      await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
+      return;
+    }
+    if (action === "ob:risk:decline") {
+      await sendCopy(bot, ctx, "onboarding.agreement_declined", {}, {}, user.locale);
+      return;
+    }
+    if (raw === "ob:terms" || raw === "legal:terms") {
+      await showAgreementTerms(bot, ctx, user.locale);
+      return;
+    }
+    if (action.startsWith("lang:")) {
+      const locale = action.slice(5);
+      if (["en", "ar", "hi", "ur"].includes(locale)) {
+        await setLocale(user.id, locale);
+        await showAgreement(bot, ctx, locale);
+        return;
+      }
+    }
+    await showAgreement(bot, ctx, user.locale);
+  });
   registerMembershipHandlers(bot);
   registerEmojiHandlers(bot);
   registerOwnerPanel(bot);
@@ -83,6 +128,16 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
     languageCode: ctx.from.language_code,
     isPremium: ctx.from.is_premium,
   });
+}
+
+async function showAgreement(bot: Bot, ctx: Context, locale: string): Promise<void> {
+  await sendCopy(bot, ctx, "onboarding.agreement", { first_name: ctx.from?.first_name ?? "trader" }, {}, locale);
+}
+
+async function showAgreementTerms(bot: Bot, ctx: Context, locale: string): Promise<void> {
+  const row = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'terms_text'");
+  const terms = typeof row?.value === "string" && row.value.trim() ? row.value : "Terms are not configured yet. Ask the owner before purchasing.";
+  await sendCopy(bot, ctx, "onboarding.agreement_terms", { terms_text: terms }, {}, locale);
 }
 
 async function deskValues(userId: string, firstName: string): Promise<Record<string, string>> {
@@ -126,7 +181,7 @@ function register(bot: Bot) {
       await ensurePrivateDeskTopics(bot, ctx.chat.id, user.id);
     }
     if (!user.risk_accepted_at) {
-      await sendCopy(bot, ctx, "onboarding.welcome", { first_name: ctx.from.first_name ?? "trader" }, {}, user.locale);
+      await showAgreement(bot, ctx, user.locale);
       return;
     }
     const { deepLinkScreen } = await import("@/lib/nav/callbacks");
@@ -209,6 +264,11 @@ function register(bot: Bot) {
       }
       const values = await deskValues(user.id, ctx.from.first_name ?? "trader");
       await sendCopy(bot, ctx, "menu.main", values, {}, locale);
+      return;
+    }
+
+    if (data === "ob:terms") {
+      await showAgreementTerms(bot, ctx, user.locale);
       return;
     }
 

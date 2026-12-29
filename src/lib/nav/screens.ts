@@ -167,36 +167,14 @@ async function deskValues(ctx: ScreenContext, extra: CopyValues = {}): Promise<C
 }
 
 async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const snapshot = await loadSnapshotSafe();
-  const membership = await currentMembership(ctx.userId);
-  const active = membershipIsActive(membership);
-  const expiring = active && membership?.expires_at
-    ? new Date(membership.expires_at).getTime() - Date.now() < 3 * 24 * 3600_000
-    : false;
+  const menu = await loadMenuConfig();
   const openSignal = await sqlOne<{ public_id: string }>(
     "select public_id from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN') order by id desc limit 1",
   ).catch(() => null);
-  const menu = await loadMenuConfig();
-  const user = await sqlOne<{ created_at: string; risk_accepted_at: string | null }>(
-    "select created_at, risk_accepted_at from users where id = $1",
-    [ctx.userId],
-  ).catch(() => null);
-  const isNew = !user?.risk_accepted_at || (user.created_at && Date.now() - Date.parse(user.created_at) < 2 * 24 * 3600_000);
-  let ctaKey = "free";
-  if (expiring) ctaKey = "expiring";
-  else if (active) ctaKey = "vip";
-  else if (isNew) ctaKey = "new";
-  if (openSignal && (active || isNew)) ctaKey = "active";
-  const closed = snapshot?.status === "market_closed";
-  if (closed && !openSignal) ctaKey = closed && !active ? "closed" : ctaKey;
-  const cta = menu.home.cta[ctaKey] ?? menu.home.cta.free;
+  // Keep the first screen a navigational landing page, not a feature dump.
   const hubs = enabledButtons(menu.home.hubs);
-  const footer = enabledButtons(menu.home.footer);
-  const buttons: CopyButton[][] = [
-    [iconButton(cta.label, cta.callback, "gold", "primary")],
-    ...chunk(hubs.map((item) => iconButton(item.label, item.callback, item.emoji)), 2),
-    footer.length ? footer.map((item) => iconButton(item.label, item.callback, item.emoji)) : [],
-  ].filter((row) => row.length);
+  const buttons: CopyButton[][] = chunk(hubs.map((item) =>
+    iconButton(item.id === "me" && item.label === "Me" ? "Account" : item.label, item.callback, item.emoji)), 2);
   if (ctx.owner) buttons.push([iconButton("Owner panel", "own:home", "settings")]);
   const values = await deskValues(ctx, {
     signal_count: openSignal ? "1+" : "0",
@@ -260,12 +238,15 @@ async function vipHub(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function meHub(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx);
-  return screen("hub.me", fallbackHub("Me", values), hubButtons([
+  const menu = await loadMenuConfig();
+  const footer = enabledButtons(menu.home.footer);
+  return screen("hub.me", fallbackHub("Account", values), hubButtons([
     { label: "Profile", callback: "me:profile", emoji: "profile" },
     { label: "My stats", callback: "me:stats", emoji: "stats" },
     { label: "Referrals", callback: "me:ref", emoji: "referral" },
     { label: "Leaderboard", callback: "me:board", emoji: "leaderboard" },
     { label: "Settings", callback: "me:set", emoji: "settings" },
+    ...footer.map(item => ({ label: item.label, callback: item.callback, emoji: item.emoji })),
   ]), await loadCardPhoto("profile", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
 }
 

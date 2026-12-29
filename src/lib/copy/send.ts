@@ -58,7 +58,7 @@ export async function sendCopy(
       : undefined;
   const prepared = await renderPrepared(key, values, lists, locale, extra, String(chatId));
   const sourceButtons = extra ? keyboardButtons(extra) : prepared.buttons;
-  const buttons = withDeskNav(sourceButtons, key === "menu.main" || key === "menu.main_owner");
+  const buttons = withDeskNav(sourceButtons, key === "menu.main" || key === "menu.main_owner" || key.startsWith("onboarding."));
   const input = {
     situation: key,
     chatId,

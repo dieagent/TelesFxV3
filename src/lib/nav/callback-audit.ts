@@ -80,6 +80,7 @@ const HANDLER_EXACT_SET = new Set([
   "menu:home",
   "legal:risk",
   "ob:start",
+  "ob:terms",
   "ob:risk:decline",
   "onboard:accept",
   "academy:done",

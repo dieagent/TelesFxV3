@@ -100,7 +100,7 @@ export async function setLocale(userId: string, locale: string): Promise<void> {
 
 export async function acceptRisk(userId: string): Promise<void> {
   await sql(
-    "update users set risk_accepted_at = now(), onboarding_completed_at = now(), updated_at = now() where id = $1",
+    "update users set risk_accepted_at = coalesce(risk_accepted_at, now()), onboarding_completed_at = coalesce(onboarding_completed_at, now()), updated_at = now() where id = $1",
     [userId],
   );
 }

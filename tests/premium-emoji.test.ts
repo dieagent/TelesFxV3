@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderRich, isValidEmojiAlternative, sanitizeCustomEmojiAlternatives } from "@/copy/renderRich";
 import { buttonsToBlocks } from "@/copy/blocks";
 import { importEmojiPack } from "@/lib/emoji/import";
-import { clearEmojiCache } from "@/lib/emoji/resolve";
+import { clearEmojiCache, resolveButtonIconDetails } from "@/lib/emoji/resolve";
 import { sql } from "@/lib/db";
 
 function collectCustomEmoji(node: unknown, out: Array<{ custom_emoji_id: string; alternative_text: string }> = []) {
@@ -64,6 +64,18 @@ describe("premium emoji rendering", () => {
     expect(hasRawToken(rendered.blocks)).toBe(false);
     expect(rendered.html).not.toContain("{e:");
     expect(rendered.html).toContain("<tg-emoji emoji-id=");
+  });
+
+  it("uses a real mapped left-arrow premium emoji for Back", async () => {
+    await importEmojiPack({ setName: "PremiumBackTestPack", title: "Back", stickers: [{ custom_emoji_id: "5003", emoji: "⬅️", format: "animated" }] });
+    await sql("insert into emoji_map (key, custom_emoji_id, weight) values ('back', '5003', 1) on conflict do nothing");
+    clearEmojiCache();
+    const icon = (await resolveButtonIconDetails(["back"])).back;
+    expect(icon.customEmojiId).toBe("5003");
+    expect(icon.unicode).toBe("⬅️");
+    const rendered = await renderRich("test.back", { chatId: "back-test", fallbackHtml: "<p>Test</p>", buttons: [[{text:"Back",callback_data:"nav:back"}]] });
+    const back = collectCustomEmoji(rendered.blocks.find(block => block.type === "buttons"));
+    expect(back).toEqual([{type:"custom_emoji",custom_emoji_id:"5003",alternative_text:"⬅️"}]);
   });
 
   it("repairs custom emoji whose alternative is not a valid emoji", () => {

@@ -102,7 +102,7 @@ export async function resolveButtonIconDetails(keys: string[]): Promise<Record<s
   const library = await loadLibrary();
   for (const key of new Set(keys)) {
     const unicode = unicodeForKey(key);
-    const alternatives = key === "academy" ? [unicode, "\u{1F4DA}", "\u{1F4D6}"] : [unicode];
+    const alternatives = key === "academy" ? [unicode, "\u{1F4DA}", "\u{1F4D6}"] : key === "back" ? ["⬅️", unicode, "◀️", "🔙"] : [unicode];
     const matches = (emoji: string) => alternatives.some((candidate) => normalizeEmoji(candidate) === normalizeEmoji(emoji));
     const overrideId = library.overrides[key];
     const override = overrideId && library.rows.find((row) => row.custom_emoji_id === overrideId);

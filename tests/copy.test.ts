@@ -5,7 +5,8 @@ import { canonicalCallback } from "@/lib/bot/callbacks";
 
 describe("copy library", () => {
   it("loads the English catalog by key", () => {
-    expect(copyKeys().length).toBe(339);
+    expect(copyKeys().length).toBe(342);
+    expect(defaultCopyTemplate("onboarding.agreement")?.body).toContain("Trading risk");
     expect(defaultCopyTemplate("menu.main")?.body).toContain("{price}");
     expect(defaultCopyTemplate("missing.key")).toBeNull();
   });
