@@ -1,0 +1,15 @@
+# Only application source and public card assets belong in deployments.
+.git
+.github
+.vercel
+.next
+node_modules
+.pglite
+.pglite/**
+coverage
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+supabase/.temp
+supabase/.temp/**
