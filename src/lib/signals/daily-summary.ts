@@ -2,7 +2,9 @@ import { sql, sqlOne, withTransaction } from "@/lib/db";
 import { enqueueBroadcast } from "@/lib/broadcast/queue";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import { loadClosedSignalStats, summarizeClosedSignals } from "@/lib/signals/stats";
-import { escapeHtml } from "@/lib/bot/format";
+import { sampleBuilt } from "@/lib/cards/v5-render";
+import { renderGlass } from "@/lib/cards/v7-glass";
+import { formatDailySummary } from "@/lib/signals/format";
 
 /** Previous IST day's verified, channel-specific signal outcomes; never posts from demo/unpublished records. */
 export async function maybeQueueDailySignalSummary(now = new Date()): Promise<{ queued: number }> {
@@ -27,19 +29,25 @@ export async function maybeQueueDailySignalSummary(now = new Date()): Promise<{ 
   for (const channel of channels) {
     const ids = new Set(published.filter(row => row.chat_id===channel).map(row => row.public_id));
     const stats = summarizeClosedSignals(rows.filter(row => ids.has(row.publicId)));
-    const html = [
-      "<b>TELES FX V3 · Daily signal summary</b>",
-      `${escapeHtml(day)} · IST`,
-      `Decided: ${stats.decided} · Wins: ${stats.wins} · Losses: ${stats.losses}`,
-      `Break-even: ${stats.breakevens} · Ambiguous: ${stats.ambiguous}`,
-      `Win rate: ${stats.winRate === null ? "No decided closes" : stats.winRate + "%"}`,
-      `Net pips: ${stats.totalPips == null ? "No verified P/L" : stats.totalPips}`,
-      "Break-even and ambiguous records excluded from win rate. Candle-based research outcomes, not account returns.",
-    ].join("\n");
+    const html = formatDailySummary(day, stats);
+    // The summary image is derived from this exact channel's verified rows, not global or sample stats.
+    const png = await (async()=>{
+      const b=sampleBuilt("summary");
+      const card=b.data.cards.find(c=>c.id==="summary")!;
+      Object.assign(card,{title:"DAILY SUMMARY",name:"TELES FX V3",period:day+" · IST",stats:[
+        {label:"DECIDED",value:String(stats.decided)},
+        {label:"WIN RATE",value:stats.winRate===null?"Unavailable":stats.winRate+"%"},
+        {label:"NET PIPS",value:stats.totalPips===null?"Unavailable":String(stats.totalPips)},
+        {label:"WINS",value:String(stats.wins)},
+        {label:"LOSSES",value:String(stats.losses)},
+        {label:"BREAK-EVEN",value:String(stats.breakevens)},
+      ]});
+      return renderGlass({card,brand:{name:"TELES",suffix:"FX",domain:"telesads.org",sample:false},width:b.width,height:b.height,variant:b.variant});
+    })().catch(()=>null);
     queued += await withTransaction(async () => {
       const claim = await sqlOne("insert into system_settings(key,value,updated_at) values($1,'true'::jsonb,now()) on conflict(key) do nothing returning key", [`daily_signal_summary:${day}:${channel}`]);
       if (!claim) return 0;
-      await enqueueBroadcast({ kind: "signal_update", signalId: "0", publicId: day, html }, [Number(channel)]);
+      await enqueueBroadcast({ kind: "signal_update", signalId: "0", publicId: day, html, ...(png?{photoBase64:png.toString("base64"),photoName:`summary-${day}.png`}:{}) }, [Number(channel)]);
       return 1;
     });
   }

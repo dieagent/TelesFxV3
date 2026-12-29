@@ -1,5 +1,6 @@
 import { sql, sqlOne } from "@/lib/db";
 import { emitDeskEvent } from "@/lib/events";
+import type { DeliveryOptions } from "@/lib/telegram/channel-ui";
 import { loadSignalSettings } from "@/lib/signals/settings";
 
 export type BroadcastPayload = {
@@ -19,8 +20,8 @@ function notificationKeyFor(kind: BroadcastPayload["kind"]): "new_signals" | "tp
 }
 
 export type TelegramTransport = {
-  sendMessage(chatId: number, html: string): Promise<{ messageId: number }>;
-  sendPhoto?(chatId: number, photo: Buffer, caption: string, filename: string): Promise<{ messageId: number }>;
+  sendMessage(chatId: number, html: string, options?: DeliveryOptions): Promise<{ messageId: number }>;
+  sendPhoto?(chatId: number, photo: Buffer, caption: string, filename: string, options?: DeliveryOptions): Promise<{ messageId: number }>;
   editMessage?(chatId: number, messageId: number, html: string): Promise<void>;
 };
 
@@ -104,12 +105,14 @@ export async function drainBroadcastQueue(
           continue;
         }
         let messageId: number | null = null;
+        const options: DeliveryOptions | undefined = chatId < 0 && job.payload.kind !== "owner_broadcast"
+          ? {channelPost: job.payload.signalId === "0" ? "summary" : job.payload.kind} : undefined;
         if (job.payload.photoBase64 && transport.sendPhoto) {
           const photo = Buffer.from(job.payload.photoBase64, "base64");
-          const result = await transport.sendPhoto(chatId, photo, job.payload.html, job.payload.photoName ?? "signal.png");
+          const result = await transport.sendPhoto(chatId, photo, job.payload.html, job.payload.photoName ?? "signal.png", options);
           messageId = result.messageId;
         } else {
-          const result = await transport.sendMessage(chatId, job.payload.html);
+          const result = await transport.sendMessage(chatId, job.payload.html, options);
           messageId = result.messageId;
         }
         await sql(

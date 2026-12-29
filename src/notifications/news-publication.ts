@@ -188,7 +188,7 @@ export async function maybePublishMarketNews(
       break;
     }
     try {
-      const sent = await transport.sendMessage(chatId, alert.html);
+      const sent = await transport.sendMessage(chatId, alert.html, {channelPost:alert.kind});
       await sql("update market_news_alerts set status='sent',sent_at=now(),message_id=$3 where chat_id=$1 and dedupe_key=$2", [chatId,alert.key,sent.messageId]);
       if (alert.kind === "news") stats.newsSent++;
       else stats.eventSent++;

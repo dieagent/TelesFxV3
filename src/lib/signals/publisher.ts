@@ -95,10 +95,10 @@ export async function publishSignal(
         if (stopped) break;
       }
       if (transport.sendPhoto) {
-        const sent = await transport.sendPhoto(chatId, png, html, `${signal.public_id}.png`);
+        const sent = await transport.sendPhoto(chatId, png, html, `${signal.public_id}.png`, {channelPost:"signal"});
         await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
       } else {
-        const sent = await transport.sendMessage(chatId, html);
+        const sent = await transport.sendMessage(chatId, html, {channelPost:"signal"});
         await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
       }
       sentAny = true;

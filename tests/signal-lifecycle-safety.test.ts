@@ -73,7 +73,7 @@ describe("daily signal summary",()=>{
     expect(await maybeQueueDailySignalSummary(day)).toEqual({queued:1});
     expect(await maybeQueueDailySignalSummary(day)).toEqual({queued:0});
     const messages=await sql<{html:string}>("select payload->>'html' html from broadcast_jobs where payload->>'publicId'='2026-01-01'");
-    expect(messages[0].html).toContain("Wins: 1");
+    expect(messages[0].html).toContain("Wins:</td><td><code>1</code>");
     await setSetting("daily_signal_summary_enabled",false);
   });
 });

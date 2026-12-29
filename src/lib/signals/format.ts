@@ -1,65 +1,81 @@
 import { escapeHtml, formatPrice } from "@/lib/bot/format";
 import { formatAbsoluteTime } from "@/lib/format/time";
 import type { SignalRow } from "@/lib/signals/store";
+import type { VerifiedStats } from "@/lib/signals/stats";
+
+const label = (value:string)=>escapeHtml(value.replaceAll("_"," "));
+const side = (direction:SignalRow["direction"]) => direction==="LONG"?"BUY":"SELL";
+const code = (value:unknown) => `<code>${escapeHtml(String(value??"Unavailable"))}</code>`;
+const cell=(name:string,value:string)=>`<tr><td>${name}</td><td>${value}</td></tr>`;
+const table=(rows:string[])=>`<table>${rows.join("")}</table>`;
+const signed=(n:number)=> (n>0?"+":"")+n;
+const riskFooter="<footer>{e:risk_guard} Research signal only. No order placed or profit guaranteed.</footer>";
 
 export function formatSignalPost(input: {
   signal: SignalRow;
   targets: Array<{ index: number; price: number }>;
   brand?: string;
 }): string {
-  const signal = input.signal;
-  const tp = (index: number) => input.targets.find((target) => target.index === index)?.price ?? null;
-  const zone = signal.entry_zone_low && signal.entry_zone_high
-    ? `${formatPrice(Number(signal.entry_zone_low))} – ${formatPrice(Number(signal.entry_zone_high))}`
-    : formatPrice(Number(signal.entry));
+  const s=input.signal;
+  const dir=side(s.direction);
+  const zone=s.entry_zone_low&&s.entry_zone_high
+    ? `${formatPrice(Number(s.entry_zone_low))} – ${formatPrice(Number(s.entry_zone_high))}`
+    : formatPrice(Number(s.entry));
   return [
-    `<b>${escapeHtml(input.brand ?? "TELES FX V3")}</b>`,
-    `<b>XAUUSD · ${escapeHtml(signal.direction)}</b>`,
-    `ID <code>${escapeHtml(signal.public_id)}</code>`,
-    `Timeframe: ${escapeHtml(signal.timeframe)} · ${escapeHtml(signal.strategy_code)}`,
-    `Entry zone: <code>${zone}</code>`,
-    `Stop loss: <code>${formatPrice(Number(signal.stop_loss))}</code>`,
-    `TP1: <code>${formatPrice(tp(1))}</code>  TP2: <code>${formatPrice(tp(2))}</code>  TP3: <code>${formatPrice(tp(3))}</code>`,
-    `Reward/risk: <code>${signal.reward_risk ?? "unavailable"}</code>`,
-    signal.confidence ? `Confidence: <code>${signal.confidence}</code>` : null,
-    signal.invalidation ? `Invalidation: ${escapeHtml(signal.invalidation)}` : null,
-    signal.analysis_summary ? `\n${escapeHtml(signal.analysis_summary)}` : null,
-    `Data time: <code>${escapeHtml(formatAbsoluteTime(String(signal.data_timestamp)) ?? "time unavailable")}</code>`,
-    `Source: ${escapeHtml(signal.provider_code)}`,
-    "",
-    "Research signal only. Not an order and not a promise of profit.",
-  ].filter((line) => line !== null).join("\n");
+    `<h3>{e:new_signal} New gold signal</h3><p><b>{e:${s.direction==="LONG"?"buy":"sell"}} XAUUSD · ${dir}</b> · ${code(s.public_id)}<br>${label(s.timeframe)} · ${label(s.strategy_code)}</p>`,
+    table([cell("{e:gold} Entry zone",code(zone)),cell("{e:risk_guard} Stop loss",code(formatPrice(Number(s.stop_loss)))),
+      ...[1,2,3].map(i=>cell(`{e:tp} Take profit ${i}`,code(formatPrice(input.targets.find(t=>t.index===i)?.price)))),
+      cell("{e:stats} Reward / risk",code(s.reward_risk)), ...(s.confidence?[cell("{e:analysis} Confidence",code(s.confidence))]:[])]),
+    `<blockquote>{e:time} Waiting for the entry zone. Levels are monitored from recorded market candles.</blockquote>`,
+    s.analysis_summary||s.invalidation ? `<details><summary>{e:analysis} Setup breakdown</summary>${s.analysis_summary?`<p>${escapeHtml(s.analysis_summary)}</p>`:""}${s.invalidation?`<p><b>Invalidation:</b> ${escapeHtml(s.invalidation)}</p>`:""}</details>`:"",
+    `<footer>${escapeHtml(input.brand??"TELES FX V3")} · ${escapeHtml(formatAbsoluteTime(String(s.data_timestamp))??"Time unavailable")} · ${escapeHtml(s.provider_code)}</footer>`,riskFooter,
+  ].join("");
 }
-
+const eventCopy: Record<string,{icon:string;title:string;note:string}> = {
+  ACTIVE:{icon:"ok",title:"Entry activated",note:"The entry level was touched. Target and stop tracking is now active."},
+  TP1_HIT:{icon:"tp",title:"Take profit 1 reached",note:"First target recorded. Remaining targets are monitored."},
+  TP2_HIT:{icon:"tp",title:"Take profit 2 reached",note:"Second target recorded. Remaining target tracking continues."},
+  TP3_HIT:{icon:"tp_big",title:"Take profit 3 reached",note:"Final target recorded."},
+  STOP_LOSS_HIT:{icon:"sl",title:"Stop loss reached",note:"The recorded stop was touched. This research signal is closed."},
+  BREAK_EVEN:{icon:"breakeven",title:"Closed at break-even",note:"The entry-level stop was touched. No additional level gain or loss is recorded."},
+  CLOSED:{icon:"done",title:"Signal closed",note:"Lifecycle tracking is complete."},
+  EXPIRED:{icon:"time",title:"Signal expired",note:"The entry window closed without a recorded activation."},
+  INVALIDATED:{icon:"warning",title:"Setup invalidated",note:"The setup no longer meets its entry conditions."},
+  CANCELLED:{icon:"warning",title:"Signal cancelled",note:"Tracking was cancelled."},
+  AMBIGUOUS:{icon:"warning",title:"Outcome under review",note:"Candle order is uncertain. No win or loss is assigned."},
+};
 export function formatResultPost(input: {
-  signal: SignalRow;
-  status: string;
-  price: number | null;
-  eventKey?: string;
-  eventPips?: number;
-  eventR?: number | null;
-}): string {
-  const arm = input.eventKey?.startsWith("be-arm:");
-  const label = arm ? "STOP MOVED TO ENTRY · trade remains open" : input.status;
+  signal: SignalRow; status:string; price:number|null; eventKey?:string; eventPips?:number; eventR?:number|null;
+}):string {
+  const arm=input.eventKey?.startsWith("be-arm:");
+  const copy=arm?{icon:"risk_guard",title:"Stop moved to entry",note:"Break-even protection armed. The trade remains open; this is not a close."}:
+    eventCopy[input.status]??{icon:"info",title:label(input.status),note:"Recorded lifecycle update."};
+  const measure=!arm&&/^(TP[123]_HIT|STOP_LOSS_HIT|CLOSED|BREAK_EVEN)$/.test(input.status);
+  const pips=input.eventPips??(input.signal.pips==null?NaN:Number(input.signal.pips));
+  const r=input.eventR??(input.signal.r_multiple==null?null:Number(input.signal.r_multiple));
+  const rows=[cell("{e:gold} Entry",code(formatPrice(Number(input.signal.entry)))),cell(arm?"{e:risk_guard} New stop":"{e:gold} Recorded level",code(formatPrice(input.price)))];
+  if(measure&&Number.isFinite(pips))rows.push(cell("{e:stats} Recorded level pips:",code(signed(pips))));
+  if(measure&&r!==null&&Number.isFinite(r))rows.push(cell("{e:stats} R multiple",code(signed(r)+"R")));
   return [
-    `<b>TELES FX V3 · result</b>`,
-    `<code>${escapeHtml(input.signal.public_id)}</code> · ${escapeHtml(input.signal.direction)} · ${escapeHtml(label)}`,
-    `Entry <code>${formatPrice(Number(input.signal.entry))}</code>  Level <code>${formatPrice(input.price)}</code>`,
-    !arm && Number.isFinite(input.eventPips ?? (input.signal.pips == null ? NaN : Number(input.signal.pips))) ? `Recorded level pips: <code>${input.eventPips ?? input.signal.pips}</code>` : null,
-    !arm && (input.eventR ?? input.signal.r_multiple) != null ? `R: <code>${input.eventR ?? input.signal.r_multiple}</code>` : null,
-    "Outcome recorded from stored candles. Ambiguous prints stay under review.",
-  ].filter((line) => line !== null).join("\n");
+    `<h3>{e:${copy.icon}} ${copy.title}</h3><p><b>XAUUSD · ${side(input.signal.direction)}</b> · ${code(input.signal.public_id)}</p>`,
+    table(rows),`<blockquote>${escapeHtml(copy.note)}</blockquote>`,
+    "<footer>TELES FX V3 · Recorded candle levels, not account returns.</footer>",
+  ].join("");
 }
 
-export function formatApprovalCard(input: {
-  signal: SignalRow;
-  targets: Array<{ index: number; price: number }>;
-  reasons?: string[];
-}): string {
+export function formatDailySummary(day:string,stats:VerifiedStats):string {
   return [
-    "<b>Pending approval</b>",
-    formatSignalPost({ signal: input.signal, targets: input.targets }),
-    input.reasons?.length ? `Gate: ${escapeHtml(input.reasons.join("; "))}` : "Validation: APPROVED",
-    "Approve publishes only if publication is enabled and the gate still passes.",
-  ].join("\n");
+    `<h3>{e:stats} Daily signal summary</h3><p><b>TELES FX V3</b> · ${escapeHtml(day)} IST</p>`,
+    table([cell("{e:report} Decided",code(stats.decided)),cell("{e:ok} Wins:",code(stats.wins)),cell("{e:sl} Losses",code(stats.losses)),
+      cell("{e:breakeven} Break-even",code(stats.breakevens)),cell("{e:warning} Ambiguous",code(stats.ambiguous)),
+      cell("{e:stats} Win rate",code(stats.winRate===null?"No decided closes":stats.winRate+"%")),
+      cell("{e:profit} Net pips",code(stats.totalPips===null?"No verified P/L":signed(stats.totalPips)))]),
+    "<blockquote>Break-even and ambiguous records excluded from win rate. These are candle-based research outcomes, not account returns.</blockquote>",
+    "<footer>{e:risk_guard} Verified channel history only · TELES FX V3</footer>",
+  ].join("");
+}
+
+export function formatApprovalCard(input: {signal: SignalRow; targets:Array<{index:number;price:number}>;reasons?:string[]}):string {
+  return "<h3>{e:alert} Pending approval</h3>"+formatSignalPost({signal:input.signal,targets:input.targets})+
+    `<p>${input.reasons?.length?"Gate: "+escapeHtml(input.reasons.join("; ")):"Validation: APPROVED"}</p><footer>Approve publishes only if publication is enabled and the gate still passes.</footer>`;
 }
