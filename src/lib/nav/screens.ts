@@ -6,8 +6,9 @@ import { env, isOwnerAsync, type Timeframe } from "@/lib/config";
 import { sql, sqlOne } from "@/lib/db";
 import { fetchNews } from "@/lib/market/biquote";
 import { loadCalendarWeekView } from "@/lib/market/calendar";
-import { loadMarketMoodView } from "@/lib/market/mood";
+import { buildMoodScreenModel } from "@/lib/market/mood-screen";
 import { CHART_TIMEFRAMES, loadChartCaptionValues, loadMarketSnapshotView, type MarketSnapshotView } from "@/lib/market/views";
+import { loadPersonalStats, personalStatsCopyValues, personalStatsFallbackHtml } from "@/lib/me/personal-stats";
 import { notificationSettingsScreen } from "@/owner-panel/notifications";
 import { confirmedSwings, lastSwing, rangeBounds, structureBias } from "@/lib/analysis/structure";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
@@ -17,12 +18,13 @@ import { referralCodeFor, referralDeepLink } from "@/lib/referrals";
 import { enabledButtons, loadMenuConfig } from "@/lib/nav/config";
 import { PARENT } from "@/lib/nav/callbacks";
 import { loadDeskPrefs } from "@/lib/nav/prefs";
-import { progressLines } from "@/lib/nav/progress";
 import type { DeskScreen } from "@/lib/nav/types";
+import { computeLiveProgress, liveProgressCopyValues, liveProgressFallbackHtml } from "@/lib/signals/live-progress";
+import { rememberSignalScreen } from "@/lib/signals/live-refresh";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
+import { loadSignalSettings } from "@/lib/signals/settings";
 import { verifiedStats } from "@/lib/signals/stats";
 import { formatDeskTime } from "@/lib/time/display";
-import { marketStatusLabel } from "@/lib/market/status";
 import { formatGoldPrice } from "@/lib/format/price";
 import { displayPlanName } from "@/lib/bot/membership";
 
@@ -290,46 +292,60 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     "insert into signal_views (user_id, signal_id) values ($1,$2) on conflict (user_id, signal_id) do update set viewed_at = now()",
     [ctx.userId, signal.id],
   ).catch(() => undefined);
+  await rememberSignalScreen(ctx.telegramUserId, signal.public_id);
   const targets = await loadTargets(signal.id);
   const snapshot = await loadSnapshot();
+  const settings = await loadSignalSettings().catch(() => null);
   const entry = Number(signal.entry);
   const stop = Number(signal.stop_loss);
-  const tp = targets[0]?.price ?? entry;
+  const tp1 = targets.find((target) => target.index === 1)?.price ?? targets[0]?.price ?? entry;
+  const tp2 = targets.find((target) => target.index === 2)?.price ?? null;
+  const tp3 = targets.find((target) => target.index === 3)?.price ?? null;
   const price = snapshot?.raw.mid ?? entry;
   const direction = signal.direction === "SHORT" ? "SHORT" : "LONG";
+  const progress = computeLiveProgress({
+    direction,
+    entry,
+    stop,
+    tp1,
+    tp2,
+    tp3,
+    price,
+    status: signal.status,
+    pipSize: settings?.pipSize,
+  });
+  const progressValues = liveProgressCopyValues(progress);
   let photo: DeskScreen["photo"];
   try {
     photo = { buffer: await renderLiveCard("signal_new"), filename: "signal.png" };
   } catch {
     photo = undefined;
   }
+  const reward = signal.reward_risk && Number.isFinite(Number(signal.reward_risk))
+    ? `${Number(signal.reward_risk).toFixed(2)} R`
+    : "Reward to risk waits on these levels";
   const html = [
     `<h3>Signals › ${escapeText(signal.public_id)}</h3>`,
-    `<table bordered><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${formatPrice(tp)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
-    `<p>${progressLines({ direction, entry, stop, target: tp, price })}</p>`,
-    `<details><summary>1. Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes are stored with the signal when the engine records them.")}</p></details>`,
-    `<details><summary>2. Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, first target ${formatPrice(tp)}.</p></details>`,
-    `<details><summary>3. Risk plan</summary><p>Reward to risk on the stored levels is ${escapeText(signal.reward_risk ?? "being calculated")}. Size is your decision.</p></details>`,
-    `<details><summary>4. What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stored stop invalidates the idea.")}</p></details>`,
+    `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${formatPrice(tp1)}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
+    liveProgressFallbackHtml(progress),
+    `<details><summary>1. Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes land with the signal when the engine records them.")}</p></details>`,
+    `<details><summary>2. Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${formatPrice(tp1)}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
+    `<details><summary>3. Risk plan</summary><p>Reward to risk on these levels is ${escapeText(reward)}. Size is your decision.</p></details>`,
+    `<details><summary>4. What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stop invalidates the idea.")}</p></details>`,
     `<footer>Updated from the live quote. Refresh edits this same screen.</footer>`,
   ].join("");
   const detail = screen("signals.detail", html, [[{ text: "Refresh", callback_data: `sig:refresh:${signal.public_id}` }]], photo);
-  const tpAt = (index: number) => {
-    const target = targets.find((item) => item.index === index);
-    return target ? formatPrice(target.price) : "No further target";
-  };
   detail.values = {
     signal_id: signal.public_id,
     direction: direction === "SHORT" ? "SELL" : "BUY",
     entry: formatPrice(entry),
     sl: formatPrice(stop),
-    tp1: formatPrice(tp),
-    tp2: tpAt(2),
-    tp3: tpAt(3),
+    tp1: formatPrice(tp1),
     signal_status: signal.status.replace(/_/g, " ").toLowerCase(),
     status: signal.status.replace(/_/g, " ").toLowerCase(),
     price: formatPrice(price),
     updated_at: formatDeskTime(new Date()),
+    ...progressValues,
   };
   return detail;
 }
@@ -476,22 +492,9 @@ function tfRow(frames: string[], active?: string): CopyButton[] {
   }));
 }
 
-async function moodScreen(_ctx: ScreenContext): Promise<DeskScreen> {
-  const mood = await loadMarketMoodView();
-  const bias = [mood.trend.H1, mood.trend.H4, mood.trend.D1].every((value) => value === "unavailable")
-    ? "unavailable"
-    : `H1 ${mood.trend.H1} · H4 ${mood.trend.H4} · D1 ${mood.trend.D1}`;
-  const volatility = mood.volatility.label === "unavailable"
-    ? "unavailable"
-    : `${mood.volatility.label}${mood.volatility.atrLabel ? ` · ATR ${mood.volatility.atrLabel}` : ""}`;
-  const support = mood.levels?.s1 != null ? formatPrice(mood.levels.s1) : "unavailable";
-  const resistance = mood.levels?.r1 != null ? formatPrice(mood.levels.r1) : "unavailable";
-  const events = mood.nextHighImpactEvents.length
-    ? mood.nextHighImpactEvents.map((event) => `${escapeText(event.timeLabel)} · ${escapeText(event.name)}`).join("<br>")
-    : "No high-impact event is stored for the next stretch.";
-  const summary = mood.summary ? `<p>${escapeText(mood.summary)}</p>` : "";
-  const html = `<h3>Market › Mood</h3>${summary}<table bordered><tr><th>Session</th><td>${escapeText(mood.session)}</td></tr><tr><th>Status</th><td>${escapeText(mood.status === "unavailable" ? "unavailable" : marketStatusLabel(mood.status))}</td></tr><tr><th>Bias</th><td>${escapeText(bias)}</td></tr><tr><th>Volatility</th><td>${escapeText(volatility)}</td></tr><tr><th>Support</th><td>${escapeText(support)}</td></tr><tr><th>Resistance</th><td>${escapeText(resistance)}</td></tr></table><details><summary>Upcoming high-impact events</summary><p>${events}</p></details>`;
-  return screen("market.mood", html, [[{ text: "Refresh", callback_data: "mkt:mood" }]]);
+async function moodScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const model = await buildMoodScreenModel(String(ctx.telegramUserId));
+  return screen("market.mood", model.html, [[{ text: "Refresh", callback_data: "mkt:mood" }]], undefined, model.values);
 }
 
 async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -577,28 +580,14 @@ async function profileScreen(ctx: ScreenContext): Promise<DeskScreen> {
 }
 
 async function statsScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const viewed = await sqlOne<{ n: string }>("select count(*)::text as n from signal_views where user_id = $1", [ctx.userId]).catch(() => ({ n: "0" }));
-  const decided = await sql<{ outcome: string | null; status: string }>(
-    `select s.outcome, s.status from signal_views v join signals s on s.id = v.signal_id
-     where v.user_id = $1 and s.closed_at is not null order by s.closed_at desc`,
-    [ctx.userId],
-  ).catch(() => []);
-  const wins = decided.filter((row) => (row.outcome ?? row.status).toLowerCase().includes("tp") || row.status === "TP3_HIT").length;
-  const losses = decided.filter((row) => (row.outcome ?? row.status).toLowerCase().includes("stop") || row.status === "STOP_LOSS_HIT").length;
-  const decidedCount = wins + losses;
-  const winRate = decidedCount ? `${Math.round((wins / decidedCount) * 100)}%` : "Win rate waits for decided closes";
-  let streak = 0;
-  for (const row of decided) {
-    const win = (row.outcome ?? row.status).toLowerCase().includes("tp") || row.status === "TP3_HIT";
-    if (!win) break;
-    streak += 1;
-  }
-  const dash = await referralDashboard(ctx.userId).catch(() => null);
-  const earned = dash?.balances?.available ?? dash?.balances?.released ?? "0";
-  const html = `<h3>Me › Stats</h3><table bordered><tr><th>Signals viewed</th><td>${viewed?.n ?? "0"}</td></tr><tr><th>Win rate</th><td>${winRate}</td></tr><tr><th>Streak</th><td>${streak}</td></tr><tr><th>Referral earnings</th><td>${escapeText(String(earned))} Stars</td></tr></table><details><summary>How these numbers are counted</summary><p>Win rate uses only decided closed signals you opened. Earnings use stored commission rows.</p></details>`;
-  const stats = screen("me.stats", html, [[{ text: "Profile card", callback_data: "me:profile" }]]);
-  stats.values = { viewed_count: viewed?.n ?? "0", win_rate: winRate, streak_count: String(streak) };
-  return stats;
+  const prefs = await loadDeskPrefs(ctx.userId);
+  const stats = await loadPersonalStats(ctx.userId, prefs.timezone);
+  const values = personalStatsCopyValues(stats);
+  return screen("me.stats", personalStatsFallbackHtml(stats), [[{ text: "Profile card", callback_data: "me:profile" }]], undefined, {
+    ...values,
+    viewed_count: values.signals_seen,
+    streak_count: values.personal_wins,
+  });
 }
 
 async function referralsScreen(ctx: ScreenContext): Promise<DeskScreen> {

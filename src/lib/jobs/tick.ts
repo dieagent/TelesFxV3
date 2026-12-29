@@ -119,6 +119,15 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch (error) {
       monitor = { error: error instanceof Error ? error.message : "monitor_error" };
     }
+    let liveSignalScreens = 0;
+    try {
+      if (await resolveBotToken()) {
+        const { refreshOpenSignalScreens } = await import("@/lib/signals/live-refresh");
+        liveSignalScreens = await refreshOpenSignalScreens(getBot());
+      }
+    } catch {
+      liveSignalScreens = 0;
+    }
     const broadcast = await drainBroadcastQueue(transport);
     let marketOpenNotices = 0;
     try {
@@ -159,6 +168,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       alertsTriggered: triggered,
       engine,
       monitor,
+      liveSignalScreens,
       broadcast,
       marketOpenNotices,
       ownerLogSent: logSent,
