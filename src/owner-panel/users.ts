@@ -30,6 +30,30 @@ export async function grantUserVip(telegramUserId: number, actorTelegramId: numb
   const card = await loadUserCard(telegramUserId);
   if (!card) return { ok: false, message: "missing" };
   await grantVip({ userId: card.user_id, actorTelegramId });
+  try {
+    const { getBotAsync } = await import("@/lib/bot/bot");
+    const { grammyTelegram } = await import("@/lib/membership/telegram");
+    const { issueVipInvite } = await import("@/lib/membership/vip");
+    const bot = await getBotAsync();
+    const invite = await issueVipInvite({ api: grammyTelegram(bot.api), userId: card.user_id });
+    if (invite.link) {
+      const { sendRichDesk } = await import("@/copy/sendRich");
+      await sendRichDesk(bot, telegramUserId, {
+        situation: "payment.success",
+        chatId: telegramUserId,
+        values: { payment_id: "grant", invite_link: invite.link },
+        buttons: [
+          [{ text: "Open VIP invite", url: invite.link }],
+          [
+            { text: "Back", callback_data: "nav:back" },
+            { text: "Home", callback_data: "nav:home" },
+          ],
+        ],
+      });
+    }
+  } catch {
+    // Membership is granted even if the invite DM cannot be delivered yet.
+  }
   return { ok: true, message: "granted" };
 }
 

@@ -33,6 +33,11 @@ async function rememberDeskMessage(chatId: number, messageId: number): Promise<v
 }
 
 async function deleteQuiet(bot: Bot, chatId: number, messageId: number): Promise<void> {
+  const row = await sqlOne<{ protected_message_ids: number[] | null }>(
+    "select protected_message_ids from chat_nav_state where chat_id = $1",
+    [chatId],
+  ).catch(() => null);
+  if (row?.protected_message_ids?.includes(messageId)) return;
   await bot.api.deleteMessage(chatId, messageId).catch(() => undefined);
 }
 
@@ -76,6 +81,7 @@ export async function sendCopy(
     ...threadParams(ctx),
   });
   if (ctx.chat?.type === "private" && sentId) {
+    const receipt = key === "payment.success" || key === "vip.expired" || key === "vip.expiring";
     if (tapped && !invoice && tapped.message_id !== sentId) await deleteQuiet(bot, chatId, tapped.message_id);
     const state = await sqlOne<{ last_bot_message_id: number | null }>(
       "select last_bot_message_id from chat_nav_state where chat_id = $1",
@@ -84,7 +90,12 @@ export async function sendCopy(
     if (state?.last_bot_message_id && state.last_bot_message_id !== sentId && state.last_bot_message_id !== tapped?.message_id) {
       await deleteQuiet(bot, chatId, state.last_bot_message_id);
     }
-    await rememberDeskMessage(chatId, sentId);
+    if (receipt) {
+      const { protectChatMessage } = await import("@/lib/nav/present");
+      await protectChatMessage(chatId, sentId);
+    } else {
+      await rememberDeskMessage(chatId, sentId);
+    }
   }
 }
 

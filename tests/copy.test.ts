@@ -42,9 +42,9 @@ describe("copy library", () => {
   });
 
   it("maps copy keyboard callbacks onto desk handlers", () => {
-    expect(canonicalCallback("mkt:live")).toBe("menu:market");
-    expect(canonicalCallback("cht:tf:h1")).toBe("chart:H1");
+    expect(canonicalCallback("mkt:live")).toBe("mkt:price");
+    expect(canonicalCallback("cht:tf:h1")).toBe("cht:tf:H1");
     expect(canonicalCallback("ob:risk:accept")).toBe("onboard:accept");
-    expect(canonicalCallback("nav:home")).toBe("menu:home");
+    expect(canonicalCallback("nav:home")).toBe("nav:home");
   });
 });

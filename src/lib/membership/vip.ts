@@ -36,6 +36,16 @@ export async function issueVipInvite(input: {
     ? Number(membership.telegram_user_id)
     : await telegramIdForUser(input.userId);
 
+  const existing = await sqlOne<{ invite_link: string; expires_at: string | null }>(
+    `select invite_link, expires_at from telegram_invite_links
+     where user_id = $1 and revoked_at is null
+     order by id desc limit 1`,
+    [input.userId],
+  );
+  if (existing?.invite_link && (!existing.expires_at || new Date(existing.expires_at).getTime() > Date.now() + 60_000)) {
+    return { link: existing.invite_link };
+  }
+
   if (settings.vipAccessMode === "channel_subscription") {
     if (!planConfigured(settings) || settings.plan.starsPrice === null) {
       return { link: null, reason: "channel subscription price is not configured" };
@@ -63,18 +73,29 @@ export async function issueVipInvite(input: {
     return { link: created.invite_link };
   }
 
-  const expireDate = Math.floor(Date.now() / 1000) + 86_400;
+  const hoursRow = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'vip_invite_hours'");
+  const hours = typeof hoursRow?.value === "number" ? hoursRow.value : Number(hoursRow?.value ?? 24);
+  const expireDate = Math.floor(Date.now() / 1000) + Math.max(1, Number.isFinite(hours) ? hours : 24) * 3_600;
+  const accessMode = settings.vipAccessMode === "bot_invoice" ? "single_use" : "join_request";
   const created = await input.api.createChatInviteLink({
     chatId: settings.vipChannelId,
     name: `vip-${input.userId}`.slice(0, 32),
     expireDate,
-    createsJoinRequest: true,
+    memberLimit: accessMode === "single_use" ? 1 : undefined,
+    createsJoinRequest: accessMode !== "single_use",
   });
   await sql(
     `insert into telegram_invite_links (invite_link, chat_id, user_id, telegram_user_id, kind, expires_at)
-     values ($1,$2,$3,$4,'join_request',$5)
+     values ($1,$2,$3,$4,$5,$6)
      on conflict (invite_link) do nothing`,
-    [created.invite_link, Number(settings.vipChannelId) || null, input.userId, telegramUserId, new Date(expireDate * 1000).toISOString()],
+    [
+      created.invite_link,
+      Number(settings.vipChannelId) || null,
+      input.userId,
+      telegramUserId,
+      accessMode === "single_use" ? "single_use" : "join_request",
+      new Date(expireDate * 1000).toISOString(),
+    ],
   );
   await sql("update memberships set access_state = 'invite_issued', updated_at = now() where user_id = $1", [input.userId]);
   await emitEvent({
@@ -82,7 +103,7 @@ export async function issueVipInvite(input: {
     actorTelegramId: telegramUserId,
     entity: "user",
     entityId: input.userId,
-    payload: { kind: "join_request", link: created.invite_link },
+    payload: { kind: accessMode === "single_use" ? "single_use" : "join_request", link: created.invite_link },
   });
   return { link: created.invite_link };
 }
@@ -186,13 +207,30 @@ export async function removeVipAccess(input: {
 }): Promise<boolean> {
   const settings = await loadCommercialSettings();
   if (!settings.vipChannelId) return false;
-  await input.api.banChatMember(settings.vipChannelId, input.telegramUserId);
-  await input.api.unbanChatMember(settings.vipChannelId, input.telegramUserId, true);
-  await recordChannelEvent({
-    telegramUserId: input.telegramUserId,
-    chatId: settings.vipChannelId,
-    eventType: "removed",
-  });
+  const already = await sqlOne<{ id: string }>(
+    `select id::text from vip_channel_events
+     where telegram_user_id = $1 and event_type = 'removed' and created_at > now() - interval '2 days'
+     order by id desc limit 1`,
+    [input.telegramUserId],
+  );
+  try {
+    await input.api.banChatMember(settings.vipChannelId, input.telegramUserId);
+    await input.api.unbanChatMember(settings.vipChannelId, input.telegramUserId, true);
+  } catch (error) {
+    if (!already) throw error;
+  }
+  if (!already) {
+    await recordChannelEvent({
+      telegramUserId: input.telegramUserId,
+      chatId: settings.vipChannelId,
+      eventType: "removed",
+    });
+  }
+  await sql(
+    `update telegram_invite_links set revoked_at = coalesce(revoked_at, now())
+     where telegram_user_id = $1 and revoked_at is null`,
+    [input.telegramUserId],
+  );
   return true;
 }
 

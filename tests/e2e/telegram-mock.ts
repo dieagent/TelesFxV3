@@ -277,10 +277,20 @@ function mockResult(method: string, payload: Record<string, unknown>): unknown {
     case "getChat":
       return {
         id: Number(payload.chat_id),
-        type: Number(payload.chat_id) < 0 ? "supergroup" : "private",
+        type: Number(payload.chat_id) < 0 ? (String(payload.chat_id) === "-100400500" || String(payload.chat_id) === "-100111222" ? "channel" : "supergroup") : "private",
         title: "E2E chat",
         is_forum: true,
       };
+    case "getChatMember":
+      return {
+        status: "administrator",
+        can_invite_users: true,
+        can_restrict_members: true,
+        can_post_messages: true,
+        user: { id: Number(payload.user_id), is_bot: true, first_name: "Teles" },
+      };
+    case "getChatMemberCount":
+      return 4;
     case "getCustomEmojiStickers": {
       const ids = Array.isArray(payload.custom_emoji_ids) ? payload.custom_emoji_ids : [];
       return ids.map((id) => ({

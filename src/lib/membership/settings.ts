@@ -303,7 +303,7 @@ export async function loadCommercialSettings(): Promise<CommercialSettings> {
     commissionOnRenewals: pickBoolean(records, ["commission_on_renewals", "commissionOnRenewals"], true),
     vipAccessMode: accessMode === "channel_subscription" ? "channel_subscription" : "bot_invoice",
     billingMode: billingMode === "one_time" || durationDays !== 30 ? "one_time" : "subscription",
-    vipChannelId: env("VIP_CHANNEL_ID") || pickString(records, ["vip_channel_id", "vipChannelId"]) || "",
+    vipChannelId: pickString(records, ["vip_channel_id", "vipChannelId"]) || env("VIP_CHANNEL_ID") || "",
     labels,
   };
 }
