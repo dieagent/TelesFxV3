@@ -89,7 +89,7 @@ export async function buildV5Data(
 
 export function cardDimensions(kind: V5Kind, ratio: {width:number;height:number}, card: Record<string,unknown>) {
   const rows=Array.isArray(card.members)?card.members.length:0;
-  const height=kind==="leaderboard"?Math.max(510,350+Math.min(5,rows)*112):kind==="profile"||kind==="vip_member"?770:kind==="summary"?(Array.isArray(card.series)&&card.series.length>=2?930:770):kind==="milestone"?770:kind==="character"?850:ratio.height;
+  const height=kind==="leaderboard"?Math.max(520,380+Math.min(5,rows)*122):kind==="profile"?950:kind==="vip_member"?845:kind==="summary"?1030:kind==="milestone"?810:kind==="character"?1160:ratio.height;
   return {width:ratio.width,height};
 }
 
