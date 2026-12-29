@@ -9,7 +9,7 @@ import { monitorCandle } from "@/lib/signals/lifecycle";
 import { toMonitored } from "@/lib/signals/monitor";
 import { publishSignalUpdate } from "@/lib/signals/publisher";
 import { loadSignalSettings } from "@/lib/signals/settings";
-import { persistClosedMetrics, pipsFor } from "@/lib/signals/stats";
+import { persistClosedMetrics, pipsFor, pipSizeFor } from "@/lib/signals/stats";
 import {
   listPendingApprovals,
   loadOpenSignals,
@@ -17,11 +17,14 @@ import {
   loadSignalMessages,
   loadTargets,
   nextPublicId,
+  SELECT_SIGNAL,
   transitionSignal,
   type SignalRow,
 } from "@/lib/signals/store";
 import { sql, sqlOne, withTransaction } from "@/lib/db";
-import { formatPrice } from "@/lib/bot/format";
+import { fetchMarketQuote } from "@/lib/market/feed";
+import { marketPrice, marketSpec } from "@/lib/market/instruments";
+import { tradePlan } from "@/lib/signals/profit";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 import type { SignalDraftState } from "@/owner-panel/session";
 import type { Timeframe } from "@/lib/config";
@@ -77,7 +80,7 @@ export async function saveManualSignal(draft: SignalDraftState, actorTelegramId:
         analysis_summary, commentary_source, provider_code, data_timestamp, expires_at,
         confidence, reason_codes, source_evidence
      ) values ($1,null,$2,'owner_manual',$3,'M15','PENDING_APPROVAL',$4,$4,$4,$5,$5,$6,$7,$8,'owner','owner',now(),$9,null,$10::jsonb,$11::jsonb)
-     returning *`,
+     returning *, 'XAUUSD' as symbol`,
     [
       publicId,
       instrument.id,
@@ -89,7 +92,7 @@ export async function saveManualSignal(draft: SignalDraftState, actorTelegramId:
       "Owner-created XAUUSD signal. Levels were entered in the owner panel.",
       expiresAt,
       JSON.stringify(["OWNER_MANUAL"]),
-      JSON.stringify({ actorTelegramId }),
+      JSON.stringify({ actorTelegramId, trade: await tradePlan("XAUUSD", null) }),
     ],
   );
   if (!signal) throw new Error("failed to create signal");
@@ -108,10 +111,11 @@ export async function saveManualSignal(draft: SignalDraftState, actorTelegramId:
   return signal;
 }
 
-export async function renderSignalPreview(draft: SignalDraftState): Promise<{ html: string; photo?: Buffer }> {
+export async function renderSignalPreview(draft: SignalDraftState, symbol = "XAUUSD"): Promise<{ html: string; photo?: Buffer }> {
   const html = formatSignalPost({
     signal: {
       public_id: draft.publicId ?? "DRAFT",
+      symbol,
       direction: draft.direction ?? "LONG",
       timeframe: "M15",
       strategy_code: "owner_manual",
@@ -132,10 +136,10 @@ export async function renderSignalPreview(draft: SignalDraftState): Promise<{ ht
     ].filter((row): row is { index: number; price: number } => row !== null),
   });
   try {
-    const candles = await loadStoredCandles("M15", 80);
+    const candles = await loadStoredCandles("M15", 80, undefined, symbol);
     if (candles.length >= 2 && draft.entry && draft.stopLoss) {
       const photo = await renderCandleChart({
-        symbol: "XAUUSD",
+        symbol,
         timeframe: "M15" as Timeframe,
         provider: candles[0]?.provider ?? "stored",
         candles,
@@ -165,7 +169,7 @@ export async function openSignals() {
 }
 
 export async function historySignals(limit = 8) {
-  return sql<SignalRow>("select * from signals order by id desc limit $1", [limit]);
+  return sql<SignalRow>(`${SELECT_SIGNAL} order by signals.id desc limit $1`, [limit]);
 }
 
 export async function signalDetail(publicId: string) {
@@ -198,14 +202,14 @@ async function levelTouched(signal: SignalRow, now: Date): Promise<boolean> {
   if (!cursor) return false;
   const settings = await loadSignalSettings();
   const monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1);
-  const candles = (await loadStoredCandles("M15", 20)).filter((candle) => Date.parse(candle.openTime) > cursor);
+  const candles = (await loadStoredCandles("M15", 20, undefined, signal.symbol)).filter((candle) => Date.parse(candle.openTime) > cursor);
   return candles.some((candle) => monitorCandle(monitored, candle, now).length > 0);
 }
 
 export async function closeFromPanel(
   publicId: string,
   actor: number,
-  readQuote: () => Promise<{ mid: number; live: boolean } | null> = liveQuote,
+  readQuote: (symbol?: string) => Promise<{ mid: number; live: boolean } | null> = liveQuote,
 ): Promise<{ ok: boolean; message: string }> {
   const signal = await loadSignalByPublicId(publicId);
   if (!signal) return { ok: false, message: "Signal not found." };
@@ -227,8 +231,8 @@ export async function closeFromPanel(
   }
 
   // The result has to be a real price. Without one the signal stays open.
-  const quote = await readQuote();
-  if (!quote?.live) return { ok: false, message: "There is no live gold price right now, so the result cannot be recorded. Try again when the market is open." };
+  const quote = await readQuote(signal.symbol);
+  if (!quote?.live) return { ok: false, message: `There is no live ${marketSpec(signal.symbol).name} price right now, so the result cannot be recorded. Try again when the market is open.` };
   if (await levelTouched(signal, new Date())) {
     return { ok: false, message: "A target or the stop was touched in the latest candle. The desk will record that result in a few minutes." };
   }
@@ -240,15 +244,19 @@ export async function closeFromPanel(
     return announceClose(signal, "CLOSED", quote.mid, key);
   });
   const settings = await loadSignalSettings();
-  const pips = pipsFor(signal.direction, entry, quote.mid, settings.pipSize);
+  const pips = pipsFor(signal.direction, entry, quote.mid, pipSizeFor(signal.symbol, settings.pipSize));
   return {
     ok: true,
-    message: `Closed ${publicId} at ${formatPrice(quote.mid)} (${pips > 0 ? "+" : ""}${pips} pips).${posted ? " The channel will be told." : " Nothing was posted."}`,
+    message: `Closed ${publicId} at ${marketPrice(quote.mid, signal.symbol)} (${pips > 0 ? "+" : ""}${pips} pips).${posted ? " The channel will be told." : " Nothing was posted."}`,
   };
 }
 
-async function liveQuote(): Promise<{ mid: number; live: boolean } | null> {
+async function liveQuote(symbol = "XAUUSD"): Promise<{ mid: number; live: boolean } | null> {
   try {
+    if (symbol !== "XAUUSD") {
+      const { quote, live, disagreement } = await fetchMarketQuote(marketSpec(symbol));
+      return { mid: quote.mid, live: live && !disagreement };
+    }
     const loaded = await loadQuote();
     return { mid: loaded.quote.mid, live: !loaded.stale && !loaded.disagreement };
   } catch {

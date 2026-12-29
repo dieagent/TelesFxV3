@@ -1,36 +1,14 @@
 import type { Bot } from "grammy";
 import { isOwnerAsync } from "@/lib/config";
-import { storedChatId } from "@/lib/owner-ids";
 import { setSetting } from "@/lib/signals/settings";
-import { channelEmojiMode, countCustomEmoji, forwardToChannel } from "@/lib/telegram/channel-forward";
-import { prepareChannelPost } from "@/lib/telegram/channel-ui";
-import { safeErrorMessage } from "@/lib/telegram/redact";
-
-const TEST_POST = "<h3>{e:new_signal} Channel test</h3><p>{e:ok} Checking how this channel shows emoji. This is not a signal.</p>";
-
-/** Sends exactly one post, only when the owner asks for it, and reports what Telegram kept. */
-async function sendTest(bot: Bot): Promise<string> {
-  const channelId = Number((await storedChatId("signal_channel_id")) || process.env.SIGNAL_CHANNEL_ID || 0);
-  if (!channelId) return "No signal channel is set.";
-  let kept = 0;
-  try {
-    const { blocks } = await prepareChannelPost(TEST_POST, "signal");
-    const id = await forwardToChannel(bot, channelId, blocks, (sent) => { kept = countCustomEmoji(sent); });
-    if (id === null) return "The test did not reach the channel. The reason is in the owner log.";
-    return kept
-      ? `Test posted. Telegram kept ${kept} premium emoji. Check it in the channel, then send /channelemoji on to use this for every channel post.`
-      : "Test posted, but Telegram returned no premium emoji.";
-  } catch (error) {
-    return `No clear answer from Telegram, so check the channel before testing again. ${safeErrorMessage(error)}`;
-  }
-}
+import { channelEmojiMode } from "@/lib/telegram/channel-forward";
 
 export function registerChannelEmojiCommand(bot: Bot): void {
   bot.command("channelemoji", async (ctx) => {
     if (ctx.chat.type !== "private" || !await isOwnerAsync(ctx.from?.id)) return;
     const action = ctx.match.toString().trim().toLowerCase();
     if (action === "test") {
-      await ctx.reply(await sendTest(bot));
+      await ctx.reply("Test posts in the channels are switched off, as you asked. Nothing was posted.");
       return;
     }
     if (action === "on" || action === "off") {
@@ -41,6 +19,6 @@ export function registerChannelEmojiCommand(bot: Bot): void {
       return;
     }
     const mode = await channelEmojiMode();
-    await ctx.reply(`Channel premium emoji: ${mode === "forward" ? "on" : "off"}.\n/channelemoji test posts one test in the channel.\n/channelemoji on or /channelemoji off changes it.`);
+    await ctx.reply(`Channel premium emoji: ${mode === "forward" ? "on" : "off"}.\n/channelemoji on or /channelemoji off changes it.`);
   });
 }

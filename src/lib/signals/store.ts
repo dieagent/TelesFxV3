@@ -34,6 +34,8 @@ export type SignalRow = {
   exit_price: string | null;
   pips: string | null;
   r_multiple: string | null;
+  symbol?: string;
+  source_evidence?: Record<string, unknown> | null;
 };
 
 export type ProposalRow = {
@@ -60,8 +62,11 @@ export type ProposalRow = {
   data_timestamp: string | null;
 };
 
-async function instrumentId(): Promise<string> {
-  const row = await sqlOne<{ id: string }>("select id from instruments where symbol = 'XAUUSD'");
+/** Every signal row carries the market it belongs to. */
+export const SELECT_SIGNAL = "select signals.*, instruments.symbol from signals join instruments on instruments.id = signals.instrument_id";
+
+async function instrumentId(symbol = "XAUUSD"): Promise<string> {
+  const row = await sqlOne<{ id: string }>("select id from instruments where symbol = $1", [symbol]);
   if (!row) throw new Error("instrument missing");
   return row.id;
 }
@@ -82,8 +87,9 @@ export async function insertAnalysisRun(input: {
   status: string;
   evidence: unknown;
   dataCutoff: string | null;
+  symbol?: string;
 }): Promise<string> {
-  const instrument = await instrumentId();
+  const instrument = await instrumentId(input.symbol);
   const provider = await sqlOne<{ id: string }>("select id from market_data_providers where code = $1", [input.providerCode]);
   const row = await sqlOne<{ id: string }>(
     `insert into analysis_runs (instrument_id, provider_id, status, evidence, data_cutoff, finished_at)
@@ -110,8 +116,9 @@ export async function insertProposal(input: {
   commentarySource: string;
   providerCode: string;
   dataTimestamp: string;
+  symbol?: string;
 }): Promise<string> {
-  const instrument = await instrumentId();
+  const instrument = await instrumentId(input.symbol);
   const row = await sqlOne<{ id: string }>(
     `insert into signal_proposals (
         analysis_run_id, strategy_code, instrument_id, direction, entry, stop_loss, tp1, tp2, tp3,
@@ -158,8 +165,9 @@ export async function createSignalFromProposal(input: {
   providerCode: string;
   dataTimestamp: string;
   expiresAt: string;
+  symbol?: string;
 }): Promise<SignalRow> {
-  const instrument = await instrumentId();
+  const instrument = await instrumentId(input.symbol);
   const publicId = await nextPublicId();
   const row = await sqlOne<SignalRow>(
     `insert into signals (
@@ -168,7 +176,7 @@ export async function createSignalFromProposal(input: {
         analysis_summary, commentary_source, provider_code, data_timestamp, expires_at,
         confidence, reason_codes, source_evidence
      ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20::jsonb,$21::jsonb)
-     returning *`,
+     returning *, (select symbol from instruments where id = instrument_id) as symbol`,
     [
       publicId,
       input.proposalId,
@@ -249,26 +257,26 @@ export async function transitionSignal(
 }
 
 export async function loadSignalByPublicId(publicId: string): Promise<SignalRow | null> {
-  return sqlOne<SignalRow>("select * from signals where public_id = $1", [publicId]);
+  return sqlOne<SignalRow>(`${SELECT_SIGNAL} where public_id = $1`, [publicId]);
 }
 
 export async function loadSignalById(id: string): Promise<SignalRow | null> {
-  return sqlOne<SignalRow>("select * from signals where id = $1", [id]);
+  return sqlOne<SignalRow>(`${SELECT_SIGNAL} where signals.id = $1`, [id]);
 }
 
 export async function loadOpenSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
-    `select * from signals
-     where closed_at is null and status in ('DRAFT','VALIDATING','PENDING_APPROVAL','PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
-     order by id asc`,
+    `${SELECT_SIGNAL}
+     where closed_at is null and (published_at is not null or expires_at is null or expires_at > now()) and status in ('DRAFT','VALIDATING','PENDING_APPROVAL','PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
+     order by signals.id asc`,
   );
 }
 
 export async function loadMonitorableSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
-    `select * from signals
+    `${SELECT_SIGNAL}
      where closed_at is null and published_at is not null and status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
-     order by id asc`,
+     order by signals.id asc`,
   );
 }
 
@@ -289,7 +297,7 @@ export async function loadProposal(id: string): Promise<ProposalRow | null> {
 }
 
 export async function listPendingApprovals(): Promise<SignalRow[]> {
-  return sql<SignalRow>("select * from signals where status = 'PENDING_APPROVAL' order by id desc limit 10");
+  return sql<SignalRow>(`${SELECT_SIGNAL} where status = 'PENDING_APPROVAL' order by signals.id desc limit 10`);
 }
 
 export async function updateSignalLevels(signalId: string, levels: {
@@ -320,8 +328,9 @@ export async function saveChartArtifact(input: {
   candleTo: string;
   candleCount: number;
   sha256: string;
+  symbol?: string;
 }): Promise<void> {
-  const instrument = await instrumentId();
+  const instrument = await instrumentId(input.symbol);
   await sql(
     `insert into signal_chart_artifacts
       (signal_id, instrument_id, timeframe, provider_code, candle_from, candle_to, candle_count, sha256)

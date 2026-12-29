@@ -116,3 +116,11 @@ The automated tests pass, but **the real Telegram rendering is bad**. Verify vis
 - Cards: `src/lib/cards/**`, `src/app/api/cards/*`, `card_templates` table, `/cardedit` `/cardpreview` `/cardsave`.
 - Owner panel: `src/owner-panel/**`. Jobs: `src/lib/jobs/tick.ts`.
 - Docs: `docs/01–13*.md`, `docs/OWNER_GUIDE.md`.
+
+## Multi-market release (30 Dec 2026)
+
+- Markets live in `src/lib/market/instruments.ts`. The owner starts both channels in /panel > Markets; until then only gold runs, as before.
+- `src/lib/jobs/markets.ts` handles every market except gold: one quote per tick, one analysis per closed M5 candle.
+- Profit per signal (`src/lib/signals/profit.ts`) is calculated from recorded levels and is not a real account.
+- Session cards and news alerts: `src/notifications/channel-alerts.ts`. The Pause button stops them too.
+- No test or sample text goes to a channel (`assertRealPost`). The only exception is the owner's single VIP test round.

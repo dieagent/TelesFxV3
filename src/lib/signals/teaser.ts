@@ -1,16 +1,17 @@
 import { escapeHtml } from "@/lib/bot/format";
+import { marketSpec } from "@/lib/market/instruments";
 import { sampleBuilt } from "@/lib/cards/v5-render";
 import { renderGlass } from "@/lib/cards/v7-glass";
 import type { SignalRow } from "@/lib/signals/store";
 
-type TeaserSignal = Pick<SignalRow, "public_id" | "timeframe" | "reward_risk">;
+type TeaserSignal = Pick<SignalRow, "public_id" | "timeframe" | "reward_risk" | "symbol">;
 
 /** Never contains the side, entry, stop or target prices: only facts that do not reveal the trade. */
 export function formatTeaserPost(signal: TeaserSignal, targetCount: number): string {
   const row = (name: string, value: string) => `<tr><td>${name}</td><td>${value}</td></tr>`;
   const reward = Number(signal.reward_risk);
   return [
-    `<h3>{e:vip} New VIP gold signal</h3><p><b>XAUUSD</b> · <code>${escapeHtml(signal.public_id)}</code> · ${escapeHtml(signal.timeframe || "M15")}</p>`,
+    `<h3>{e:vip} New VIP ${escapeHtml(marketSpec(signal.symbol).name)} signal</h3><p><b>${marketSpec(signal.symbol).symbol}</b> · <code>${escapeHtml(signal.public_id)}</code> · ${escapeHtml(signal.timeframe || "M15")}</p>`,
     "<table>",
     row("{e:new_signal} Side", "VIP only"),
     row("{e:gold} Entry zone", "VIP only"),
@@ -29,7 +30,7 @@ export async function renderTeaserCard(signal: TeaserSignal, targetCount: number
   return renderGlass({
     card: {
       id: "signal_teaser",
-      symbol: "XAUUSD",
+      symbol: marketSpec(signal.symbol).symbol,
       signalId: signal.public_id,
       timeframe: signal.timeframe || "M15",
       targetCount,

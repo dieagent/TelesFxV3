@@ -1,8 +1,12 @@
-import { sql } from "@/lib/db";
+import { sql, sqlOne } from "@/lib/db";
+import { enqueueOwnerLog } from "@/lib/owner-log";
+import { marketPrice, marketSpec } from "@/lib/market/instruments";
+import { money, recordTradeResult } from "@/lib/signals/profit";
 import { loadSignalSettings } from "@/lib/signals/settings";
 
 export type ClosedSignalStat = {
   publicId: string;
+  symbol?: string;
   strategyCode: string;
   direction: "LONG" | "SHORT";
   status: string;
@@ -92,6 +96,7 @@ export function summarizeClosedSignals(rows: ClosedSignalStat[]): VerifiedStats 
 export async function loadClosedSignalStats(sinceIso?: string): Promise<ClosedSignalStat[]> {
   const rows = await sql<{
     public_id: string;
+    symbol: string;
     strategy_code: string;
     direction: "LONG" | "SHORT";
     status: string;
@@ -104,7 +109,7 @@ export async function loadClosedSignalStats(sinceIso?: string): Promise<ClosedSi
     stop_loss: string;
     original_stop_loss: string | null;
   }>(
-    `select public_id, strategy_code, direction, status, outcome, entry::text, exit_price::text, pips::text,
+    `select public_id, (select symbol from instruments where id = signals.instrument_id) as symbol, strategy_code, direction, status, outcome, entry::text, exit_price::text, pips::text,
             r_multiple::text, closed_at, stop_loss::text, original_stop_loss::text
      from signals
      where closed_at is not null and status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN','AMBIGUOUS')
@@ -119,17 +124,23 @@ export async function loadClosedSignalStats(sinceIso?: string): Promise<ClosedSi
     const stop = Number(row.original_stop_loss ?? row.stop_loss);
     return {
       publicId: row.public_id,
+      symbol: row.symbol,
       strategyCode: row.strategy_code,
       direction: row.direction,
       status: row.status,
       outcome: row.outcome,
       entry,
       exitPrice: exit,
-      pips: row.pips !== null ? Number(row.pips) : exit === null ? null : pipsFor(row.direction, entry, exit, settings.pipSize),
+      pips: row.pips !== null ? Number(row.pips) : exit === null ? null : pipsFor(row.direction, entry, exit, pipSizeFor(row.symbol, settings.pipSize)),
       rMultiple: row.r_multiple !== null ? Number(row.r_multiple) : exit === null ? null : rMultipleFor(row.direction, entry, stop, exit),
       closedAt: row.closed_at,
     };
   });
+}
+
+/** Gold keeps the owner's stored pip size; every other market has its own. */
+export function pipSizeFor(symbol: string | null | undefined, goldPip: number): number {
+  return !symbol || symbol === "XAUUSD" ? goldPip : marketSpec(symbol).pip;
 }
 
 export async function verifiedStats(sinceIso?: string): Promise<VerifiedStats> {
@@ -138,7 +149,9 @@ export async function verifiedStats(sinceIso?: string): Promise<VerifiedStats> {
 
 export async function persistClosedMetrics(signalId: string, direction: "LONG" | "SHORT", entry: number, stop: number, exit: number, status: string): Promise<void> {
   const settings = await loadSignalSettings();
-  const pips = pipsFor(direction, entry, exit, settings.pipSize);
+  const signal = await sqlOne<{ public_id: string; symbol: string }>(
+    "select s.public_id, i.symbol from signals s join instruments i on i.id = s.instrument_id where s.id = $1", [signalId]);
+  const pips = pipsFor(direction, entry, exit, pipSizeFor(signal?.symbol, settings.pipSize));
   const rMultiple = rMultipleFor(direction, entry, stop, exit);
   const outcome = classifyOutcome(status, rMultiple);
   await sql(
@@ -146,4 +159,8 @@ export async function persistClosedMetrics(signalId: string, direction: "LONG" |
      where id = $1`,
     [signalId, exit, pips, rMultiple, outcome],
   );
+  const trade = await recordTradeResult(signalId, direction, entry, exit);
+  if (signal && trade) {
+    await enqueueOwnerLog("signals", `${signal.public_id} ${signal.symbol} ${direction === "LONG" ? "BUY" : "SELL"} ended: ${outcome}, ${pips > 0 ? "+" : ""}${pips} pips. Entry ${marketPrice(entry, signal.symbol)}, exit ${marketPrice(exit, signal.symbol)}. Calculated for ${trade.lots} lot after spread: ${money(trade.net)}. Not from a real account.`);
+  }
 }

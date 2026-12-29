@@ -16,7 +16,8 @@ const clean=(v:unknown,f="")=>cleanCardText(v,f);
 const num=(v:unknown):number|null=>v===null||v===undefined||v===""||typeof v==="boolean"||!Number.isFinite(Number(v))?null:Number(v);
 const rows=(v:unknown):Card[]=>Array.isArray(v)?v.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)) as Card[]:[];
 const numbers=(v:unknown):number[]=>Array.isArray(v)?v.map(num).filter((x):x is number=>x!==null):[];
-const fixed=(v:unknown)=>num(v)===null?"Unavailable":Number(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+const places=(v:unknown)=>{const d=num(v);return d!==null&&d>=0&&d<=6?d:2;};
+const fixed=(v:unknown,d:unknown=2)=>num(v)===null?"Unavailable":Number(v).toLocaleString("en-US",{minimumFractionDigits:places(d),maximumFractionDigits:places(d),useGrouping:false});
 const marketPrice=(v:unknown)=>num(v)===null?"Unavailable":Number(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
 const signed=(v:unknown)=>num(v)===null?clean(v,"Unavailable"):Number(v).toLocaleString("en-US",{signDisplay:"exceptZero",maximumFractionDigits:1});
 const esc=(v:unknown)=>String(v??"").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]!));
@@ -89,12 +90,12 @@ function candles(card:Card,x:number,y:number,w:number,h:number){
  .filter((c):c is {o:number;h:number;l:number;c:number;t:string}=>c.o!==null&&c.h!==null&&c.l!==null&&c.c!==null&&c.h>=Math.max(c.o,c.c)&&c.l<=Math.min(c.o,c.c));
  if(b.length<2)return txt(x+w/2,y+h/2,"Verified chart unavailable",24,"middle");
  const cur=num(card.price)??b.at(-1)!.c;
- const hi=Math.max(cur,...b.map(a=>a.h)),lo=Math.min(cur,...b.map(a=>a.l)),pad=Math.max((hi-lo)*.12,.1),max=hi+pad,min=lo-pad;
+ const hi=Math.max(cur,...b.map(a=>a.h)),lo=Math.min(cur,...b.map(a=>a.l)),d=places(card.digits),pad=Math.max((hi-lo)*.12,d>2?5*10**-d:.1),max=hi+pad,min=lo-pad;
  const pw=w-115,ph=h-32,step=pw/b.length,cy=(v:number)=>y+ph-(v-min)/(max-min)*ph;
  let s="";
- for(let i=0;i<4;i++){const yy=y+ph*i/3,price=max-(max-min)*i/3;s+=rule(x,yy,x+pw,yy,.095)+tx(x+pw+15,yy+7,price.toFixed(2),17,mute,400);}
+ for(let i=0;i<4;i++){const yy=y+ph*i/3,price=max-(max-min)*i/3;s+=rule(x,yy,x+pw,yy,.095)+tx(x+pw+15,yy+7,price.toFixed(d),17,mute,400);}
  b.forEach((v,i)=>{const cx=x+step*(i+.5),up=v.c>=v.o,color=up?green:red,bw=Math.max(2,Math.min(16,step*.56)),top=cy(Math.max(v.c,v.o)),height=Math.max(2,Math.abs(cy(v.c)-cy(v.o)));s+=`<path d="M${cx} ${cy(v.h)}V${cy(v.l)}" stroke="${color}" stroke-width="1.4" opacity=".82"/><rect x="${cx-bw/2}" y="${top}" width="${bw}" height="${height}" rx="2" fill="${color}"/>`;});
- const current=cy(cur);s+=`<path d="M${x} ${current}H${x+pw}" stroke="#D3E8DC" stroke-opacity=".54" stroke-dasharray="4 6"/><rect x="${x+pw+6}" y="${current-15}" width="108" height="30" rx="9" fill="#A7E9C7"/>`+tx(x+pw+60,current+7,cur.toFixed(2),17,"#0A2116",700,"middle");
+ const current=cy(cur);s+=`<path d="M${x} ${current}H${x+pw}" stroke="#D3E8DC" stroke-opacity=".54" stroke-dasharray="4 6"/><rect x="${x+pw+6}" y="${current-15}" width="108" height="30" rx="9" fill="#A7E9C7"/>`+tx(x+pw+60,current+7,cur.toFixed(d),17,"#0A2116",700,"middle");
  for(const i of [...new Set([0,Math.floor((b.length-1)/2),b.length-1])]){
   const d=Date.parse(b[i].t);if(!Number.isFinite(d))continue;
   const t=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"Asia/Kolkata"}).format(new Date(d));
@@ -124,7 +125,7 @@ function statsBlock(stats:Card[],x:number,y:number,w:number,h:number,cols:number
 }
 function result(props:GlassProps){const {card:c,width:w,height:h}=props;const loss=c.id==="signal_sl",a=loss?red:green,p=num(c.pips);const status=clean(c.targetLabel,loss?"Stop hit":"Target hit");const main=p===null?"Unavailable":(p===0?"":loss?"−":"+")+Math.abs(p).toLocaleString("en-US",{maximumFractionDigits:1});
 let s=glass(42,98,w-84,h-177,46,"frost")+stamp(78,131,status,240,a)+tx(80,234,clean(c.symbol,"XAUUSD")+" · "+clean(c.side),26,silver,500)+tx(75,410,main,166,a,600,"start",-9,w-235)+tx(w-77,411,"PIPS",33,silver,600,"end",1);
-s+=rule(79,456,w-79,456,.18)+txt(80,497,clean(c.entryLabel,"ENTRY"))+tx(80,558,fixed(c.entry),48,ink,600)+txt(w*.52,497,clean(c.exitLabel,"EXIT"))+tx(w*.52,558,fixed(c.exit),48,a,600);
+s+=rule(79,456,w-79,456,.18)+txt(80,497,clean(c.entryLabel,"ENTRY"))+tx(80,558,fixed(c.entry,c.digits),48,ink,600)+txt(w*.52,497,clean(c.exitLabel,"EXIT"))+tx(w*.52,558,fixed(c.exit,c.digits),48,a,600);
 return frame(props,clean(c.heading,loss?"Signal result · SL":"Signal result · TP"),clean(c.signalId)+" · "+clean(c.timestamp),s,a,true);}
 function signal(props:GlassProps){const {card:c,width:w}=props;const buy=String(c.side).toUpperCase()==="BUY",a=buy?green:red;
 const start=clean(c.status,"Pending"),targets=numbers(c.targets).slice(0,3),lo=num(c.entryLow),hi=num(c.entryHigh),stop=num(c.stopLoss);
@@ -132,9 +133,9 @@ const risk=lo!==null&&hi!==null&&stop!==null?Math.abs((lo+hi)/2-stop):0,rr=risk&
 let s=tx(42,125,clean(c.symbol,"XAUUSD"),55,ink,600,"start",-2)+stamp(317,88,buy?"BUY":"SELL",118,a)+tx(w-42,117,start,22,silver,500,"end",0,280);
 s+=glass(42,156,746,443,36)+txt(66,192,clean((c.labels as Card)?.chart,"Market chart"),21)+candles(c,66,226,694,309)+txt(66,575,rr!==null?"Risk / reward 1:"+rr.toFixed(1):"",20);
 if(num(c.confidence)!==null)s+=tx(760,575,"Score "+clean(c.confidence)+"%",20,silver,500,"end");
-s+=glass(808,156,w-850,443,36,"glassGreen")+txt(835,192,clean(c.entryLabel,"Entry zone"),20)+tx(833,242,lo===null||hi===null?"Unavailable":fixed(lo)+" – "+fixed(hi),37,ink,600,"start",-1,w-908);
-targets.forEach((t,i)=>{const yy=286+i*63;s+=rule(834,yy-16,w-69,yy-16,.12)+tx(835,yy+15,"TP"+(i+1),23,green,600)+tx(w-70,yy+16,fixed(t),32,ink,600,"end");});
-s+=rule(834,487,w-70,487,.14)+txt(835,520,"STOP LOSS",20)+tx(w-70,557,fixed(stop),37,red,600,"end");
+s+=glass(808,156,w-850,443,36,"glassGreen")+txt(835,192,clean(c.entryLabel,"Entry zone"),20)+tx(833,242,lo===null||hi===null?"Unavailable":fixed(lo,c.digits)+" – "+fixed(hi,c.digits),37,ink,600,"start",-1,w-908);
+targets.forEach((t,i)=>{const yy=286+i*63;s+=rule(834,yy-16,w-69,yy-16,.12)+tx(835,yy+15,"TP"+(i+1),23,green,600)+tx(w-70,yy+16,fixed(t,c.digits),32,ink,600,"end");});
+s+=rule(834,487,w-70,487,.14)+txt(835,520,"STOP LOSS",20)+tx(w-70,557,fixed(stop,c.digits),37,red,600,"end");
 return frame(props,"New signal",clean(c.signalId)+" · "+clean(c.session),s,a,true);}
 function live(props:GlassProps){const {card:c,width:w}=props;const p=num(c.price),prev=num(c.previousClose),pct=p!==null&&prev!==null&&prev>0?100*(p-prev)/prev:null,a=pct!==null&&pct<0?red:green;
 let s=txt(42,118,clean(c.symbol,"XAUUSD")+" · Gold",23)+tx(38,228,p===null?"Unavailable":"$"+marketPrice(p),113,ink,600,"start",-6,w*.58)+tx(43,266,pct===null?"":(pct>=0?"+":"")+pct.toFixed(2)+"% over visible H1 bars",24,a,500);
@@ -205,9 +206,34 @@ if(bars.length){const inner=bh-92,y0=top+62,hi=Math.max(0,...bars),lo=Math.min(0
 }else s+=txt(w/2,top+bh/2,"No recorded pips this week",24,"middle");
 s+=statsBlock(stats,42,h-82-130,w-84,130,Math.min(4,stats.length),ink);
 return frame(props,"Signal desk","Recorded results, wins and losses",s,a,true);}
+/** A clock face with the opening hour, the session name, and real prices of the charts to watch. */
+function session(props:GlassProps){const {card:c,width:w,height:h}=props,list=rows(c.rows).slice(0,4);
+const top=98,bottom=h-82,left=Math.round((w-84)*.5),cx=42+left/2,cy=top+182,r=82;
+let s=glass(42,top,left,bottom-top,40,"glassGreen");
+const m=clean(c.time).match(/^(\d+):(\d+)/),hour=m?Number(m[1])%12:0,minute=m?Number(m[2]):0;
+const hand=(turn:number,len:number,width:number,color:string)=>{const a=turn*2*Math.PI-Math.PI/2;return `<path d="M${cx} ${cy}L${(cx+Math.cos(a)*len).toFixed(1)} ${(cy+Math.sin(a)*len).toFixed(1)}" stroke="${color}" stroke-width="${width}" stroke-linecap="round"/>`;};
+s+=`<circle cx="${cx}" cy="${cy}" r="${r+14}" fill="${green}" fill-opacity=".07" filter="url(#softGlow)"/><circle cx="${cx}" cy="${cy}" r="${r}" fill="#07120E" fill-opacity=".75" stroke="url(#compRim)" stroke-width="3"/>`;
+for(let i=0;i<12;i++){const a=i/12*2*Math.PI,k=i%3===0?13:7;s+=`<path d="M${(cx+Math.sin(a)*(r-9)).toFixed(1)} ${(cy-Math.cos(a)*(r-9)).toFixed(1)}L${(cx+Math.sin(a)*(r-9-k)).toFixed(1)} ${(cy-Math.cos(a)*(r-9-k)).toFixed(1)}" stroke="${silver}" stroke-opacity="${i%3===0?.8:.35}" stroke-width="${i%3===0?3:2}" stroke-linecap="round"/>`;}
+s+=hand((hour+minute/60)/12,40,6,ink)+hand(minute/60,58,4,green)+`<circle cx="${cx}" cy="${cy}" r="6" fill="${ink}"/>`;
+s+=tx(cx,cy+190,clean(c.title),84,ink,600,"middle",-3,left-60)+tx(cx,cy+232,"SESSION OPEN",24,green,600,"middle",3)+tx(cx,cy+286,clean(c.time),32,silver,500,"middle");
+const x=42+left+20,rw=w-42-x,head=62,rh=(bottom-top-head-14)/Math.max(1,list.length);
+s+=glass(x,top,rw,bottom-top,40)+txt(x+28,top+42,"Charts to watch",22);
+list.forEach((row,i)=>{const y=top+head+i*rh;s+=rule(x+28,y,x+rw-28,y,.13)+tx(x+28,y+rh/2-2,clean(row.symbol),36,ink,600,"start",-.8,rw*.46)+tx(x+28,y+rh/2+28,clean(row.name),19,mute,500,"start",0,rw*.5)+tx(x+rw-28,y+rh/2+10,clean(row.price,"Closed now"),clean(row.price)?33:22,clean(row.price)?green:mute,600,"end",-.5,rw*.42);});
+return frame(props,clean(c.eyebrow,"Market session"),"Live prices at the time of this post",s,green,true);}
+/** Countdown to a scheduled release and the charts that usually react to it. */
+function newsAlert(props:GlassProps){const {card:c,width:w,height:h}=props,events=rows(c.events).slice(0,3),charts=(Array.isArray(c.charts)?c.charts:[]).map(v=>clean(v)).filter(Boolean),amber="#FFC46B",more=num(c.more)??0;
+const top=98,left=330;let s=glass(42,top,left,300,40);
+s+=txt(42+left/2,top+52,"Big news in",24,"middle")+tx(42+left/2,top+184,String(num(c.minutes)??""),142,amber,600,"middle",-6,left-60)+tx(42+left/2,top+222,"MINUTES",22,silver,600,"middle",3)+tx(42+left/2,top+266,clean(c.time),26,ink,500,"middle");
+const x=42+left+20,rw=w-42-x,rh=(300-64)/Math.max(1,events.length);
+s+=glass(x,top,rw,300,40)+txt(x+28,top+42,"What is coming",22)+(more?tx(x+rw-28,top+42,"+"+more+" more",20,silver,500,"end"):"");
+events.forEach((e,i)=>{const y=top+58+i*rh,mid=y+rh/2;s+=rule(x+28,y,x+rw-28,y,.13)+glass(x+28,mid-21,84,42,21,"chip")+tx(x+70,mid+7,clean(e.currency),20,amber,600,"middle")+tx(x+130,mid+9,capped(clean(e.name),46),27,ink,600,"start",-.4,rw-162);});
+const y0=top+320,bh=h-82-y0;s+=glass(42,y0,w-84,bh,40)+txt(70,y0+42,"Charts that may move",22);
+const cols=Math.min(5,Math.max(4,Math.ceil(charts.length/3))),lines=Math.ceil(charts.length/cols)||1,gap=12,cw=(w-84-56-gap*(cols-1))/cols,area=bh-74,ch=Math.min(62,(area-gap*(lines-1))/lines),y1=y0+58+Math.max(0,(area-lines*ch-gap*(lines-1))/2);
+charts.slice(0,15).forEach((name,i)=>{const cx=70+(i%cols)*(cw+gap),cy=y1+Math.floor(i/cols)*(ch+gap);s+=glass(cx,cy,cw,ch,Math.min(22,ch/2),"chip")+tx(cx+cw/2,cy+ch/2+9,name,26,ink,600,"middle",0,cw-24);});
+return frame(props,"News alert","Prices can move fast around the release",s,amber,true);}
 export async function renderGlass(props:GlassProps):Promise<Buffer>{
  const id=String(props.card.id);
- const map:Record<string,(p:GlassProps)=>string>={signal_new:signal,signal_tp:result,signal_sl:result,live_price:live,performance,summary,vip_member:vip,profile,milestone,character,leaderboard,signal_teaser:teaser,weekly};
+ const map:Record<string,(p:GlassProps)=>string>={signal_new:signal,signal_tp:result,signal_sl:result,live_price:live,performance,summary,vip_member:vip,profile,milestone,character,leaderboard,signal_teaser:teaser,weekly,session,news_alert:newsAlert};
  const draw=map[id];if(!draw)throw new Error("Unknown glass card "+id);
  const base=path.join(process.cwd(),"src/lib/cards/fonts");
  return Buffer.from(new Resvg(draw(props),{font:{fontFiles:["Inter-Regular.ttf","Inter-Medium.ttf","Inter-SemiBold.ttf","Inter-Bold.ttf","NotoSansArabic-Regular.ttf","NotoSansDevanagari-Regular.ttf"].map(f=>path.join(base,f)),loadSystemFonts:false,defaultFontFamily:"Inter"},fitTo:{mode:"original"}}).render().asPng());

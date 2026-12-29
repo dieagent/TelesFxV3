@@ -35,11 +35,20 @@ export function isQuoteStale(quote: Quote, maxAgeSeconds: number, now = Date.now
   return quoteAgeSeconds(quote, now) > maxAgeSeconds;
 }
 
+/** Gold, silver, oil and index feeds pause around 5 PM New York time every day. */
+const DAILY_BREAK_MS = 2 * 3_600_000 + 15 * 60_000;
+function newYorkHour(at: Date): number {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hour: "2-digit", hourCycle: "h23" }).format(at));
+}
+
 export function isExpectedMarketGap(previousOpen: string, nextOpen: string, timeframe: Timeframe): boolean {
   const prev = new Date(previousOpen);
   const next = new Date(nextOpen);
   const gap = next.getTime() - prev.getTime();
   if (gap <= STEP_MS[timeframe] * 3) return false;
+  if (gap <= DAILY_BREAK_MS && newYorkHour(prev) === 16 && newYorkHour(next) >= 17 && newYorkHour(next) <= 18) return true;
+  // US holidays: the session stops around midday and trading resumes at 5 or 6 PM New York time.
+  if (gap <= 30 * 3_600_000 && gap >= 3 * 3_600_000 && newYorkHour(prev) >= 8 && newYorkHour(prev) <= 16 && [17, 18].includes(newYorkHour(next))) return true;
   const prevDay = prev.getUTCDay();
   const nextDay = next.getUTCDay();
   const weekendOrHoliday = (prevDay === 4 || prevDay === 5 || prevDay === 6) && (nextDay === 0 || nextDay === 1);

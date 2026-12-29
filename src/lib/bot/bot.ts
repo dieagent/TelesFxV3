@@ -6,6 +6,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { renderCandleChart } from "@/lib/charts/render";
 import { loadCandles, loadQuote, persistMarketSnapshot } from "@/lib/market/service";
 import { fetchCalendar, fetchNews } from "@/lib/market/biquote";
+import { isInVipChannel } from "@/lib/membership/channel";
 import { acceptRisk, attributeReferral, setLocale, upsertTelegramUser } from "@/lib/users";
 import { parseStartPayload, referralCodeFor } from "@/lib/referrals";
 import { approvalKeyboard, backMenu, chartMenu, languageMenu, ownerMenu, performanceMenu } from "@/lib/bot/keyboards";
@@ -120,8 +121,9 @@ export function getBot(): Bot {
   return bot;
 }
 
-async function userFromCtx(ctx: { from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
+async function userFromCtx(ctx: { api?: Pick<Bot["api"], "getChatMember">; from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
   if (!ctx.from) throw new Error("missing telegram user");
+  const telegramUserId = ctx.from.id;
   return upsertTelegramUser({
     telegramUserId: ctx.from.id,
     username: ctx.from.username,
@@ -129,6 +131,7 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
     lastName: ctx.from.last_name,
     languageCode: ctx.from.language_code,
     isPremium: ctx.from.is_premium,
+    inVipChannel: ctx.api ? () => isInVipChannel(ctx.api!, telegramUserId) : undefined,
   });
 }
 
@@ -381,9 +384,13 @@ function register(bot: Bot) {
     }
 
     if (data === "menu:signals") {
-      const rows = await sql<{ public_id: string; status: string; direction: string; entry: string; entry_zone_low: string | null; entry_zone_high: string | null }>(
-        "select public_id, status, direction, entry, entry_zone_low, entry_zone_high from signals order by id desc limit 8",
-      );
+      const rows = await sql<{ public_id: string; symbol: string; is_open: boolean; status: string; direction: string; entry: string; entry_zone_low: string | null; entry_zone_high: string | null }>(
+        "select public_id, (select symbol from instruments where id = signals.instrument_id) as symbol, closed_at is null as is_open, status, direction, entry, entry_zone_low, entry_zone_high from signals where closed_at is not null or published_at is not null order by id desc limit 8",
+      ).then(async (found) => {
+        const { openLevelsLock } = await import("@/lib/signals/extras");
+        const isLocked = await openLevelsLock({ userId: user.id, owner: await isOwnerAsync(ctx.from.id) });
+        return found.filter((row) => !row.is_open || !isLocked(row.symbol));
+      });
       if (!rows.length) {
         await sendCopy(bot, ctx, "signal.list_empty", {}, {}, user.locale);
         return;

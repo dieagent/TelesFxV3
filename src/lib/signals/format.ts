@@ -1,4 +1,5 @@
-import { escapeHtml, formatPrice } from "@/lib/bot/format";
+import { escapeHtml } from "@/lib/bot/format";
+import { marketPrice, marketSpec } from "@/lib/market/instruments";
 import { formatAbsoluteTime } from "@/lib/format/time";
 import type { SignalRow } from "@/lib/signals/store";
 import { classifyOutcome, summarizeClosedSignals, type ClosedSignalStat, type VerifiedStats } from "@/lib/signals/stats";
@@ -19,12 +20,12 @@ export function formatSignalPost(input: {
   const s=input.signal;
   const dir=side(s.direction);
   const zone=s.entry_zone_low&&s.entry_zone_high
-    ? `${formatPrice(Number(s.entry_zone_low))} – ${formatPrice(Number(s.entry_zone_high))}`
-    : formatPrice(Number(s.entry));
+    ? `${marketPrice(Number(s.entry_zone_low),s.symbol)} – ${marketPrice(Number(s.entry_zone_high),s.symbol)}`
+    : marketPrice(Number(s.entry),s.symbol);
   return [
-    `<h3>{e:new_signal} New gold signal</h3><p><b>{e:${s.direction==="LONG"?"buy":"sell"}} XAUUSD · ${dir}</b> · ${code(s.public_id)}<br>${label(s.timeframe)} · ${label(s.strategy_code)}</p>`,
-    table([cell("{e:gold} Entry zone",code(zone)),cell("{e:risk_guard} Stop loss",code(formatPrice(Number(s.stop_loss)))),
-      ...[1,2,3].map(i=>cell(`{e:tp} Take profit ${i}`,code(formatPrice(input.targets.find(t=>t.index===i)?.price)))),
+    `<h3>{e:new_signal} New ${escapeHtml(marketSpec(s.symbol).name)} signal</h3><p><b>{e:${s.direction==="LONG"?"buy":"sell"}} ${marketSpec(s.symbol).symbol} · ${dir}</b> · ${code(s.public_id)}<br>${label(s.timeframe)} · ${label(s.strategy_code)}</p>`,
+    table([cell("{e:gold} Entry zone",code(zone)),cell("{e:risk_guard} Stop loss",code(marketPrice(Number(s.stop_loss),s.symbol))),
+      ...[1,2,3].map(i=>cell(`{e:tp} Take profit ${i}`,code(marketPrice(input.targets.find(t=>t.index===i)?.price,s.symbol)))),
       cell("{e:stats} Reward / risk",code(s.reward_risk)), ...(s.confidence?[cell("{e:analysis} Confidence",code(s.confidence))]:[])]),
     `<blockquote>{e:time} Waiting for the entry zone. Levels are monitored from recorded market candles.</blockquote>`,
     s.analysis_summary||s.invalidation ? `<details><summary>{e:analysis} Setup breakdown</summary>${s.analysis_summary?`<p>${escapeHtml(s.analysis_summary)}</p>`:""}${s.invalidation?`<p><b>Invalidation:</b> ${escapeHtml(s.invalidation)}</p>`:""}</details>`:"",
@@ -58,12 +59,12 @@ export function formatResultPost(input: {
   const measure=!arm&&/^(TP[123]_HIT|STOP_LOSS_HIT|CLOSED|BREAK_EVEN)$/.test(input.status);
   const pips=input.eventPips??(input.signal.pips==null?NaN:Number(input.signal.pips));
   const r=input.eventR??(input.signal.r_multiple==null?null:Number(input.signal.r_multiple));
-  const rows=[cell("{e:gold} Entry",code(formatPrice(Number(input.signal.entry))))];
-  if(!early||input.price!==null)rows.push(cell(arm?"{e:risk_guard} New stop":early?"{e:gold} Close price":"{e:gold} Recorded level",code(formatPrice(input.price))));
+  const rows=[cell("{e:gold} Entry",code(marketPrice(Number(input.signal.entry),input.signal.symbol)))];
+  if(!early||input.price!==null)rows.push(cell(arm?"{e:risk_guard} New stop":early?"{e:gold} Close price":"{e:gold} Recorded level",code(marketPrice(input.price,input.signal.symbol))));
   if(measure&&Number.isFinite(pips))rows.push(cell("{e:stats} Recorded level pips:",code(signed(pips))));
   if(measure&&r!==null&&Number.isFinite(r))rows.push(cell("{e:stats} R multiple",code(signed(r)+"R")));
   return [
-    `<h3>{e:${copy.icon}} ${copy.title}</h3><p><b>XAUUSD · ${side(input.signal.direction)}</b> · ${code(input.signal.public_id)}</p>`,
+    `<h3>{e:${copy.icon}} ${copy.title}</h3><p><b>${marketSpec(input.signal.symbol).symbol} · ${side(input.signal.direction)}</b> · ${code(input.signal.public_id)}</p>`,
     table(rows),`<blockquote>${escapeHtml(copy.note)}</blockquote>`,
     `<footer>TELES FX V3 · Recorded ${early?"price":"candle"} levels, not account returns.</footer>`,
   ].join("");
@@ -88,14 +89,14 @@ export function formatWeeklyResults(period:string,rows:ClosedSignalStat[]):strin
   const word={win:"Win",loss:"Loss",breakeven:"Break-even",ambiguous:"Under review",open:"Open"} as const;
   const list=rows.slice(-WEEK_ROWS).map(row=>{
     const outcome=classifyOutcome(row.status,row.rMultiple);
-    return `<tr><td>${escapeHtml(row.publicId)}</td><td>${side(row.direction)}</td><td>{e:${icon[outcome]}} ${word[outcome]}</td><td>${outcome==="ambiguous"||row.pips===null?"not counted":code(signed(row.pips))}</td></tr>`;
+    return `<tr><td>${escapeHtml(row.publicId)}</td><td>${marketSpec(row.symbol).symbol} ${side(row.direction)}</td><td>{e:${icon[outcome]}} ${word[outcome]}</td><td>${outcome==="ambiguous"||row.pips===null?"not counted":code(signed(row.pips))}</td></tr>`;
   }).join("");
   return [
     `<h3>{e:report} Weekly signal results</h3><p><b>TELES FX V3</b> · ${escapeHtml(period)} IST</p>`,
     table([cell("{e:ok} Wins",code(stats.wins)),cell("{e:sl} Losses",code(stats.losses)),cell("{e:breakeven} Break-even",code(stats.breakevens)),
       cell("{e:stats} Win rate",code(stats.winRate===null?"No decided closes":stats.winRate+"%")),
       cell("{e:profit} Net pips",code(stats.totalPips===null?"No verified P/L":signed(stats.totalPips)))]),
-    `<details><summary>{e:new_signal} Every signal of the week</summary><table><tr><th>Id</th><th>Side</th><th>Result</th><th>Pips</th></tr>${list}</table>${rows.length>WEEK_ROWS?`<p>Latest ${WEEK_ROWS} of ${rows.length} signals. The totals above count all of them.</p>`:""}</details>`,
+    `<details><summary>{e:new_signal} Every signal of the week</summary><table><tr><th>Id</th><th>Market</th><th>Result</th><th>Pips</th></tr>${list}</table>${rows.length>WEEK_ROWS?`<p>Latest ${WEEK_ROWS} of ${rows.length} signals. The totals above count all of them.</p>`:""}</details>`,
     "<blockquote>Wins and losses are both shown. Break-even and unclear signals stay out of the win rate.</blockquote>",
     "<footer>{e:risk_guard} Recorded candle results, not account returns · TELES FX V3</footer>",
   ].join("");

@@ -29,7 +29,7 @@ export type TelegramTransport = {
 const MIN_SPACING_MS = 40;
 
 /** No answer from Telegram: a channel post may already be live, so it must not be sent again. */
-function deliveryUncertain(error: unknown): boolean {
+export function deliveryUncertain(error: unknown): boolean {
   return error instanceof HttpError;
 }
 function floodWait(error: unknown): boolean {

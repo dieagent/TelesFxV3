@@ -7,6 +7,7 @@ import type { CalendarEvent, NewsItem } from "@/lib/market/types";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 import { formatAbsoluteTime } from "@/lib/format/time";
 import { escapeHtml } from "@/lib/bot/format";
+import { readSetting } from "@/lib/signals/settings";
 
 const NEWS_AGE_MS = 3 * 60 * 60 * 1000;
 const EVENT_LEAD_MS = 35 * 60 * 1000;
@@ -171,7 +172,7 @@ export async function maybePublishMarketNews(
   const events = eventResult.status === "fulfilled" && Array.isArray(eventResult.value) ? eventResult.value : [];
   const news = newsResult.status === "fulfilled" && Array.isArray(newsResult.value) ? newsResult.value : [];
   const alerts = [
-    ...selectUpcomingEvents(events, now).map((event) => eventAlert(event, now)),
+    ...(await readSetting<unknown>("event_alerts_enabled") === true ? [] : selectUpcomingEvents(events, now)).map((event) => eventAlert(event, now)),
     ...selectImportantHeadlines(news, now).map(headlineAlert),
   ];
   let newsAttempts = 0, eventAttempts = 0;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { allowedUpdatesFromHandlers } from "@/lib/bot/events";
 import { getBotAsync } from "@/lib/bot/bot";
+import { BOT_COMMANDS } from "@/lib/telegram/profile";
 import { webhookSecretConfigured } from "@/lib/telegram/webhook-auth";
 
 export const dynamic = "force-dynamic";
@@ -23,11 +24,7 @@ export async function POST(request: Request) {
     secret_token: process.env.TELEGRAM_WEBHOOK_SECRET?.trim(),
     allowed_updates: allowed as never,
   });
-  await bot.api.setMyCommands([
-    { command: "start", description: "Open the desk" },
-    { command: "menu", description: "Main menu" },
-    { command: "alert", description: "Create a price alert" },
-  ]);
+  await bot.api.setMyCommands(BOT_COMMANDS);
   const { disablePrivateChatTopics, deleteBotCreatedPrivateTopics } = await import("@/lib/bot/topics");
   await disablePrivateChatTopics(bot);
   const deletedTopics = await deleteBotCreatedPrivateTopics(bot);

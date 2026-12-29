@@ -9,6 +9,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { CHART_TIMEFRAMES, aggregateCandles, candlesAreUsable, finerSourcesFor } from "@/lib/market/aggregate";
 import { withRetry } from "@/lib/market/http";
 import { classifyQuoteStatus, type MarketDataStatus, marketStatusLabel } from "@/lib/market/status";
+import { storeCandles } from "@/lib/market/feed";
 import { loadStoredCandles } from "@/lib/market/store";
 
 export type LoadedQuote = {
@@ -294,33 +295,7 @@ export async function persistMarketSnapshot(): Promise<{ quote: Quote; storedCan
   for (const timeframe of CHART_TIMEFRAMES) {
     const { candles } = await loadCandles(timeframe, 220);
     if (!candles.length) continue;
-    const candleProvider = (await providerId(candles[0].provider)) ?? quoteProvider;
-    for (const candle of candles) {
-      await sql(
-        `insert into market_candles
-          (provider_id, instrument_id, timeframe, open_time, open, high, low, close, volume, tick_volume, is_complete, source_timestamp)
-         values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
-         on conflict (provider_id, instrument_id, timeframe, open_time)
-         do update set open = excluded.open, high = excluded.high, low = excluded.low, close = excluded.close,
-           volume = excluded.volume, tick_volume = excluded.tick_volume, is_complete = excluded.is_complete,
-           received_at = now()`,
-        [
-          candleProvider,
-          instrument[0].id,
-          candle.timeframe,
-          candle.openTime,
-          candle.open,
-          candle.high,
-          candle.low,
-          candle.close,
-          candle.volume,
-          candle.tickVolume,
-          candle.complete,
-          candle.sourceTimestamp,
-        ],
-      );
-      storedCandles += 1;
-    }
+    storedCandles += await storeCandles("XAUUSD", candles, quote.provider);
   }
   await sql("insert into data_health_events (provider_code, status, detail) values ($1,$2,$3)", [
     quote.provider,

@@ -5,8 +5,11 @@ import { enqueueOwnerLog, flushOwnerLogQueue } from "@/lib/owner-log";
 import { getBot } from "@/lib/bot/bot";
 import { resolveBotToken } from "@/lib/telegram/token";
 import { refreshOwnerIds } from "@/lib/owner-ids";
-import { claimJobLease, releaseJobLease } from "@/lib/jobs/lease";
+import { claimJobLease, releaseJobLease, renewJobLease } from "@/lib/jobs/lease";
 import { drainBroadcastQueue } from "@/lib/broadcast/queue";
+import { runMarkets } from "@/lib/jobs/markets";
+import { loadMarketLists } from "@/lib/market/instruments";
+import { saveMarketStates } from "@/lib/market/state";
 import { runSignalEngine } from "@/lib/signals/engine";
 import { monitorOpenSignals } from "@/lib/signals/monitor";
 import { sendApprovalCard } from "@/lib/signals/approval-card";
@@ -40,6 +43,10 @@ export async function runTick(): Promise<Record<string, unknown>> {
     return { skipped: true, reason: "overlap" };
   }
 
+  const keepLease = async () => {
+    if (!(await renewJobLease("market-tick", holder))) throw new Error("This tick ran too long and a newer one took over.");
+  };
+
   const job = await sqlOne<{ id: string }>(
     "insert into background_jobs (name, status) values ('market-tick', 'running') returning id",
   );
@@ -68,7 +75,9 @@ export async function runTick(): Promise<Record<string, unknown>> {
     await resolveBotToken();
     const transport = optionalBotTransport();
     let engine: Record<string, unknown> = { skipped: true };
-    try {
+    const lists = await loadMarketLists();
+    await keepLease();
+    if (lists.public.includes("XAUUSD") || lists.vip.includes("XAUUSD")) try {
       engine = await runSignalEngine({
         transport,
         notifyOwner: async (signal) => notifyOwners(signal.public_id),
@@ -76,6 +85,15 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch (error) {
       engine = { error: error instanceof Error ? error.message : "engine_error" };
     }
+    await saveMarketStates({ XAUUSD: { price: quote.mid, at: quote.sourceTimestamp, live: stored.status === "live", note: stored.status === "live" ? "Feed is good" : stored.status === "market_closed" ? "Market closed" : "Price is delayed", checkedAt: new Date().toISOString() } }).catch(() => undefined);
+    await keepLease();
+    let markets: Record<string, unknown> = { skipped: true };
+    try {
+      markets = await runMarkets({ transport, notifyOwner: async (signal) => notifyOwners(signal.public_id) });
+    } catch (error) {
+      markets = { error: error instanceof Error ? error.message : "markets_error" };
+    }
+    await keepLease();
     let monitor: Record<string, unknown> = { skipped: true };
     try {
       monitor = await monitorOpenSignals({ transport });
@@ -105,7 +123,9 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch {
       weeklyResults = { error: "weekly_results_unavailable" };
     }
+    await keepLease();
     const broadcast = await drainBroadcastQueue(transport);
+    await keepLease();
     let marketOpenNotices = 0;
     try {
       const { maybeNotifyMarketOpen } = await import("@/notifications/market-open");
@@ -120,6 +140,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch {
       // News outages must not block market, membership or signal processing.
       newsPublication = { error: "market_news_unavailable" };
+    }
+    let channelAlerts: Record<string, unknown> = { skipped: true };
+    try {
+      const { maybeSendChannelAlerts } = await import("@/notifications/channel-alerts");
+      channelAlerts = await maybeSendChannelAlerts(transport);
+    } catch (error) {
+      channelAlerts = { error: error instanceof Error ? error.message : "channel_alerts_error" };
     }
     let logSent = 0;
     if (await resolveBotToken()) {
@@ -152,7 +179,9 @@ export async function runTick(): Promise<Record<string, unknown>> {
       storedCandles: stored.storedCandles,
       alertsTriggered: triggered,
       engine,
+      markets,
       monitor,
+      channelAlerts,
       liveSignalScreens,
       broadcast,
       marketOpenNotices,

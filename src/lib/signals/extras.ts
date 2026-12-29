@@ -1,6 +1,7 @@
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { storedVipChannelId } from "@/lib/membership/channel";
+import { loadMarketLists } from "@/lib/market/instruments";
 import { readSetting, setSetting } from "@/lib/signals/settings";
 
 /** Channel posts the owner switches on one by one. Every switch is off until then. */
@@ -8,6 +9,8 @@ export const CHANNEL_EXTRAS = {
   early: { key: "early_close_post_enabled", label: "Early close post" },
   weekly: { key: "weekly_results_enabled", label: "Weekly results card" },
   teaser: { key: "vip_teaser_enabled", label: "VIP teaser" },
+  sessions: { key: "session_cards_enabled", label: "Session open cards" },
+  events: { key: "event_alerts_enabled", label: "News alerts" },
 } as const;
 export type ChannelExtra = keyof typeof CHANNEL_EXTRAS;
 
@@ -36,8 +39,14 @@ export async function toggleExtra(extra: ChannelExtra, actor: number): Promise<{
   return { on, missing: [] };
 }
 
-/** With the teaser on, open levels are for VIP members only, inside the bot as well. */
-export async function openLevelsLocked(user: { userId: string; owner: boolean }): Promise<boolean> {
-  if (user.owner || !(await extraEnabled("teaser"))) return false;
-  return !membershipIsActive(await currentMembership(user.userId));
+/**
+ * Tells which open signals a user may not open yet: with the teaser on all of them, and always
+ * the markets that only the VIP channel gets.
+ */
+export async function openLevelsLock(user: { userId: string; owner: boolean }): Promise<(symbol?: string | null) => boolean> {
+  if (user.owner) return () => false;
+  const [teaser, lists] = await Promise.all([extraEnabled("teaser"), loadMarketLists()]);
+  if (!teaser && lists.vip.every((symbol) => lists.public.includes(symbol))) return () => false;
+  if (membershipIsActive(await currentMembership(user.userId))) return () => false;
+  return (symbol) => teaser || !lists.public.includes(symbol ?? "XAUUSD");
 }

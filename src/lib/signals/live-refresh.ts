@@ -1,6 +1,8 @@
 import { sql, sqlOne } from "@/lib/db";
 import { isOwnerAsync } from "@/lib/config";
+import { marketSpec } from "@/lib/market/instruments";
 import { loadQuote } from "@/lib/market/service";
+import { freshPrice, loadMarketStates } from "@/lib/market/state";
 import { loadMarketSnapshotView } from "@/lib/market/views";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
 import {
@@ -49,7 +51,9 @@ function publicIdFromPrefs(prefs: NavPrefs): string | null {
   return trimmed ? trimmed : null;
 }
 
-async function latestMid(): Promise<number | null> {
+/** Live price of the signal's own market; gold uses the desk quote. */
+export async function latestMid(symbol = "XAUUSD"): Promise<number | null> {
+  if (symbol !== "XAUUSD") return freshPrice(await loadMarketStates(), symbol);
   try {
     const loaded = await loadQuote();
     if (Number.isFinite(loaded.quote.mid)) return loaded.quote.mid;
@@ -98,7 +102,7 @@ export async function loadLiveProgressForSignal(publicId: string): Promise<LiveP
   const targets = await loadTargets(signal.id).catch(() => []);
   const tp1 = targets.find((target) => target.index === 1)?.price;
   if (!Number.isFinite(tp1)) return null;
-  const price = await latestMid();
+  const price = await latestMid(signal.symbol);
   if (price === null) return null;
   const tp2 = targets.find((target) => target.index === 2)?.price ?? null;
   const tp3 = targets.find((target) => target.index === 3)?.price ?? null;
@@ -111,6 +115,8 @@ export async function loadLiveProgressForSignal(publicId: string): Promise<LiveP
     tp3,
     price,
     status: signal.status,
+    pipSize: marketSpec(signal.symbol).pip,
+    digits: marketSpec(signal.symbol).digits,
   });
 }
 

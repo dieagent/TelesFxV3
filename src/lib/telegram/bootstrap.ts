@@ -5,6 +5,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { ownerLogGroupId } from "@/lib/owner-log";
 import { refreshOwnerIds } from "@/lib/owner-ids";
 import { webhookSecretConfigured } from "@/lib/telegram/webhook-auth";
+import { BOT_COMMANDS } from "@/lib/telegram/profile";
 import { redactSecrets, safeErrorMessage } from "@/lib/telegram/redact";
 import { storeBotToken } from "@/lib/telegram/token";
 
@@ -149,11 +150,7 @@ async function configureBot(token: string): Promise<{ webhookSet: boolean }> {
   });
   if (!webhookSet) return { webhookSet: false };
   await telegramCall(token, "setMyCommands", {
-    commands: [
-      { command: "start", description: "Open the desk" },
-      { command: "menu", description: "Main menu" },
-      { command: "alert", description: "Create a price alert" },
-    ],
+    commands: BOT_COMMANDS,
   });
   await telegramCall(token, "setChatMenuButton", { menu_button: { type: "commands" } });
   await telegramCall(token, "setMySettings", {

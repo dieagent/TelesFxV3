@@ -46,6 +46,11 @@ export type StrategyContext = {
   atrStopBuffer: number;
   minRewardRisk: number;
   now?: Date;
+  /** Price decimals and smallest entry-zone half width of the market. Gold uses 3 and 0.2. */
+  digits?: number;
+  minZonePad?: number;
+  /** Which target the minimum reward/risk is measured on. */
+  rewardTarget?: "tp1" | "tp2";
 };
 
 export type StrategyOutcome = {
@@ -63,8 +68,13 @@ function last(candles: Candle[]): Candle | null {
   return candles.at(-1) ?? null;
 }
 
-function roundPrice(value: number): number {
-  return Math.round(value * 1000) / 1000;
+function roundPrice(value: number, digits = 3): number {
+  return Number(value.toFixed(digits));
+}
+
+/** A level inside a sentence, with the decimals of its market. */
+function shownLevel(ctx: StrategyContext, value: number): string {
+  return value.toFixed(ctx.digits === undefined ? 2 : ctx.digits);
 }
 
 function rr(direction: Direction, entry: number, stop: number, tp1: number): number | null {
@@ -75,26 +85,26 @@ function rr(direction: Direction, entry: number, stop: number, tp1: number): num
   return reward / risk;
 }
 
-function targetsFromRisk(direction: Direction, entry: number, stop: number, extra?: number | null): {
+function targetsFromRisk(direction: Direction, entry: number, stop: number, extra?: number | null, digits?: number): {
   tp1: number;
   tp2: number;
   tp3: number | null;
 } {
   const risk = Math.abs(entry - stop);
   const sign = direction === "LONG" ? 1 : -1;
-  const tp1 = roundPrice(entry + sign * risk);
-  const tp2 = roundPrice(entry + sign * risk * 2);
-  let tp3: number | null = roundPrice(entry + sign * risk * 3);
+  const tp1 = roundPrice(entry + sign * risk, digits);
+  const tp2 = roundPrice(entry + sign * risk * 2, digits);
+  let tp3: number | null = roundPrice(entry + sign * risk * 3, digits);
   if (extra !== null && extra !== undefined) {
     const beyond = direction === "LONG" ? extra > tp2 : extra < tp2;
-    if (beyond) tp3 = roundPrice(extra);
+    if (beyond) tp3 = roundPrice(extra, digits);
   }
   return { tp1, tp2, tp3 };
 }
 
-function zoneAround(price: number, atr: number): { low: number; high: number } {
-  const pad = Math.max(atr * 0.15, 0.2);
-  return { low: roundPrice(price - pad), high: roundPrice(price + pad) };
+function zoneAround(price: number, atr: number, digits?: number, minPad = 0.2): { low: number; high: number } {
+  const pad = Math.max(atr * 0.15, minPad);
+  return { low: roundPrice(price - pad, digits), high: roundPrice(price + pad, digits) };
 }
 
 function confidenceScore(parts: boolean[]): number {
@@ -115,19 +125,20 @@ function buildProposal(input: {
   evidence: Record<string, unknown>;
   confidenceParts: boolean[];
   minRewardRisk: number;
+  ctx: StrategyContext;
 }): SetupProposal | null {
-  const { tp1, tp2, tp3 } = targetsFromRisk(input.direction, input.entry, input.stopLoss, input.extraTarget);
-  const rewardRisk = rr(input.direction, input.entry, input.stopLoss, tp1);
+  const { tp1, tp2, tp3 } = targetsFromRisk(input.direction, input.entry, input.stopLoss, input.extraTarget, input.ctx.digits);
+  const rewardRisk = rr(input.direction, input.entry, input.stopLoss, input.ctx.rewardTarget === "tp2" ? tp2 : tp1);
   if (rewardRisk === null || rewardRisk < input.minRewardRisk) return null;
-  const zone = zoneAround(input.entry, input.atr);
+  const zone = zoneAround(input.entry, input.atr, input.ctx.digits, input.ctx.minZonePad);
   return {
     strategyCode: input.strategyCode,
     direction: input.direction,
     timeframe: input.timeframe,
-    entry: roundPrice(input.entry),
+    entry: roundPrice(input.entry, input.ctx.digits),
     entryZoneLow: zone.low,
     entryZoneHigh: zone.high,
-    stopLoss: roundPrice(input.stopLoss),
+    stopLoss: roundPrice(input.stopLoss, input.ctx.digits),
     tp1,
     tp2,
     tp3,
@@ -189,8 +200,8 @@ export function evaluateTrendContinuation(ctx: StrategyContext): StrategyOutcome
     atr: m15e.atr,
     extraTarget: extra,
     invalidation: direction === "LONG"
-      ? `H1 close below pullback swing ${swing.price.toFixed(2)}`
-      : `H1 close above pullback swing ${swing.price.toFixed(2)}`,
+      ? `H1 close below pullback swing ${shownLevel(ctx, swing.price)}`
+      : `H1 close above pullback swing ${shownLevel(ctx, swing.price)}`,
     reasonCodes: [
       direction === "LONG" ? "H4_BULLISH_STRUCTURE" : "H4_BEARISH_STRUCTURE",
       direction === "LONG" ? "H1_CLOSE_ABOVE_EMA50" : "H1_CLOSE_BELOW_EMA50",
@@ -201,6 +212,7 @@ export function evaluateTrendContinuation(ctx: StrategyContext): StrategyOutcome
     evidence: { h4: h4e, h1: h1e, m15: m15e, session: sessionLabel(ctx.now) },
     confidenceParts: [true, true, h1e.adx >= ctx.adxTrendMin, nearEma, confirmed, h4e.bias !== "neutral"],
     minRewardRisk: ctx.minRewardRisk,
+    ctx,
   });
   if (!proposal) return noTrade("trend_continuation", ["reward_risk_below_minimum"]);
   return { strategyCode: "trend_continuation", status: "setup", proposal, reasons: proposal.reasonCodes };
@@ -245,7 +257,7 @@ export function evaluatePullbackEntry(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? h1e.lastSwingHigh : h1e.lastSwingLow,
-    invalidation: direction === "LONG" ? `H1 close through pullback origin ${origin.toFixed(2)}` : `H1 close through pullback origin ${origin.toFixed(2)}`,
+    invalidation: direction === "LONG" ? `H1 close through pullback origin ${shownLevel(ctx, origin)}` : `H1 close through pullback origin ${shownLevel(ctx, origin)}`,
     reasonCodes: [
       direction === "LONG" ? "H1_BULLISH_TREND" : "H1_BEARISH_TREND",
       "PULLBACK_EMA_ZONE",
@@ -255,6 +267,7 @@ export function evaluatePullbackEntry(ctx: StrategyContext): StrategyOutcome {
     evidence: { h1: h1e, m15: m15e, session: sessionLabel(ctx.now) },
     confidenceParts: [true, inZone, rejection, confirmed],
     minRewardRisk: ctx.minRewardRisk,
+    ctx,
   });
   if (!proposal) return noTrade("pullback_entry", ["reward_risk_below_minimum"]);
   return { strategyCode: "pullback_entry", status: "setup", proposal, reasons: proposal.reasonCodes };
@@ -269,9 +282,9 @@ export function evaluateBreakoutRetest(ctx: StrategyContext): StrategyOutcome {
   if (!h1e || !m15e || h1.length < 12 || m15.length < 8 || !last(m5)) {
     return noTrade("breakout_retest", ["missing_timeframe_data"]);
   }
-  const bounds = rangeBounds(h1, 16);
+  // The range before the break: with the break candle inside it, no close could ever be outside.
+  const bounds = rangeBounds(h1.slice(0, -2), 16);
   if (!bounds || h1e.atr === null) return noTrade("breakout_retest", ["range_unavailable"]);
-  const prior = h1.slice(0, -2);
   const breakCandle = h1.at(-2)!;
   const retest = last(h1)!;
   if (!breakCandle.complete || !retest.complete) return noTrade("breakout_retest", ["incomplete_break_candle"]);
@@ -298,7 +311,7 @@ export function evaluateBreakoutRetest(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? bounds.high + bounds.width : bounds.low - bounds.width,
-    invalidation: direction === "LONG" ? `H1 close back below ${level.toFixed(2)}` : `H1 close back above ${level.toFixed(2)}`,
+    invalidation: direction === "LONG" ? `H1 close back below ${shownLevel(ctx, level)}` : `H1 close back above ${shownLevel(ctx, level)}`,
     reasonCodes: [
       direction === "LONG" ? "H1_BULL_BREAK" : "H1_BEAR_BREAK",
       "RETEST_HELD",
@@ -307,6 +320,7 @@ export function evaluateBreakoutRetest(ctx: StrategyContext): StrategyOutcome {
     evidence: { bounds, h1: h1e, session: sessionLabel(ctx.now) },
     confidenceParts: [true, confirmed, bounds.width > h1e.atr],
     minRewardRisk: ctx.minRewardRisk,
+    ctx,
   });
   if (!proposal) return noTrade("breakout_retest", ["reward_risk_below_minimum"]);
   return { strategyCode: "breakout_retest", status: "setup", proposal, reasons: proposal.reasonCodes };
@@ -350,7 +364,7 @@ export function evaluateLiquiditySweep(ctx: StrategyContext): StrategyOutcome {
     stopLoss,
     atr: m15e.atr ?? h1e.atr,
     extraTarget: direction === "LONG" ? h1e.lastSwingHigh : h1e.lastSwingLow,
-    invalidation: direction === "LONG" ? `Close below sweep low ${extreme.toFixed(2)}` : `Close above sweep high ${extreme.toFixed(2)}`,
+    invalidation: direction === "LONG" ? `Close below sweep low ${shownLevel(ctx, extreme)}` : `Close above sweep high ${shownLevel(ctx, extreme)}`,
     reasonCodes: [
       direction === "LONG" ? "EQUAL_LOWS_SWEPT" : "EQUAL_HIGHS_SWEPT",
       "CLOSE_BACK_INSIDE",
@@ -359,6 +373,7 @@ export function evaluateLiquiditySweep(ctx: StrategyContext): StrategyOutcome {
     evidence: { equalHighs, equalLows, sweep: sweepCandle.openTime, session: sessionLabel(ctx.now) },
     confidenceParts: [true, true, true, h1e.bias !== "neutral"],
     minRewardRisk: ctx.minRewardRisk,
+    ctx,
   });
   if (!proposal) return noTrade("liquidity_sweep", ["reward_risk_below_minimum"]);
   return { strategyCode: "liquidity_sweep", status: "setup", proposal, reasons: proposal.reasonCodes };
@@ -393,24 +408,24 @@ export function evaluateRangeBound(ctx: StrategyContext): StrategyOutcome {
   const far = direction === "LONG" ? bounds.high : bounds.low;
   const entry = m15Last.close;
   const risk = Math.abs(entry - stopLoss);
-  const tp1 = roundPrice(mid);
-  const rewardRisk = rr(direction, entry, stopLoss, tp1);
+  const tp1 = roundPrice(mid, ctx.digits);
+  const rewardRisk = rr(direction, entry, stopLoss, ctx.rewardTarget === "tp2" ? far : tp1);
   if (rewardRisk === null || rewardRisk < ctx.minRewardRisk) return noTrade("range_bound", ["reward_risk_below_minimum"]);
-  const zone = zoneAround(entry, m15e.atr ?? h1e.atr);
+  const zone = zoneAround(entry, m15e.atr ?? h1e.atr, ctx.digits, ctx.minZonePad);
   const proposal: SetupProposal = {
     strategyCode: "range_bound",
     direction,
     timeframe: "H1",
-    entry: roundPrice(entry),
+    entry: roundPrice(entry, ctx.digits),
     entryZoneLow: zone.low,
     entryZoneHigh: zone.high,
-    stopLoss: roundPrice(stopLoss),
+    stopLoss: roundPrice(stopLoss, ctx.digits),
     tp1,
-    tp2: roundPrice(far),
+    tp2: roundPrice(far, ctx.digits),
     tp3: null,
     rewardRisk: Math.round(rewardRisk * 100) / 100,
     confidence: confidenceScore([h1e.adx <= ctx.adxRangeMax, nearLow || nearHigh, rejection, bounds.width >= h1e.atr * 1.2]),
-    invalidation: direction === "LONG" ? `H1 close below range low ${bounds.low.toFixed(2)}` : `H1 close above range high ${bounds.high.toFixed(2)}`,
+    invalidation: direction === "LONG" ? `H1 close below range low ${shownLevel(ctx, bounds.low)}` : `H1 close above range high ${shownLevel(ctx, bounds.high)}`,
     reasonCodes: ["ADX_RANGE", direction === "LONG" ? "RANGE_LOW_REJECTION" : "RANGE_HIGH_REJECTION"],
     evidence: { bounds, h1: h1e, session: sessionLabel(ctx.now) },
   };
@@ -428,7 +443,7 @@ export const STRATEGY_EVALUATORS = [
 
 export function buildStrategyContext(
   candles: Partial<Record<Timeframe, Candle[]>>,
-  settings: { adxTrendMin: number; adxRangeMax: number; atrStopBuffer: number; minRewardRisk: number },
+  settings: Pick<StrategyContext, "adxTrendMin" | "adxRangeMax" | "atrStopBuffer" | "minRewardRisk" | "digits" | "minZonePad" | "rewardTarget">,
   now?: Date,
 ): StrategyContext {
   const evidence: Partial<Record<Timeframe, TimeframeEvidence>> = {};

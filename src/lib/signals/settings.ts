@@ -20,6 +20,8 @@ export type SignalSettings = {
   adxTrendMin: number;
   adxRangeMax: number;
   atrStopBuffer: number;
+  /** tp1 is the original check; tp2 lets the 1R / 2R / 3R strategies pass a 1.5 minimum. */
+  rewardTarget: "tp1" | "tp2";
 };
 
 const DEFAULTS: SignalSettings = {
@@ -40,6 +42,7 @@ const DEFAULTS: SignalSettings = {
   adxTrendMin: 20,
   adxRangeMax: 18,
   atrStopBuffer: 0.2,
+  rewardTarget: "tp1",
 };
 
 function asBoolean(value: unknown, fallback: boolean): boolean {
@@ -79,6 +82,7 @@ export async function loadSignalSettings(): Promise<SignalSettings> {
       adxTrendMin: asNumber(map.get("adx_trend_min"), DEFAULTS.adxTrendMin),
       adxRangeMax: asNumber(map.get("adx_range_max"), DEFAULTS.adxRangeMax),
       atrStopBuffer: asNumber(map.get("atr_stop_buffer"), DEFAULTS.atrStopBuffer),
+      rewardTarget: map.get("reward_check_target") === "tp2" ? "tp2" : "tp1",
     };
   } catch {
     return { ...DEFAULTS };

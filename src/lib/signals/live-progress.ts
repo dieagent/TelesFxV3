@@ -10,6 +10,7 @@ export type LiveProgressInput = {
   price: number;
   status?: string;
   pipSize?: number;
+  digits?: number;
   width?: number;
 };
 
@@ -52,7 +53,8 @@ function finite(value: number | null | undefined): value is number {
   return typeof value === "number" && Number.isFinite(value);
 }
 
-function goldPrice(value: number | null | undefined): string {
+function levelPrice(value: number | null | undefined, digits?: number): string {
+  if (digits !== undefined && finite(value)) return value.toFixed(digits);
   return formatGoldPrice(value) ?? "price unavailable";
 }
 
@@ -305,12 +307,12 @@ export function computeLiveProgress(input: LiveProgressInput): LiveProgress {
 
   let nextTargetLabel = "TP1";
   let nextLevel: number | null = tp1;
-  let nextTargetPrice = goldPrice(tp1);
+  let nextTargetPrice = levelPrice(tp1, input.digits);
 
   if (closedStop || (!closed && hitStop)) {
     nextTargetLabel = "stop";
     nextLevel = stop;
-    nextTargetPrice = closedStop ? "stop reached" : goldPrice(stop);
+    nextTargetPrice = closedStop ? "stop reached" : levelPrice(stop, input.digits);
   } else if (closedTarget) {
     nextTargetLabel = "target reached";
     nextLevel = last;
@@ -324,7 +326,7 @@ export function computeLiveProgress(input: LiveProgressInput): LiveProgress {
     const next = fromStatus ?? nextFromPrice({ direction, price, tp1, tp2, tp3 });
     nextTargetLabel = next.label;
     nextLevel = next.price;
-    nextTargetPrice = next.price === null ? "all targets reached" : goldPrice(next.price);
+    nextTargetPrice = next.price === null ? "all targets reached" : levelPrice(next.price, input.digits);
   }
 
   const pctFromStop = Math.round(pctAlong(stop, last, price, direction));
@@ -355,12 +357,12 @@ export function computeLiveProgress(input: LiveProgressInput): LiveProgress {
     pipsToNext,
     nextTargetLabel,
     nextTargetPrice,
-    nowPrice: goldPrice(input.price),
-    entryPrice: goldPrice(input.entry),
-    stopPrice: goldPrice(input.stop),
-    tp1Price: goldPrice(input.tp1),
-    tp2Price: tp2 === null ? "no second target" : goldPrice(tp2),
-    tp3Price: tp3 === null ? "no third target" : goldPrice(tp3),
+    nowPrice: levelPrice(input.price, input.digits),
+    entryPrice: levelPrice(input.entry, input.digits),
+    stopPrice: levelPrice(input.stop, input.digits),
+    tp1Price: levelPrice(input.tp1, input.digits),
+    tp2Price: tp2 === null ? "no second target" : levelPrice(tp2, input.digits),
+    tp3Price: tp3 === null ? "no third target" : levelPrice(tp3, input.digits),
     zone: zoneFor({ direction, price, entry, stop, tp1, tp2, tp3, pipSize }),
     closed,
   };

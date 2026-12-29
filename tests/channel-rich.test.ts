@@ -14,7 +14,7 @@ vi.mock("@/lib/emoji/resolve", async importOriginal=>{
   return {...original,resolveButtonIconDetails: vi.fn(async(keys:string[])=>Object.fromEntries(keys.map((key,i)=>[key,{customEmojiId:String(1000+i),unicode:"💎"}])))};
 });
 
-const fixture:SignalRow={id:"1",public_id:"TEST-1",proposal_id:null,strategy_code:"fixture_strategy",direction:"LONG",timeframe:"M15",status:"ACTIVE",entry:"1000",entry_zone_low:"999.5",entry_zone_high:"1000.5",stop_loss:"998",original_stop_loss:"998",invalidation:"<unsafe>",reward_risk:"3",analysis_summary:"Synthetic tests only",commentary_source:null,provider_code:"fixture",data_timestamp:"2026-01-01T00:00:00Z",expires_at:null,published_at:null,closed_at:null,confidence:"74",reason_codes:[],break_even_applied:false,last_monitored_open_time:null,outcome:null,exit_price:null,pips:null,r_multiple:null};
+const fixture:SignalRow={id:"1",public_id:"TFX-20260101-0001",proposal_id:null,strategy_code:"fixture_strategy",direction:"LONG",timeframe:"M15",status:"ACTIVE",entry:"1000",entry_zone_low:"999.5",entry_zone_high:"1000.5",stop_loss:"998",original_stop_loss:"998",invalidation:"<unsafe>",reward_risk:"3",analysis_summary:"Synthetic tests only",commentary_source:null,provider_code:"fixture",data_timestamp:"2026-01-01T00:00:00Z",expires_at:null,published_at:null,closed_at:null,confidence:"74",reason_codes:[],break_even_applied:false,last_monitored_open_time:null,outcome:null,exit_price:null,pips:null,r_multiple:null};
 const targets=[{index:1,price:1002},{index:2,price:1004},{index:3,price:1006}];
 const kinds:ChannelPostKind[]=["signal","signal_update","signal_result","summary","news","calendar"];
 const sample={
@@ -24,6 +24,7 @@ const sample={
   summary:formatDailySummary("2026-01-01",summarizeClosedSignals([])),
   news:"<h3>{e:news} Market watch</h3><blockquote>Source</blockquote>",
   vip_teaser:formatTeaserPost({public_id:"TFX-20260101-0001",timeframe:"M15",reward_risk:"2"},3),
+  session:"<h3>{e:time} London session is open</h3><p>{e:info} Markets are moving.</p>",
   calendar:"<h3>{e:calendar} Calendar alert</h3><p>{e:warning} Watch volatility.</p>",
 };
 describe("channel delivery",()=>{

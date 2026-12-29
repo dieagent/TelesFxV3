@@ -13,7 +13,8 @@ import { sessionLabel } from "@/lib/sessions";
 import { formatAbsoluteTime } from "@/lib/format/time";
 import { startOfIstDay } from "@/lib/time/display";
 import { loadDisplayTimeZone } from "@/lib/settings/display";
-import { loadClosedSignalStats, summarizeClosedSignals, pipsFor, rMultipleFor } from "@/lib/signals/stats";
+import { marketSpec } from "@/lib/market/instruments";
+import { loadClosedSignalStats, summarizeClosedSignals, pipsFor, rMultipleFor, pipSizeFor } from "@/lib/signals/stats";
 
 export const V5_KINDS = [
   "signal_tp",
@@ -227,18 +228,19 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
     return;
   }
   if (kind === "signal_new") {
-    const signal = await sqlOne<{ public_id:string; direction:string; entry:string; stop_loss:string; status:string; entry_zone_low:string|null; entry_zone_high:string|null; confidence:string|null; timeframe:string; published_at:string|null }>(
-      "select public_id,direction,entry::text,stop_loss::text,status,entry_zone_low::text,entry_zone_high::text,confidence::text,timeframe,published_at from signals where ($1::text is null and status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT') or $1::text is not null and public_id=$1) order by id desc limit 1",
+    const signal = await sqlOne<{ public_id:string; symbol:string; direction:string; entry:string; stop_loss:string; status:string; entry_zone_low:string|null; entry_zone_high:string|null; confidence:string|null; timeframe:string; published_at:string|null }>(
+      "select public_id,(select symbol from instruments where id=signals.instrument_id) as symbol,direction,entry::text,stop_loss::text,status,entry_zone_low::text,entry_zone_high::text,confidence::text,timeframe,published_at from signals where ($1::text is null and status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT') or $1::text is not null and public_id=$1) order by id desc limit 1",
       [context.signalId ?? null]
     );
     if (!signal) unavailable(kind);
-    const bars = candleRows(await loadStoredCandles((signal.timeframe || "M15") as Timeframe, 40));
+    const bars = candleRows(await loadStoredCandles((signal.timeframe || "M15") as Timeframe, 40, undefined, signal.symbol));
     const entryLow = numeric(signal.entry_zone_low ?? signal.entry), entryHigh = numeric(signal.entry_zone_high ?? signal.entry), stop = numeric(signal.stop_loss);
     const targets = await sql<{price:string}>("select price::text from signal_targets where signal_id=(select id from signals where public_id=$1) order by target_index",[signal.public_id]);
     const targetPrices = targets.map(r => numeric(r.price)).filter((p):p is number=>p!==null && p>0);
     if (bars.length<2 || entryLow === null || entryHigh === null || stop === null || Math.min(entryLow,entryHigh,stop)<=0 || !targetPrices.length) unavailable(kind);
     card.candles = bars;
-    card.symbol = "XAUUSD";
+    card.symbol = signal.symbol;
+    card.digits = marketSpec(signal.symbol).digits;
     card.session = sessionLabel();
     card.signalId = signal.public_id;
     card.side = signal.direction === "SHORT" || signal.direction === "SELL" ? "SELL" : "BUY";
@@ -248,22 +250,23 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
     card.stopLoss = stop;
     card.targets = targetPrices;
     card.confidence = numeric(signal.confidence);
-    card.labels = { ...card.labels as object, chart:"XAUUSD " + signal.timeframe };
+    card.labels = { ...card.labels as object, chart:signal.symbol + " " + signal.timeframe };
     return;
   }
   if (kind === "signal_tp" || kind === "signal_sl") {
     // Actual persisted TP/SL event, including intermediate targets before metrics are finalized.
-    const result=await sqlOne<{public_id:string;direction:"LONG"|"SHORT";entry:string;stop:string;price:string;to_status:string;created_at:string}>(
-      "select s.public_id,s.direction,s.entry::text,coalesce(s.original_stop_loss,s.stop_loss)::text as stop,e.price::text,e.to_status,e.created_at from signal_events e join signals s on s.id=e.signal_id where e.price is not null and ($1::text is null or s.public_id=$1) and ($3::text is null or e.event_key=$3) and (case when $2='signal_sl' then e.to_status='STOP_LOSS_HIT' else e.to_status in ('TP1_HIT','TP2_HIT','TP3_HIT') end) order by e.id desc limit 1",
+    const result=await sqlOne<{public_id:string;symbol:string;direction:"LONG"|"SHORT";entry:string;stop:string;price:string;to_status:string;created_at:string}>(
+      "select s.public_id,(select symbol from instruments where id=s.instrument_id) as symbol,s.direction,s.entry::text,coalesce(s.original_stop_loss,s.stop_loss)::text as stop,e.price::text,e.to_status,e.created_at from signal_events e join signals s on s.id=e.signal_id where e.price is not null and ($1::text is null or s.public_id=$1) and ($3::text is null or e.event_key=$3) and (case when $2='signal_sl' then e.to_status='STOP_LOSS_HIT' else e.to_status in ('TP1_HIT','TP2_HIT','TP3_HIT') end) order by e.id desc limit 1",
       [context.signalId??null,kind,context.eventKey??null]
     );
     if(!result)unavailable(kind);
     const entry=numeric(result.entry),exit=numeric(result.price),stop=numeric(result.stop);
     if(entry===null||exit===null||stop===null||entry<=0||exit<=0||entry===exit)unavailable(kind);
     const settings=await loadSignalSettings();
-    const pips=pipsFor(result.direction,entry,exit,settings.pipSize);
+    const pips=pipsFor(result.direction,entry,exit,pipSizeFor(result.symbol,settings.pipSize));
     if(!Number.isFinite(pips)||(kind==="signal_sl"?pips>=0:pips<=0))unavailable(kind);
     card.signalId=result.public_id;
+    card.symbol=result.symbol; card.digits=marketSpec(result.symbol).digits;
     card.side=result.direction==="SHORT"?"SELL":"BUY";
     card.entry=entry; card.exit=exit; card.pips=Math.abs(pips);
     card.timestamp=formatAbsoluteTime(result.created_at,timeZone)??"Recorded event";

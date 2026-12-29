@@ -1,3 +1,4 @@
+import { marketPrice } from "@/lib/market/instruments";
 import { InlineKeyboard } from "grammy";
 import { escapeHtml } from "@/lib/bot/format";
 import { formatDeskTime } from "@/lib/time/display";
@@ -26,7 +27,7 @@ function nav(copy: Record<string, string>, back: string): InlineKeyboard {
 }
 
 /** Back + Home row appended to any keyboard. */
-function withNav(keyboard: InlineKeyboard, copy: Record<string, string>, back: string): InlineKeyboard {
+export function withNav(keyboard: InlineKeyboard, copy: Record<string, string>, back: string): InlineKeyboard {
   return keyboard.row().text(t(copy, "back"), back).text(t(copy, "home"), "nav:home");
 }
 
@@ -34,7 +35,7 @@ function confirmKeyboard(copy: Record<string, string>, yes: string, yesData: str
   return withNav(new InlineKeyboard().text(yes, yesData).danger().text(t(copy, "cancel"), back), copy, back);
 }
 
-function screen(html: string, keyboard: InlineKeyboard, extra: Partial<PanelScreen> = {}): PanelScreen {
+export function screen(html: string, keyboard: InlineKeyboard, extra: Partial<PanelScreen> = {}): PanelScreen {
   const buttons: string[] = [];
   for (const row of keyboard.inline_keyboard) {
     for (const button of row) buttons.push(button.text);
@@ -42,7 +43,7 @@ function screen(html: string, keyboard: InlineKeyboard, extra: Partial<PanelScre
   return { html, keyboard, buttons, ...extra };
 }
 
-function table(headers: string[], rows: string[][]): string {
+export function table(headers: string[], rows: string[][]): string {
   const head = `<tr>${headers.map((cell) => `<th>${escapeHtml(cell)}</th>`).join("")}</tr>`;
   const body = rows.map((row) => `<tr>${row.map((cell) => `<td>${escapeHtml(cell)}</td>`).join("")}</tr>`).join("");
   return `<table bordered striped>${head}${body}</table>`;
@@ -65,6 +66,9 @@ export async function homeScreen(): Promise<PanelScreen> {
     .text(t(copy, "stats"), "op:stats")
     .text(t(copy, "logs"), "op:log").row()
     .text(t(copy, "settings_vip"), "op:vip").row()
+    .text("Markets", "op:mk")
+    .text("Accuracy", "op:mk:acc").row()
+    .text("Profit and loss", "op:mk:pl:0").row()
     .text(t(copy, "back"), "nav:home")
     .text(t(copy, "home"), "op:home");
   const detailKeys = Object.keys(copy).filter((key) => /^automation_detail(_\d+)?$/.test(key));
@@ -76,7 +80,8 @@ export async function homeScreen(): Promise<PanelScreen> {
     table(
       ["Metric", "Value"],
       [
-        ["Users", stats.users],
+        ["Total users", stats.users],
+        ["New today", stats.newToday],
         ["VIP active", stats.activeVips],
         ["Revenue today", `${stats.revenueToday} Stars`],
         ["Signals today", today],
@@ -127,15 +132,19 @@ export async function statsHubScreen(): Promise<PanelScreen> {
   return screen(html, keyboard);
 }
 
-export async function statsUsersScreen(): Promise<PanelScreen> {
+export async function statsUsersScreen(channels: string[][] = []): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   const stats = await loadOwnerStats();
   const html = [
     `<h3>${escapeHtml(t(copy, "stats_users"))}</h3>`,
     table(["Metric", "Value"], [
-      ["Users", stats.users],
+      ["Total users", stats.users],
+      ["New today", stats.newToday],
+      ["New in 7 days", stats.new7d],
       ["Active VIPs", stats.activeVips],
+      ["Free users", String(Math.max(0, Number(stats.users) - Number(stats.activeVips)))],
       ["Expired or closed VIP", stats.expiredVips],
+      ...channels,
     ]),
     `<details><summary>Notes</summary><p>VIP counts come from membership records only.</p></details>`,
   ].join("");
@@ -293,7 +302,7 @@ export async function signalViewScreen(publicId: string): Promise<PanelScreen> {
     tp1: detail.targets.find((item) => item.index === 1)?.price ?? null,
     tp2: detail.targets.find((item) => item.index === 2)?.price ?? null,
     tp3: detail.targets.find((item) => item.index === 3)?.price ?? null,
-  });
+  }, detail.signal.symbol ?? "XAUUSD");
   const keyboard = new InlineKeyboard();
   if (detail.signal.status === "PENDING_APPROVAL") {
     keyboard.text(t(copy, "signal_approve"), `op:sig:ok:${publicId}`).success();
@@ -308,9 +317,10 @@ export async function signalViewScreen(publicId: string): Promise<PanelScreen> {
     `<h3>${escapeHtml(publicId)}</h3>`,
     table(["Field", "Value"], [
       ["Status", detail.signal.status],
+      ["Market", detail.signal.symbol ?? "XAUUSD"],
       ["Side", detail.signal.direction],
-      ["Entry", formatPrice(Number(detail.signal.entry))],
-      ["Stop", formatPrice(Number(detail.signal.stop_loss))],
+      ["Entry", marketPrice(Number(detail.signal.entry), detail.signal.symbol)],
+      ["Stop", marketPrice(Number(detail.signal.stop_loss), detail.signal.symbol)],
       ["Data time", formatIst(detail.signal.data_timestamp)],
     ]),
     `<details><summary>Card text</summary><p>${detail.card}</p></details>`,
@@ -430,7 +440,8 @@ export async function settingsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings_copy"), "op:set:copy").row()
     .text(t(copy, "settings_publish"), "op:set:pub")
     .text(t(copy, "settings_vip"), "op:set:vip").row()
-    .text(t(copy, "settings_extras"), "op:set:ex").row()
+    .text(t(copy, "settings_extras"), "op:set:ex")
+    .text("Bot profile text", "op:set:bio").row()
     .text(t(copy, "back"), "op:home")
     .text(t(copy, "home"), "nav:home");
   const html = [
@@ -523,7 +534,7 @@ export async function settingsExtrasScreen(notice = ""): Promise<PanelScreen> {
       ]),
       signals.publicationEnabled ? "" : "<p>{e:info} Publication is off, so none of these posts go out yet.</p>",
       missing.length ? `<p>{e:warning} The teaser still needs ${escapeHtml(missing.join(" and "))}.</p>` : "",
-      "<details><summary>What each post does</summary><p><b>Early close post:</b> when you close a signal in this panel, the channel gets the close price and pips.</p><p><b>Weekly results card:</b> every Sunday from 10 AM IST, with all wins and losses of the week.</p><p><b>VIP teaser:</b> the signal channel gets a locked preview. Side, entry, stop and targets go to VIP only, and free users cannot open them in the bot until the signal ends.</p></details>",
+      "<details><summary>What each post does</summary><p><b>Early close post:</b> when you close a signal in this panel, the channel gets the close price and pips.</p><p><b>Weekly results card:</b> every Sunday from 10 AM IST, with all wins and losses of the week.</p><p><b>VIP teaser:</b> the signal channel gets a locked preview. Side, entry, stop and targets go to VIP only, and free users cannot open them in the bot until the signal ends.</p><p><b>Session open cards:</b> one card when Sydney, Tokyo, London and New York open, with live prices.</p><p><b>News alerts:</b> up to 30 minutes before big scheduled news, with the charts that may move.</p></details>",
     ].join(""),
     keyboard,
   );
@@ -700,7 +711,7 @@ export async function confirmScreen(kind: ConfirmKind, target: string): Promise<
       yes: t(copy, "confirm_close"),
       yesData: `op:sig:clyes:${target}`,
       back: view,
-      body: `Close <b>${escapeHtml(target)}</b>? An open trade is closed at the live gold price and that result counts in your stats.`,
+      body: `Close <b>${escapeHtml(target)}</b>? An open trade is closed at the live price and that result counts in your stats.`,
     },
     ban: {
       yes: t(copy, "confirm_ban"),

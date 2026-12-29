@@ -2,7 +2,7 @@ import type { Timeframe } from "@/lib/config";
 import { sql } from "@/lib/db";
 import type { Candle } from "@/lib/market/types";
 
-export async function loadStoredCandles(timeframe: Timeframe, limit = 220, afterOpenTime?: string): Promise<Candle[]> {
+export async function loadStoredCandles(timeframe: Timeframe, limit = 220, afterOpenTime?: string, symbol = "XAUUSD"): Promise<Candle[]> {
   const rows = await sql<{
     timeframe: Timeframe;
     open_time: string;
@@ -22,16 +22,16 @@ export async function loadStoredCandles(timeframe: Timeframe, limit = 220, after
      from market_candles c
      join market_data_providers p on p.id = c.provider_id
      join instruments i on i.id = c.instrument_id
-     where i.symbol = 'XAUUSD' and c.timeframe = $1
+     where i.symbol = $4 and c.timeframe = $1
        and ($3::timestamptz is null or (c.open_time > $3::timestamptz and c.is_complete))
      order by case when $3::timestamptz is not null then c.open_time end asc, c.open_time desc, c.received_at desc
      limit $2`,
-    [timeframe, limit, afterOpenTime ?? null],
+    [timeframe, limit, afterOpenTime ?? null, symbol],
   );
   return rows
     .map((row) => ({
       provider: row.provider_code,
-      symbol: "XAUUSD",
+      symbol,
       timeframe: row.timeframe,
       openTime: new Date(row.open_time).toISOString(),
       open: Number(row.open),
@@ -47,8 +47,8 @@ export async function loadStoredCandles(timeframe: Timeframe, limit = 220, after
     .sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
 }
 
-export async function loadStoredCandlesAfter(timeframe: Timeframe, afterOpenTime: string | null, limit = 200): Promise<Candle[]> {
-  const candles = await loadStoredCandles(timeframe, limit, afterOpenTime ? new Date(afterOpenTime).toISOString() : undefined);
+export async function loadStoredCandlesAfter(timeframe: Timeframe, afterOpenTime: string | null, limit = 200, symbol = "XAUUSD"): Promise<Candle[]> {
+  const candles = await loadStoredCandles(timeframe, limit, afterOpenTime ? new Date(afterOpenTime).toISOString() : undefined, symbol);
   if (!afterOpenTime) return candles.filter((candle) => candle.complete);
   const after = Date.parse(afterOpenTime);
   return candles.filter((candle) => candle.complete && Date.parse(candle.openTime) > after);

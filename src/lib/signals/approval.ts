@@ -65,7 +65,7 @@ export async function editSignalLevels(
   const draft = { direction: signal.direction, ...levels };
   if (!levelsOrdered(draft)) return { ok: false, message: "Edited levels are not ordered for the direction." };
   const settings = await loadSignalSettings();
-  const rr = rewardRisk(draft);
+  const rr = rewardRisk(settings.rewardTarget === "tp2" && levels.tp2 !== null ? { ...draft, tp1: levels.tp2 } : draft);
   if (rr === null || rr < settings.minRewardRisk) return { ok: false, message: "Edited reward/risk is below the configured minimum." };
   await updateSignalLevels(signal.id, levels);
   await sql(

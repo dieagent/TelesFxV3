@@ -27,6 +27,10 @@ export type GateInput = {
   newsBlackoutMinutesAfter: number;
   now?: Date;
   strategyConflict: boolean;
+  /** Signals of the same side closer than this are duplicates. */
+  duplicateDistance?: number;
+  /** The strategy's own reward/risk, when it is not measured on TP1. */
+  rewardRisk?: number | null;
 };
 
 const OPEN_STATUSES = new Set([
@@ -62,9 +66,9 @@ export function findNewsBlackout(
   return null;
 }
 
-export function duplicateOrConflict(draft: SignalDraft, open: OpenSignalRef[]): { duplicate: boolean; conflict: boolean } {
+export function duplicateOrConflict(draft: SignalDraft, open: OpenSignalRef[], distance = 1.5): { duplicate: boolean; conflict: boolean } {
   const live = open.filter((signal) => isOpenSignalStatus(signal.status));
-  const duplicate = live.some((signal) => signal.direction === draft.direction && Math.abs(signal.entry - draft.entry) <= 1.5);
+  const duplicate = live.some((signal) => signal.direction === draft.direction && Math.abs(signal.entry - draft.entry) <= distance);
   const conflict = live.some((signal) => signal.direction !== draft.direction);
   return { duplicate, conflict };
 }
@@ -75,10 +79,10 @@ export function volatilitySane(atr: number | null, minAtr: number, maxAtr: numbe
 
 export function validatePublicationGate(input: GateInput): ValidationResult {
   const now = input.now ?? new Date();
-  const overlap = duplicateOrConflict(input.draft, input.openSignals);
+  const overlap = duplicateOrConflict(input.draft, input.openSignals, input.duplicateDistance);
   const base = validateSignal({
     draft: input.draft,
-    rewardRisk: null,
+    rewardRisk: input.rewardRisk ?? null,
     minRewardRisk: input.minRewardRisk,
     spread: input.spread,
     maxSpread: input.maxSpread,

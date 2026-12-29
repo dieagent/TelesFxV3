@@ -41,7 +41,10 @@ export async function loadOwnerStats() {
   const today = await starsRevenue("today");
   const week = await starsRevenue("7d");
   const month = await starsRevenue("30d");
+  const joined = async (period: PeriodKey) => (await sqlOne<{ n: string }>("select count(*)::text as n from users where created_at >= $1::timestamptz", [sinceIso(period)]))?.n ?? "0";
   return {
+    newToday: await joined("today"),
+    new7d: await joined("7d"),
     users: overview.users,
     activeVips: overview.activeMemberships,
     expiredVips: overview.expiredMemberships,

@@ -17,6 +17,8 @@ export async function upsertTelegramUser(input: {
   lastName?: string;
   languageCode?: string;
   isPremium?: boolean;
+  /** Asked only for a brand-new user: is this person already in the VIP channel? */
+  inVipChannel?: () => Promise<boolean | null>;
 }): Promise<AppUser> {
   const existing = await sqlOne<AppUser & { account_id: string }>(
     `select u.id, u.locale, u.risk_accepted_at, u.onboarding_completed_at, a.id as account_id
@@ -53,8 +55,26 @@ export async function upsertTelegramUser(input: {
      values ($1,$2,$3,$4) on conflict (code) do nothing`,
     [user.id, referralCodeFor(input.telegramUserId), input.firstName ?? input.username ?? "member", input.telegramUserId],
   );
-  await enqueueOwnerLog("members", `New member ${input.telegramUserId}${input.username ? ` @${input.username}` : ""}`);
+  await logNewUser(input, user.id);
   return user;
+}
+
+/** Goes to the owner's private log group only. */
+async function logNewUser(input: Parameters<typeof upsertTelegramUser>[0], userId: string): Promise<void> {
+  const active = "status in ('active','granted') and (expires_at is null or expires_at > now())";
+  const row = await sqlOne<{ total: string; vip: string; own: boolean }>(
+    `select (select count(*) from users)::text as total,
+            (select count(distinct user_id) from memberships where ${active})::text as vip,
+            exists (select 1 from memberships where user_id = $1 and ${active}) as own`, [userId]);
+  const joined = row?.own ? true : await input.inVipChannel?.().catch(() => null) ?? null;
+  const name = [input.firstName, input.lastName].filter(Boolean).join(" ") || "No name";
+  const total = Number(row?.total ?? 0);
+  const vip = Number(row?.vip ?? 0);
+  await enqueueOwnerLog("members", [
+    `New user: ${name}${input.username ? ` @${input.username}` : ""} (${input.telegramUserId})`,
+    `VIP member: ${row?.own ? "yes" : joined ? "in the VIP channel, no membership in the bot" : "no"}`,
+    `Total users: ${total} | VIP: ${vip} | Free: ${Math.max(0, total - vip)}`,
+  ].join("\n"));
 }
 
 export async function attributeReferral(userId: string, code: string, telegramUserId: number): Promise<"attributed" | "ignored" | "unknown"> {

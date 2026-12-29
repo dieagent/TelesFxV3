@@ -22,7 +22,7 @@ import type { DeskScreen } from "@/lib/nav/types";
 import { computeLiveProgress, liveProgressCopyValues, liveProgressFallbackHtml } from "@/lib/signals/live-progress";
 import { rememberSignalScreen } from "@/lib/signals/live-refresh";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
-import { openLevelsLocked } from "@/lib/signals/extras";
+import { openLevelsLock } from "@/lib/signals/extras";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import { formatDeskTime, startOfIstDay } from "@/lib/time/display";
 import { formatGoldPrice } from "@/lib/format/price";
@@ -39,6 +39,9 @@ import {
   snapshotValues,
   styledNav,
 } from "@/lib/nav/premium";
+import { marketPrice, marketSpec } from "@/lib/market/instruments";
+import { pipSizeFor } from "@/lib/signals/stats";
+import { latestMid } from "@/lib/signals/live-refresh";
 import { academyLessonSlug, loadDeskPage, supportSlug } from "@/lib/academy/pages";
 
 export type ScreenContext = {
@@ -259,14 +262,15 @@ function fallbackHub(title: string, values: CopyValues): string {
 }
 
 async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
-  let rows = await sql<{ public_id: string; status: string; direction: string; entry: string }>(
-    "select public_id, status, direction, entry::text from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL') order by id desc limit 8",
+  let rows = await sql<{ public_id: string; symbol: string; status: string; direction: string; entry: string }>(
+    "select public_id, (select symbol from instruments where id = signals.instrument_id) as symbol, status, direction, entry::text from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL') order by id desc limit 8",
   ).catch(() => []);
-  const locked = await openLevelsLocked(ctx);
-  if (locked) rows = rows.filter((row) => row.status !== "PENDING_APPROVAL");
+  const isLocked = await openLevelsLock(ctx);
+  rows = rows.filter((row) => row.status !== "PENDING_APPROVAL" || !isLocked(row.symbol));
+  const hidden = rows.filter((row) => isLocked(row.symbol));
   const values = await deskValues(ctx, { signal_count: String(rows.length) });
-  if (locked && rows.length) {
-    const list = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${row.status === "PENDING_ENTRY" ? "Waiting for entry" : "Running"}</td><td>VIP only</td></tr>`).join("");
+  if (rows.length && hidden.length === rows.length) {
+    const list = rows.map((row) => `<tr><td>${escapeText(row.symbol)}<br>${escapeText(row.public_id)}</td><td>${row.status === "PENDING_ENTRY" ? "Waiting for entry" : "Running"}</td><td>VIP only</td></tr>`).join("");
     return screen("signals.today", `<h3>{e:vip} Open VIP signals</h3><table bordered><tr><th>Id</th><th>Status</th><th>Levels</th></tr>${list}</table><blockquote>{e:report} Every signal shows its full levels and result here once it ends.</blockquote>`, [
       [iconButton("See VIP plans", "vip:plans", "vip", "primary")],
       [iconButton("Results", "sig:results", "stats")],
@@ -277,14 +281,16 @@ async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
       [iconButton("Recent results", "sig:results", "stats"), iconButton("Daily summary", "sig:sum", "report")],
     ], undefined, values, { situation: "signals.empty" });
   }
-  const buttons = rows.map((row) => [iconButton(`${row.public_id} · ${row.direction}`, `sig:open:${row.public_id}`, "new_signal")]);
-  const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(row.direction)}</td><td>${formatPrice(Number(row.entry))}</td><td>${escapeText(row.status)}</td></tr>`).join("");
-  return screen("signals.today", `<h3>{e:new_signal} Signals today</h3><table bordered><tr><th>Id</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons, await loadCardPhoto("signal_new"), values);
+  const shownRows = rows.filter((row) => !isLocked(row.symbol));
+  const buttons = shownRows.map((row) => [iconButton(`${row.symbol} · ${row.direction === "SHORT" ? "SELL" : "BUY"}`, `sig:open:${row.public_id}`, "new_signal")]);
+  if (hidden.length) buttons.push([iconButton("See VIP plans", "vip:plans", "vip", "primary")]);
+  const table = rows.map((row) => `<tr><td>${escapeText(row.symbol)}</td><td>${isLocked(row.symbol) ? "VIP only" : escapeText(row.direction === "SHORT" ? "SELL" : "BUY")}</td><td>${isLocked(row.symbol) ? "VIP only" : marketPrice(Number(row.entry), row.symbol)}</td><td>${escapeText(row.status.replaceAll("_", " ").toLowerCase())}</td></tr>`).join("");
+  return screen("signals.today", `<h3>{e:new_signal} Signals today</h3><table bordered><tr><th>Market</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons, await loadCardPhoto("signal_new", { signalId: shownRows[0].public_id }), values);
 }
 
 async function signalsResults(ctx: ScreenContext): Promise<DeskScreen> {
-  const rows = await sql<{ public_id: string; status: string; outcome: string | null; pips: string | null }>(
-    "select public_id, status, outcome, pips::text from signals where closed_at is not null order by closed_at desc limit 8",
+  const rows = await sql<{ public_id: string; symbol: string; status: string; outcome: string | null; pips: string | null }>(
+    "select public_id, (select symbol from instruments where id = signals.instrument_id) as symbol, status, outcome, pips::text from signals where closed_at is not null and (published_at is not null or status <> 'CANCELLED') order by closed_at desc limit 8",
   ).catch(() => []);
   const values = await deskValues(ctx, { signal_count: String(rows.length) });
   if (!rows.length) {
@@ -292,7 +298,7 @@ async function signalsResults(ctx: ScreenContext): Promise<DeskScreen> {
       [iconButton("Today", "sig:today", "new_signal")],
     ], await loadCardPhoto("performance"), values);
   }
-  const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(shown(row.outcome ?? row.status, "closed"))}</td><td>${row.pips ? escapeText(row.pips) : "pips pending"}</td></tr>`).join("");
+  const table = rows.map((row) => `<tr><td>${escapeText(row.symbol)}<br>${escapeText(row.public_id)}</td><td>${escapeText(shown(row.outcome ?? row.status, "closed"))}</td><td>${row.pips ? escapeText(row.pips) : "pips pending"}</td></tr>`).join("");
   const buttons = rows.map((row) => [iconButton(row.public_id, `sig:open:${row.public_id}`, "stats")]);
   return screen("signals.results", `<h3>{e:stats} Results</h3><table bordered><tr><th>Id</th><th>Outcome</th><th>Pips</th></tr>${table}</table>`, buttons, await loadCardPhoto("performance"), values);
 }
@@ -380,7 +386,7 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   if (!publicId) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} That signal id is missing. Open Today and pick a signal.</p>`, [], undefined, values);
   const signal = await loadSignalByPublicId(publicId);
   if (!signal || (!ctx.owner && ["DRAFT","VALIDATING","PENDING_APPROVAL","REJECTED"].includes(signal.status))) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} No signal matches ${escapeText(publicId)}.</p>`, [], undefined, values);
-  if (!signal.closed_at && await openLevelsLocked(ctx)) {
+  if (!signal.closed_at && (await openLevelsLock(ctx))(signal.symbol)) {
     return screen("signals.detail", `<h3>{e:vip} VIP signal ${escapeText(signal.public_id)}</h3><p>This signal is still open. Side, entry, stop and targets are for VIP members.</p><blockquote>{e:report} The full levels and the recorded result open here for everyone once it ends.</blockquote>`, [
       [iconButton("See VIP plans", "vip:plans", "vip", "primary")],
     ], undefined, values, { situation: "signals.detail_locked" });
@@ -398,7 +404,7 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   const tp1 = targets.find((target) => target.index === 1)?.price ?? targets[0]?.price ?? null;
   const tp2 = targets.find((target) => target.index === 2)?.price ?? null;
   const tp3 = targets.find((target) => target.index === 3)?.price ?? null;
-  const price = signal.closed_at ? (signal.exit_price != null ? Number(signal.exit_price) : null) : snapshot?.raw.mid ?? null;
+  const price = signal.closed_at ? (signal.exit_price != null ? Number(signal.exit_price) : null) : signal.symbol && signal.symbol !== "XAUUSD" ? await latestMid(signal.symbol) : snapshot?.raw.mid ?? null;
   const direction = signal.direction === "SHORT" ? "SHORT" : "LONG";
   const progress = price !== null && tp1 !== null && [price,entry,stop,tp1].every(Number.isFinite) ? computeLiveProgress({
     direction,
@@ -409,19 +415,20 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     tp3,
     price,
     status: signal.status,
-    pipSize: settings?.pipSize,
+    pipSize: pipSizeFor(signal.symbol, settings?.pipSize ?? 0.1),
+    digits: marketSpec(signal.symbol).digits,
   }) : null;
   const pending = "awaiting verified quote";
-  const progressValues = progress ? liveProgressCopyValues(progress) : {progress_bar:pending,pct_from_stop:pending,pct_to_next:pending,pips_from_entry:pending,pips_to_next:pending,next_target:"TP1",next_target_price:tp1===null?"target pending":formatPrice(tp1),now_price:price===null?pending:formatPrice(price),progress_zone:pending,tp2:tp2===null?"no second target":formatPrice(tp2),tp3:tp3===null?"no third target":formatPrice(tp3)};
+  const progressValues = progress ? liveProgressCopyValues(progress) : {progress_bar:pending,pct_from_stop:pending,pct_to_next:pending,pips_from_entry:pending,pips_to_next:pending,next_target:"TP1",next_target_price:tp1===null?"target pending":marketPrice(tp1, signal.symbol),now_price:price===null?pending:marketPrice(price, signal.symbol),progress_zone:pending,tp2:tp2===null?"no second target":marketPrice(tp2, signal.symbol),tp3:tp3===null?"no third target":marketPrice(tp3, signal.symbol)};
   const reward = signal.reward_risk && Number.isFinite(Number(signal.reward_risk))
     ? `${Number(signal.reward_risk).toFixed(2)} R`
     : "Reward to risk waits on these levels";
   const html = [
-    `<h3>{e:new_signal} ${escapeText(signal.public_id)}</h3>`,
-    `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${(tp1===null?"target pending":formatPrice(tp1))}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
+    `<h3>{e:new_signal} ${escapeText(marketSpec(signal.symbol).symbol)} · ${escapeText(signal.public_id)}</h3>`,
+    `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${marketPrice(entry, signal.symbol)}</td></tr><tr><th>Stop</th><td>${marketPrice(stop, signal.symbol)}</td></tr><tr><th>TP1</th><td>${(tp1===null?"target pending":marketPrice(tp1, signal.symbol))}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
     progress ? liveProgressFallbackHtml(progress) : `<p>{e:info} Live progress is waiting for a verified quote and target.</p>`,
     `<details><summary>{e:analysis} Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes appear with the signal when the engine records them.")}</p></details>`,
-    `<details><summary>{e:chart_up} Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${(tp1===null?"target pending":formatPrice(tp1))}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
+    `<details><summary>{e:chart_up} Key levels</summary><p>Entry ${marketPrice(entry, signal.symbol)}, stop ${marketPrice(stop, signal.symbol)}, TP1 ${(tp1===null?"target pending":marketPrice(tp1, signal.symbol))}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
     `<details><summary>{e:risk} Risk plan</summary><p>Reward to risk on these levels is ${escapeText(reward)}. Size is your decision.</p></details>`,
     `<details><summary>{e:warning} What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stop invalidates the idea.")}</p></details>`,
     `<footer>{e:time} ${escapeText(istNow())} · Updated from the live quote.</footer>`,
@@ -430,12 +437,12 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     ...values,
     signal_id: signal.public_id,
     direction: direction === "SHORT" ? "SELL" : "BUY",
-    entry: formatPrice(entry),
-    sl: formatPrice(stop),
-    tp1: (tp1===null?"target pending":formatPrice(tp1)),
+    entry: marketPrice(entry, signal.symbol),
+    sl: marketPrice(stop, signal.symbol),
+    tp1: (tp1===null?"target pending":marketPrice(tp1, signal.symbol)),
     signal_status: signal.status.replace(/_/g, " ").toLowerCase(),
     status: signal.status.replace(/_/g, " ").toLowerCase(),
-    price: (price===null?pending:formatPrice(price)),
+    price: (price===null?pending:marketPrice(price, signal.symbol)),
     updated_at: signal.closed_at ? formatDeskTime(signal.closed_at) : shown(snapshot?.updatedCombined,"quote time pending"),
     ...progressValues,
   });

@@ -23,6 +23,7 @@ async function sendAutomationLogs(bot: Bot): Promise<void> {
 import { optionalBotTransport } from "@/lib/telegram/transport";
 import { CHANNEL_EXTRAS, isChannelExtra, toggleExtra } from "@/lib/signals/extras";
 import { sendExtraPreview } from "@/owner-panel/extras-preview";
+import { setSetting } from "@/lib/signals/settings";
 import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { presentPanelScreen } from "@/owner-panel/present";
 import {
@@ -115,7 +116,68 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     return go("home", "home");
   }
   if (data === "op:stats") return go("stats", "home");
-  if (data === "op:stats:u") return go("stats:u", "stats");
+  if (data === "op:stats:u") {
+    const { signalChannels } = await import("@/owner-panel/markets");
+    const { statsUsersScreen } = await import("@/owner-panel/screens");
+    const channels = await signalChannels(bot, ctx.me.id);
+    await savePanelSession(ctx.from.id, { ...session, screen: "stats:u", back: "stats", wait: undefined });
+    await presentPanelScreen(bot, ctx, await statsUsersScreen([
+      ...(channels.open ? [[`${channels.open.title} members`, channels.open.members]] : []),
+      ...(channels.vip ? [[`${channels.vip.title} members`, channels.vip.members]] : []),
+    ]));
+    return;
+  }
+  if (data === "op:mk" || data.startsWith("op:mk:") || data === "op:set:bio" || data === "op:set:bio:yes") {
+    const markets = await import("@/owner-panel/markets");
+    const actor = ctx.from.id;
+    const previous = session.screen;
+    const present = async (name: string, panel: Awaited<ReturnType<typeof markets.marketsScreen>>) => {
+      await savePanelSession(actor, { ...session, screen: name, back: "home", wait: undefined });
+      await presentPanelScreen(bot, ctx, panel);
+    };
+    const channels = () => markets.signalChannels(bot, ctx.me.id);
+    if (data === "op:mk:go") return present("mk:go", await markets.startConfirmScreen(await channels()));
+    if (data === "op:mk:go:yes") {
+      // Only the button on the confirm screen may start the channels.
+      const notice = previous === "mk:go" ? await markets.startBothChannels(bot, ctx.me.id, actor) : "";
+      await present("mk", await markets.marketsScreen(await channels(), notice));
+      if (notice.startsWith("Started")) await sendAutomationLogs(bot);
+      return;
+    }
+    if (data === "op:mk:vt" || data === "op:mk:vt:yes") {
+      const round = await import("@/owner-panel/vip-test-round");
+      let notice = "";
+      if (data === "op:mk:vt:yes" && previous === "mk:vt") {
+        const { botTransport } = await import("@/lib/telegram/transport");
+        notice = await round.sendTestRound(bot, ctx.me.id, botTransport(bot), actor);
+      }
+      return present("mk:vt", await round.testRoundScreen(bot, ctx.me.id, notice));
+    }
+    if (data === "op:mk:l") return present("mk:l", await markets.marketListScreen());
+    if (data.startsWith("op:mk:t:")) return present("mk:l", await markets.marketListScreen(await markets.toggleMarket(data.slice(8), actor)));
+    if (data === "op:mk:acc") return present("mk:acc", await markets.accuracyScreen());
+    if (data.startsWith("op:mk:pl:")) return present("mk:pl", await markets.ledgerScreen(Number(data.slice(9))));
+    if (data.startsWith("op:mk:lot:")) {
+      const { LOT_CHOICES, saveCalculationLots } = await import("@/lib/signals/profit");
+      const lots = Number(data.slice(10));
+      const known = LOT_CHOICES.includes(lots);
+      if (known) await saveCalculationLots(lots, actor);
+      return present("mk:pl", await markets.ledgerScreen(0, known ? `New signals are now calculated with ${lots} lot.` : ""));
+    }
+    if (data === "op:mk:rr") return present("mk:rr", await markets.rewardRuleScreen());
+    if (data === "op:mk:rr:tp1" || data === "op:mk:rr:tp2") {
+      const target = data.slice(9);
+      await setSetting("reward_check_target", target, actor);
+      return present("mk:rr", await markets.rewardRuleScreen(`Reward is now checked on ${target.toUpperCase()}.`));
+    }
+    if (data === "op:set:bio") return present("set:bio", await markets.profileScreen(bot));
+    if (data === "op:set:bio:yes") {
+      const { applyProfile } = await import("@/lib/telegram/profile");
+      const notice = await applyProfile(bot.api, actor).then(() => "Set. Telegram can take a few minutes to show it everywhere.").catch(() => "Telegram did not accept the change. Try again in a minute.");
+      return present("set:bio", await markets.profileScreen(bot, notice));
+    }
+    return present("mk", await markets.marketsScreen(await channels()));
+  }
   if (data === "op:stats:r") return go("stats:r", "stats");
   if (data === "op:stats:s") return go("stats:s", "stats");
   if (data === "op:stats:f") return go("stats:f", "stats");

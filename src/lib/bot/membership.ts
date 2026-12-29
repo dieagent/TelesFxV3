@@ -3,6 +3,7 @@ import { env, isOwnerAsync } from "@/lib/config";
 import { sqlOne } from "@/lib/db";
 import { escapeHtml } from "@/lib/bot/format";
 import { referralCodeFor, referralDeepLink } from "@/lib/referrals";
+import { isInVipChannel } from "@/lib/membership/channel";
 import { upsertTelegramUser } from "@/lib/users";
 import {
   applyRefund,
@@ -32,8 +33,9 @@ import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
 import { enqueueOwnerLog } from "@/lib/owner-log";
 import { safeErrorMessage } from "@/lib/telegram/redact";
 
-async function userFromCtx(ctx: { from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
+async function userFromCtx(ctx: { api?: Pick<Bot["api"], "getChatMember">; from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
   if (!ctx.from) throw new Error("missing telegram user");
+  const telegramUserId = ctx.from.id;
   return upsertTelegramUser({
     telegramUserId: ctx.from.id,
     username: ctx.from.username,
@@ -41,6 +43,7 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
     lastName: ctx.from.last_name,
     languageCode: ctx.from.language_code,
     isPremium: ctx.from.is_premium,
+    inVipChannel: ctx.api ? () => isInVipChannel(ctx.api!, telegramUserId) : undefined,
   });
 }
 

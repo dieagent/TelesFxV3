@@ -12,7 +12,9 @@ import { fetchCalendar } from "@/lib/market/biquote";
 import { loadCandles, loadQuote } from "@/lib/market/service";
 import { validateCandles } from "@/lib/market/validate";
 import type { CalendarEvent, Candle, Quote } from "@/lib/market/types";
+import { GOLD, marketSettings, type MarketSpec } from "@/lib/market/instruments";
 import { validatePublicationGate } from "@/lib/risk/gate";
+import { tradePlan } from "@/lib/signals/profit";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import {
   createSignalFromProposal,
@@ -20,9 +22,12 @@ import {
   insertProposal,
   insertStrategyResult,
   loadOpenSignals,
+  transitionSignal,
   type SignalRow,
+  loadSignalMessages,
 } from "@/lib/signals/store";
-import { publishSignal } from "@/lib/signals/publisher";
+import { publishSignal, type PublishResult } from "@/lib/signals/publisher";
+import { safeErrorMessage } from "@/lib/telegram/redact";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 
 export type MarketBundle = {
@@ -64,6 +69,7 @@ export type EngineResult = {
 
 function commentaryEvidence(proposal: SetupProposal, quote: Quote): string {
   return [
+    `market ${quote.symbol}`,
     `strategy ${proposal.strategyCode}`,
     `direction ${proposal.direction}`,
     `entry ${proposal.entry}`,
@@ -82,30 +88,38 @@ export async function runSignalEngine(options?: {
   transport?: TelegramTransport | null;
   notifyOwner?: (signal: SignalRow) => Promise<void>;
   now?: Date;
+  market?: MarketSpec;
 }): Promise<EngineResult> {
-  const settings = await loadSignalSettings();
+  const market = options?.market ?? GOLD;
+  const gold = market.symbol === "XAUUSD";
   const bundle = options?.bundle ?? await loadMarketBundle();
+  const settings = marketSettings(await loadSignalSettings(), market, bundle.quote.mid);
   const now = options?.now ?? new Date();
-  const ctx = buildStrategyContext(bundle.candles, settings, now);
+  const ctx = buildStrategyContext(bundle.candles, gold ? settings : { ...settings, digits: market.digits, minZonePad: market.pip * 2 }, now);
   const outcomes = runStrategies(ctx);
   const frames = Object.values(ctx.evidence).filter(Boolean);
-  const summary = summarizeEvidence(frames as NonNullable<(typeof frames)[number]>[]);
+  const summary = summarizeEvidence(frames as NonNullable<(typeof frames)[number]>[], market.digits);
   const dataCutoff = bundle.candles.M15?.filter((candle) => candle.complete).at(-1)?.openTime ?? bundle.quote.sourceTimestamp;
+  // Other markets only leave a record when a strategy found something: 14 of them run all day.
+  if (!gold && !outcomes.some((outcome) => outcome.proposal)) {
+    return { analysisRunId: null, proposals: 0, approved: 0, created: [], blocked: [], summary };
+  }
   const analysisRunId = await insertAnalysisRun({
+    symbol: market.symbol,
     providerCode: bundle.quote.provider,
     status: "ok",
     evidence: { summary, quote: bundle.quote, issues: bundle.candleIssues },
     dataCutoff,
   });
 
-  const open = await loadOpenSignals();
+  const open = (await loadOpenSignals()).filter((signal) => (signal.symbol ?? "XAUUSD") === market.symbol);
   const created: string[] = [];
   const blocked: string[] = [];
   let approved = 0;
   const conflict = conflictingSetups(outcomes);
 
   for (const outcome of outcomes) {
-    await insertStrategyResult(analysisRunId, outcome.strategyCode, outcome.proposal?.direction ?? null, outcome.status, {
+    if (gold || outcome.proposal) await insertStrategyResult(analysisRunId, outcome.strategyCode, outcome.proposal?.direction ?? null, outcome.status, {
       reasons: outcome.reasons,
       proposal: outcome.proposal,
     });
@@ -120,6 +134,8 @@ export async function runSignalEngine(options?: {
         tp3: outcome.proposal.tp3,
       },
       minRewardRisk: settings.minRewardRisk,
+      rewardRisk: outcome.proposal.rewardRisk,
+      duplicateDistance: settings.duplicateDistance,
       spread: bundle.quote.spread,
       maxSpread: settings.maxSpread,
       stale: bundle.stale,
@@ -138,8 +154,12 @@ export async function runSignalEngine(options?: {
       now,
       strategyConflict: conflict,
     });
-    const commentary = await draftSignalCommentary(commentaryEvidence(outcome.proposal, bundle.quote));
+    // A refused setup is never shown to anyone, so no text is drafted for it.
+    const commentary = validation.status === "APPROVED"
+      ? await draftSignalCommentary(commentaryEvidence(outcome.proposal, bundle.quote))
+      : { text: "", model: "fallback" };
     const proposalId = await insertProposal({
+      symbol: market.symbol,
       analysisRunId,
       proposal: outcome.proposal,
       validation,
@@ -162,8 +182,9 @@ export async function runSignalEngine(options?: {
     const expiresAt = new Date(now.getTime() + settings.signalExpiryHours * 3600_000).toISOString();
     const status = settings.publishMode === "auto" ? "VALIDATING" : "PENDING_APPROVAL";
     const signal = await createSignalFromProposal({
+      symbol: market.symbol,
       proposalId,
-      proposal: outcome.proposal,
+      proposal: { ...outcome.proposal, evidence: { ...outcome.proposal.evidence, trade: await tradePlan(market.symbol, bundle.quote.spread) } },
       status,
       summary: `${summary}\n${commentary.text}`,
       commentarySource: commentary.model === "fallback" ? "template" : "ai",
@@ -182,8 +203,17 @@ export async function runSignalEngine(options?: {
       });
       if (options?.notifyOwner) await options.notifyOwner(signal);
     } else {
-      const published = await publishSignal(signal, options?.transport ?? null, { automatic: true });
-      if (!published.published) blocked.push(`${signal.public_id}:${published.reason}`);
+      const published = await publishSignal(signal, options?.transport ?? null, { automatic: true })
+        .catch((error: unknown): PublishResult => ({ published: false, reason: `error: ${safeErrorMessage(error)}` }));
+      // An unconfirmed post may be in the channel: it stays open, so the same setup is not posted twice.
+      const reached = !published.published && (published.uncertain || (await loadSignalMessages(signal.id)).some((row) => Number(row.chat_id) < 0));
+      if (reached) blocked.push(`${signal.public_id}:${published.reason}`);
+      else if (!published.published) {
+        blocked.push(`${signal.public_id}:${published.reason}`);
+        // Nobody received it, so it must not stay open and hold back the next signal of this market.
+        await transitionSignal(signal, "CANCELLED", `unpublished:${signal.public_id}`, null, { reason: published.reason });
+        open.pop();
+      }
     }
   }
 

@@ -74,6 +74,22 @@ export async function storedVipChannelId(): Promise<string> {
   return nested.vipChannelId || env("VIP_CHANNEL_ID") || "";
 }
 
+/** Null when there is no VIP channel or Telegram gives no answer. */
+export async function isInVipChannel(api: Pick<Bot["api"], "getChatMember">, telegramUserId: number): Promise<boolean | null> {
+  const chatId = Number(await storedVipChannelId());
+  if (!Number.isSafeInteger(chatId) || chatId >= 0) return null;
+  const member = await api.getChatMember(chatId, telegramUserId).catch(() => null);
+  if (!member) return null;
+  return ["creator", "administrator", "member"].includes(member.status) || (member.status === "restricted" && member.is_member);
+}
+
+/** Channels the bot was added to that the owner has not confirmed yet, newest first. */
+export async function vipCandidates(): Promise<Array<{ chatId: string; title: string }>> {
+  const rows = await sql<{ chat_id: string; title: string | null }>(
+    "select chat_id::text, title from vip_channel_bindings where status in ('pending','rights_missing') order by updated_at desc limit 3");
+  return rows.map((row) => ({ chatId: row.chat_id, title: row.title?.trim() || "Channel without a name" }));
+}
+
 export async function saveVipChannelId(chatId: string, title?: string | null): Promise<void> {
   await sql(
     `insert into system_settings (key, value, updated_at) values ('vip_channel_id', $1::jsonb, now())

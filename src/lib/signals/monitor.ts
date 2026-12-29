@@ -14,6 +14,8 @@ import {
   type SignalRow,
 } from "@/lib/signals/store";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
+import { enqueueOwnerLog } from "@/lib/owner-log";
+import { safeErrorMessage } from "@/lib/telegram/redact";
 import { sql, withTransaction } from "@/lib/db";
 
 function eventTypeFor(status: SignalState): DeskEventType {
@@ -56,11 +58,11 @@ export async function monitorOpenSignals(options?: {
   let eventsWritten = 0;
   const now = options?.now ?? new Date();
 
-  for (const signal of signals) {
+  for (const signal of signals) try {
     const cursor = signal.published_at && signal.last_monitored_open_time && new Date(signal.last_monitored_open_time).getTime() > new Date(signal.published_at).getTime() ? signal.last_monitored_open_time : signal.published_at;
     if (!cursor) continue;
     const duration = 15 * 60_000;
-    const source = options?.candles ?? await loadStoredCandlesAfter("M15", cursor, 200);
+    const source = options?.candles ?? await loadStoredCandlesAfter("M15", cursor, 200, signal.symbol);
     const candles = [...new Map(source.filter(c => c.complete && c.timeframe === "M15" && Date.parse(c.openTime) > Date.parse(String(cursor)) && Date.parse(c.openTime) + duration <= now.getTime()).map(c => [c.openTime,c])).values()].sort((a,b) => Date.parse(a.openTime)-Date.parse(b.openTime));
     let monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1);
     for (const candle of candles) {
@@ -78,7 +80,7 @@ export async function monitorOpenSignals(options?: {
             signal.stop_loss = signal.entry;
           }
           const finalTarget = Boolean(event.targetIndex && events.some(e => e.toStatus === "CLOSED") && event.targetIndex === Math.max(...monitored.targets.map(t=>t.index)));
-          if (price !== null && (finalTarget || event.toStatus === "CLOSED" || event.toStatus === "STOP_LOSS_HIT" || event.key.startsWith("be:"))) {
+          if (price !== null && (finalTarget || (event.toStatus === "CLOSED" && !events.some(e => e.targetIndex)) || event.toStatus === "STOP_LOSS_HIT" || event.key.startsWith("be:"))) {
             await persistClosedMetrics(signal.id, signal.direction, Number(signal.entry), Number(signal.original_stop_loss ?? signal.stop_loss), price, finalTarget ? "CLOSED" : event.toStatus);
           }
           await emitDeskEvent({ type: eventTypeFor(event.toStatus), entity: "signal", entityId: signal.public_id, payload: { status: event.toStatus, price, candle: candle.openTime } });
@@ -101,6 +103,9 @@ export async function monitorOpenSignals(options?: {
         await publishSignalUpdate(signal, "EXPIRED", null, options?.transport ?? null, key);
       });
     }
+  } catch (error) {
+    // One broken signal must not stop the results of the others.
+    await enqueueOwnerLog("errors", `Signal ${signal.public_id} could not be checked: ${safeErrorMessage(error)}`);
   }
 
   await emitDeskEvent({

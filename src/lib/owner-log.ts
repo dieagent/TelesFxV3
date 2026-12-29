@@ -86,7 +86,7 @@ export async function flushOwnerLogQueue(api: TelegramApi, limit = 8): Promise<n
   for (const row of rows) {
     try {
       const thread = await threadFor(api, chatId, row.category, isForum);
-      const html = `<h3>Owner log · ${row.category}</h3><p>${row.body.replace(/</g, "&lt;")}</p><footer>TELES FX V3 · times in IST</footer>`;
+      const html = `<h3>Owner log · ${row.category}</h3><p>${row.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p><footer>TELES FX V3 · times in IST</footer>`;
       if (api.sendRichMessage) {
         await api.sendRichMessage(chatId, { html }, { message_thread_id: thread });
       } else if (row.photo_base64) {

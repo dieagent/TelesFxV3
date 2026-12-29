@@ -50,17 +50,11 @@ describe("/channelemoji", () => {
     expect(await channelEmojiMode()).toBe("direct");
     expect(toChannel()).toEqual([]);
   });
-  it("test posts once, reports the kept emoji and leaves the mode alone", async () => {
+  it("posts nothing in the channel when asked for a test", async () => {
     const { send, toChannel, answer } = setup();
     await send("/channelemoji test");
-    expect(toChannel().map((call) => call.method)).toEqual(["forwardMessage"]);
-    expect(answer()).toContain("kept 1 premium emoji");
+    expect(toChannel()).toEqual([]);
+    expect(answer()).toContain("Nothing was posted");
     expect(await channelEmojiMode()).toBe("direct");
-  });
-  it("does not fall back to a direct post when the forward is refused", async () => {
-    const { send, toChannel, answer } = setup("refused");
-    await send("/channelemoji test");
-    expect(toChannel().map((call) => call.method)).toEqual(["forwardMessage"]);
-    expect(answer()).toContain("did not reach the channel");
   });
 });

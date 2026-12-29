@@ -5,7 +5,7 @@ import { loadClosedSignalStats } from "@/lib/signals/stats";
 import { formatTeaserPost, renderTeaserCard } from "@/lib/signals/teaser";
 import { renderWeeklyCard } from "@/lib/signals/weekly-summary";
 import { prepareChannelPost, type ChannelPostKind } from "@/lib/telegram/channel-ui";
-import { loadTargets, type SignalRow } from "@/lib/signals/store";
+import { loadTargets, SELECT_SIGNAL, type SignalRow } from "@/lib/signals/store";
 
 /** Shows the owner the real post in this private chat only. Nothing goes to a channel. */
 export async function sendExtraPreview(bot: Bot, ownerId: number, name: "weekly" | "teaser"): Promise<string> {
@@ -21,7 +21,7 @@ export async function sendExtraPreview(bot: Bot, ownerId: number, name: "weekly"
     await send(formatWeeklyResults(label, rows), "summary", await renderWeeklyCard(label, rows));
     return "The weekly preview is below. It uses your real results of the last 7 days.";
   }
-  const signal = await sqlOne<SignalRow>("select * from signals order by id desc limit 1");
+  const signal = await sqlOne<SignalRow>(`${SELECT_SIGNAL} order by signals.id desc limit 1`);
   if (!signal) return "There is no signal yet, so there is no teaser to show.";
   const targets = await loadTargets(signal.id);
   await send(formatTeaserPost(signal, targets.length), "vip_teaser", await renderTeaserCard(signal, targets.length));
