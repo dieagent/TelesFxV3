@@ -517,7 +517,8 @@ function tfRow(frames: string[], active?: string): CopyButton[] {
   return frames.filter((frame) => (CHART_TIMEFRAMES as readonly string[]).includes(frame)).map((frame) => ({
     text: frame,
     callback_data: `cht:tf:${frame}`,
-    ...(frame === active ? { style: "primary" as const, icon_key: "ok" } : {}),
+    icon_key: frame === active ? "ok" : "chart_up",
+    ...(frame === active ? { style: "primary" as const } : {}),
   }));
 }
 

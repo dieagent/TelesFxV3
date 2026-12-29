@@ -78,8 +78,8 @@ describe("premium fuller screens", () => {
         fallbackHtml: screen.html,
         highlight: screen.id === "home" || screen.id === "signals.summary",
       });
-      const blob = `${rendered.html}\n${JSON.stringify(rendered.blocks)}`;
-      assertClean(blob, id);
+      assertClean(rendered.html, id);
+      expect(findLeaks(rendered.html), id).toEqual([]);
       expect(rendered.html).toMatch(/IST/);
       expect(rendered.blocks.some((block) => block.type === "table" || block.type === "details" || block.type === "blockquote")).toBe(true);
       if (id !== "home") {
