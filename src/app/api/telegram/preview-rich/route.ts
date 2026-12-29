@@ -63,11 +63,21 @@ export async function POST(request: Request) {
     hit_at: formatDeskTime(new Date()),
   });
   await sendCopyToChat(bot, ownerId, "summary.daily", {
-    signal_count: "0",
-    wins: "0",
-    losses: "0",
+    signal_count: "No active signal right now",
+    wins: "Wins wait for a decided close",
+    losses: "Losses wait for a decided close",
     win_rate: "Win rate waits for decided closes",
     summary_date: formatDeskTime(new Date()),
+    stats_line: "No decided close yet. Results appear after a TP or SL.",
+    last_result: "No closed signal yet. The first decided result will land here.",
+    next_session: "Next session time is being confirmed",
+    price: snapshot?.price ?? "quote pending",
+    session: snapshot?.session ?? "session pending",
+    day_high: snapshot?.dayHigh ?? "high pending",
+    day_low: snapshot?.dayLow ?? "low pending",
+    tf_bias: "Bias is waiting on closed candles",
+    market_status: snapshot?.statusLabel ?? "Quote pending",
+    ist_time: formatDeskTime(new Date()),
   });
   return NextResponse.json({ ok: true, sent: ["home", "vip.plans", "signal.new", "signal.tp1_hit", "summary.daily"], publication: "off" });
 }

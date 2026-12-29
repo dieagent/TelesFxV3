@@ -29,6 +29,7 @@ export const DEFAULT_BUTTON_STYLE: ButtonStyleConfig = {
     "sig:results": "stats",
     "sig:perf": "report",
     "sig:alerts": "alert",
+    "sig:sum": "stats",
     "sig:open:": "new_signal",
     "sig:refresh:": "time",
     "perf:": "report",

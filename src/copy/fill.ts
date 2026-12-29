@@ -3,6 +3,7 @@ import type { CopyLists, CopyValues } from "@/lib/copy/types";
 import { missingValueLine, scrubUserFacingText } from "@/copy/leaks";
 
 const PLACEHOLDER = /\{([a-z0-9_]+)\}/g;
+const HTML_PLACEHOLDER = /\{html:([a-z0-9_]+)\}/g;
 const BANNED = /^(undefined|null|stale|—|-|n\/a|nan|not stored|not stored yet)$/i;
 
 export function displayCopyValue(raw: string | number | null | undefined, html = true): string {
@@ -25,9 +26,20 @@ export function displayCopyValue(raw: string | number | null | undefined, html =
 }
 
 export function fillRichTemplate(template: string, values: CopyValues = {}, lists: CopyLists = {}): string {
-  return template.replace(PLACEHOLDER, (_match, name: string) => {
+  const withHtml = template.replace(HTML_PLACEHOLDER, (_match, name: string) => {
+    const raw = values[name];
+    if (raw === null || raw === undefined) return missingValueLine();
+    const text = String(raw).trim();
+    return text || missingValueLine();
+  });
+  return withHtml.replace(PLACEHOLDER, (_match, name: string) => {
     if (name.startsWith("e:")) return `{${name}}`;
     if (lists[name]?.length) {
+      if (name.endsWith("_rows")) {
+        return lists[name]
+          .map((row) => `<tr>${Object.values(row).map((value) => `<td>${displayCopyValue(value, true)}</td>`).join("")}</tr>`)
+          .join("");
+      }
       return lists[name]
         .map((row) => Object.values(row).map((value) => displayCopyValue(value, true)).join(" · "))
         .join("<br>");
