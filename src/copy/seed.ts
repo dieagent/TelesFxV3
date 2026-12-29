@@ -35,6 +35,11 @@ const FEATURE_SITUATIONS = new Set([
   "support.refund",
   "support.terms",
   "support.vip",
+  "vip.channel.confirm",
+  "vip.channel.rights",
+  "vip.channel.saved",
+  "vip.channel.declined",
+  "owner.vip.channel",
 ]);
 
 async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {

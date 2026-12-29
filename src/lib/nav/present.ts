@@ -60,6 +60,10 @@ export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): P
   const state = await loadState(chatId);
   const thread = threadParams(ctx);
 
+  if (ctx.chat?.type === "private") {
+    await clearReplyKeyboard(bot, chatId, state?.reply_keyboard_cleared ?? false);
+  }
+
   if (ctx.callbackQuery && tapped?.messageId) {
     const current = tapped.messageId === state?.last_bot_message_id;
     if (current) {
@@ -237,10 +241,28 @@ function callbackMessage(ctx: Context): { messageId: number; hasPhoto: boolean }
 }
 
 async function loadState(chatId: number) {
-  return sqlOne<{ last_bot_message_id: number | null; last_screen: string | null; history: string[]; reply_keyboard_cleared: boolean }>(
-    "select last_bot_message_id, last_screen, history, reply_keyboard_cleared from chat_nav_state where chat_id = $1",
+  return sqlOne<{ last_bot_message_id: number | null; last_screen: string | null; history: string[]; reply_keyboard_cleared: boolean; protected_message_ids: number[] | null }>(
+    "select last_bot_message_id, last_screen, history, reply_keyboard_cleared, protected_message_ids from chat_nav_state where chat_id = $1",
     [chatId],
   ).catch(() => null);
+}
+
+export async function protectChatMessage(chatId: number, messageId: number): Promise<void> {
+  await sql(
+    `insert into chat_nav_state (chat_id, protected_message_ids, updated_at)
+     values ($1, array[$2]::bigint[], now())
+     on conflict (chat_id) do update set
+       protected_message_ids = (
+         select array(select distinct unnest(coalesce(chat_nav_state.protected_message_ids, '{}') || excluded.protected_message_ids))
+       ),
+       updated_at = now()`,
+    [chatId, messageId],
+  ).catch(() => undefined);
+}
+
+async function isProtected(chatId: number, messageId: number): Promise<boolean> {
+  const state = await loadState(chatId);
+  return Boolean(state?.protected_message_ids?.includes(messageId));
 }
 
 async function remember(chatId: number, messageId: number, screen: string, history: string[]): Promise<void> {
@@ -263,11 +285,17 @@ export async function previousScreen(chatId: number): Promise<string | null> {
 }
 
 async function deleteQuiet(bot: Bot, chatId: number, messageId: number): Promise<void> {
+  if (await isProtected(chatId, messageId)) return;
   try {
     await bot.api.deleteMessage(chatId, messageId);
   } catch {
     // The message may already be gone, or Telegram may refuse the delete.
   }
+}
+
+export async function clearLegacyReplyKeyboard(bot: Bot, chatId: number): Promise<void> {
+  const state = await loadState(chatId);
+  await clearReplyKeyboard(bot, chatId, state?.reply_keyboard_cleared ?? false);
 }
 
 async function clearReplyKeyboard(bot: Bot, chatId: number, already: boolean): Promise<void> {

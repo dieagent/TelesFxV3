@@ -54,6 +54,12 @@ export function getBot(): Bot {
   const bot = new Bot(token);
   resetRegisteredUpdates();
   trackBotHandlers(bot);
+  bot.use(async (ctx, next) => {
+    await next();
+    if (ctx.callbackQuery) {
+      await ctx.answerCallbackQuery().catch(() => undefined);
+    }
+  });
   registerMembershipHandlers(bot);
   registerEmojiHandlers(bot);
   registerOwnerPanel(bot);
@@ -155,6 +161,28 @@ function register(bot: Bot) {
     if (!chatId || !ctx.from) return;
 
     if (data.startsWith("emoji:")) return;
+
+    if (data.startsWith("vipch:")) {
+      if (!await isOwnerAsync(ctx.from.id)) {
+        const { openScreen } = await import("@/lib/nav/open");
+        await openScreen(bot, ctx, "home", { userId: user.id, firstName: ctx.from.first_name ?? "trader", locale: user.locale });
+        return;
+      }
+      const { confirmVipChannel, declineVipChannel } = await import("@/lib/membership/channel");
+      const chatId = Number(data.split(":")[2]);
+      const channelApi = {
+        getChatMember: async (id: number | string, userId: number) => (await bot.api.getChatMember(id, userId)) as unknown as Record<string, unknown>,
+        getChatMemberCount: (id: number | string) => bot.api.getChatMemberCount(id),
+      };
+      if (data.startsWith("vipch:yes:") && Number.isFinite(chatId)) {
+        await confirmVipChannel({ bot, api: channelApi, botId: ctx.me.id, chatId, actorTelegramId: ctx.from.id });
+        return;
+      }
+      if (data.startsWith("vipch:no:") && Number.isFinite(chatId)) {
+        await declineVipChannel({ bot, chatId, actorTelegramId: ctx.from.id });
+        return;
+      }
+    }
 
     const { handleNavCallback } = await import("@/lib/nav/open");
     const navHandled = await handleNavCallback(bot, ctx, data, {
@@ -747,10 +775,26 @@ function register(bot: Bot) {
   bot.on("my_chat_member", async (ctx) => {
     const update = ctx.myChatMember;
     const status = update.new_chat_member.status;
-    if (status !== "administrator" && status !== "member") return;
+    if (status !== "administrator" && status !== "member" && status !== "creator") return;
     const chat = update.chat;
     if (chat.type === "channel") {
-      await rememberChatId("signal_channel_id", String(chat.id));
+      const { handleBotChannelMembership } = await import("@/lib/membership/channel");
+      await handleBotChannelMembership({
+        bot,
+        api: {
+          getChatMember: async (chatId, userId) => (await bot.api.getChatMember(chatId, userId)) as unknown as Record<string, unknown>,
+          getChatMemberCount: (chatId) => bot.api.getChatMemberCount(chatId),
+          getChat: async (chatId) => {
+            const info = await bot.api.getChat(chatId);
+            return { title: "title" in info ? info.title : undefined, type: info.type };
+          },
+        },
+        botId: ctx.me.id,
+        chatId: chat.id,
+        chatType: chat.type,
+        title: "title" in chat ? chat.title : null,
+        newStatus: status,
+      });
       return;
     }
     if (chat.type === "group" || chat.type === "supergroup") {

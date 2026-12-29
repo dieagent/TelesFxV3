@@ -61,6 +61,7 @@ export async function homeScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings"), "op:set").row()
     .text(t(copy, "stats"), "op:stats")
     .text(t(copy, "logs"), "op:log").row()
+    .text(t(copy, "settings_vip"), "op:vip").row()
     .text(t(copy, "back"), "nav:home")
     .text(t(copy, "home"), "op:home");
   const detailKeys = Object.keys(copy).filter((key) => /^automation_detail(_\d+)?$/.test(key));
@@ -80,7 +81,7 @@ export async function homeScreen(): Promise<PanelScreen> {
         ["Bot health", health.database === "ok" ? `ok · gold ${health.gold} · ${health.market}` : "database error"],
       ],
     ),
-    `<details><summary>{e:info} How the panel is organised</summary><p>${escapeHtml(t(copy, "home_intro"))}</p><p>Signals, broadcast, users, settings, stats, and logs each open their own sub-menus. Back and Home sit at the bottom of every screen.</p></details>`,
+    `<details><summary>{e:info} How the panel is organised</summary><p>${escapeHtml(t(copy, "home_intro"))}</p><p>Signals, broadcast, users, settings, stats, logs, and VIP channel each open their own sub-menus. Back and Home sit at the bottom of every screen.</p></details>`,
     `<footer>{e:time} ${escapeHtml(formatIst(new Date()))}</footer>`,
   ].join("");
   return screen(html, keyboard, { prominentFirstButton: true });
@@ -135,7 +136,11 @@ export async function statsUsersScreen(): Promise<PanelScreen> {
     ]),
     `<details><summary>Notes</summary><p>VIP counts come from membership records only.</p></details>`,
   ].join("");
-  return screen(html, nav(copy, "op:stats"));
+  const keyboard = new InlineKeyboard()
+    .text(t(copy, "settings_vip"), "op:stats:vip").row()
+    .text(t(copy, "back"), "op:stats")
+    .text(t(copy, "home"), "nav:home");
+  return screen(html, keyboard);
 }
 
 export async function statsRevenueScreen(): Promise<PanelScreen> {
@@ -420,7 +425,8 @@ export async function settingsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings_menu"), "op:set:menu").row()
     .text(t(copy, "settings_emoji"), "op:set:emoji")
     .text(t(copy, "settings_copy"), "op:set:copy").row()
-    .text(t(copy, "settings_publish"), "op:set:pub").row()
+    .text(t(copy, "settings_publish"), "op:set:pub")
+    .text(t(copy, "settings_vip"), "op:set:vip").row()
     .text(t(copy, "back"), "op:home")
     .text(t(copy, "home"), "nav:home");
   const html = [
@@ -483,6 +489,35 @@ export async function settingsPublishScreen(): Promise<PanelScreen> {
     ])}`,
     keyboard,
   );
+}
+
+export async function settingsVipScreen(botApi?: {
+  getChatMember: (chatId: number | string, userId: number) => Promise<Record<string, unknown>>;
+  getChatMemberCount?: (chatId: number | string) => Promise<number>;
+  getChat?: (chatId: number | string) => Promise<{ title?: string; type?: string }>;
+  botId?: number;
+}, back = "op:set", resync = "op:set:vip:rs"): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const { loadVipChannelSnapshot } = await import("@/lib/membership/channel");
+  const snap = await loadVipChannelSnapshot(botApi ?? null, botApi?.botId ?? null);
+  const keyboard = new InlineKeyboard()
+    .text(t(copy, "settings_vip_resync"), resync).row()
+    .text(t(copy, "back"), back)
+    .text(t(copy, "home"), "nav:home");
+  const html = [
+    `<h3>${escapeHtml(t(copy, "settings_vip"))}</h3>`,
+    table(["Field", "Value"], [
+      ["Channel", snap.title],
+      ["Invite users", snap.inviteRight],
+      ["Ban users", snap.banRight],
+      ["Members", snap.memberCount],
+      ["Active VIPs", snap.activeVips],
+      ["Expiring soon", snap.expiringSoon],
+    ]),
+    snap.rightsOk ? "" : `<p>${escapeHtml(snap.missingRights)}</p>`,
+    `<details><summary>Setup</summary><p>Create a private channel and add the bot as admin. The desk asks you to confirm, then saves the channel.</p></details>`,
+  ].join("");
+  return screen(html, keyboard);
 }
 
 export async function settingsJsonScreen(title: string, value: unknown, back = "op:set"): Promise<PanelScreen> {
@@ -559,9 +594,10 @@ export async function usersHubScreen(): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   const keyboard = new InlineKeyboard()
     .text(t(copy, "users_search"), "op:usr:find").row()
+    .text(t(copy, "settings_vip"), "op:usr:vip").row()
     .text(t(copy, "back"), "op:home")
     .text(t(copy, "home"), "nav:home");
-  return screen(`<h3>${escapeHtml(t(copy, "users_title"))}</h3><p>Search by Telegram id or username, then grant, extend, revoke, ban, or unban.</p>`, keyboard);
+  return screen(`<h3>${escapeHtml(t(copy, "users_title"))}</h3><p>Search by Telegram id or username, then grant, extend, revoke, ban, or unban. VIP channel shows rights, members, and a resync button.</p>`, keyboard);
 }
 
 export async function usersResultScreen(query: string): Promise<PanelScreen> {
@@ -808,6 +844,8 @@ export async function renderPanelScreen(session: PanelSession): Promise<PanelScr
       return settingsCardsScreen();
     case "set:pub":
       return settingsPublishScreen();
+    case "set:vip":
+      return settingsVipScreen();
     case "set:copy":
       return settingsCopyScreen();
     case "set:emoji":

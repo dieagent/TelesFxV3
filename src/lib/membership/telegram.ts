@@ -37,6 +37,11 @@ export type TelegramApi = {
   banChatMember: (chatId: number | string, userId: number) => Promise<unknown>;
   unbanChatMember: (chatId: number | string, userId: number, onlyIfBanned?: boolean) => Promise<unknown>;
   sendMessage: (chatId: number | string, text: string) => Promise<unknown>;
+  sendRichMessage?: (chatId: number | string, rich: { html?: string; blocks?: unknown[] }, extra?: Record<string, unknown>) => Promise<unknown>;
+  getChatMember?: (chatId: number | string, userId: number) => Promise<Record<string, unknown>>;
+  getChatMemberCount?: (chatId: number | string) => Promise<number>;
+  getChat?: (chatId: number | string) => Promise<{ title?: string; type?: string }>;
+  getMe?: () => Promise<{ id: number }>;
 };
 
 type GrammyApi = {
@@ -73,6 +78,11 @@ type GrammyApi = {
   banChatMember: (chatId: number | string, userId: number) => Promise<unknown>;
   unbanChatMember: (chatId: number | string, userId: number, other?: { only_if_banned?: boolean }) => Promise<unknown>;
   sendMessage: (chatId: number | string, text: string, other?: Record<string, unknown>) => Promise<unknown>;
+  sendRichMessage?: (...args: never[]) => Promise<unknown>;
+  getChatMember?: (...args: never[]) => Promise<unknown>;
+  getChatMemberCount?: (...args: never[]) => Promise<unknown>;
+  getChat?: (...args: never[]) => Promise<unknown>;
+  getMe?: (...args: never[]) => Promise<unknown>;
 };
 
 export function grammyTelegram(api: GrammyApi): TelegramApi {
@@ -107,7 +117,22 @@ export function grammyTelegram(api: GrammyApi): TelegramApi {
     banChatMember: (chatId, userId) => api.banChatMember(chatId, userId),
     unbanChatMember: (chatId, userId, onlyIfBanned) =>
       api.unbanChatMember(chatId, userId, onlyIfBanned ? { only_if_banned: true } : undefined),
-    sendMessage: (chatId, text) => api.sendMessage(chatId, text, { parse_mode: "HTML" }),
+    sendMessage: (chatId, text) => api.sendMessage(chatId, text),
+    sendRichMessage: typeof api.sendRichMessage === "function"
+      ? (chatId, rich, extra) => (api.sendRichMessage as (chatId: number | string, rich: unknown, extra?: unknown) => Promise<unknown>)(chatId, rich, extra)
+      : undefined,
+    getChatMember: typeof api.getChatMember === "function"
+      ? async (chatId, userId) => (await (api.getChatMember as (chatId: number | string, userId: number) => Promise<unknown>)(chatId, userId)) as Record<string, unknown>
+      : undefined,
+    getChatMemberCount: typeof api.getChatMemberCount === "function"
+      ? async (chatId) => Number(await (api.getChatMemberCount as (chatId: number | string) => Promise<unknown>)(chatId))
+      : undefined,
+    getChat: typeof api.getChat === "function"
+      ? async (chatId) => (await (api.getChat as (chatId: number | string) => Promise<{ title?: string; type?: string }>)(chatId))
+      : undefined,
+    getMe: typeof api.getMe === "function"
+      ? async () => (await (api.getMe as () => Promise<{ id: number }>)())
+      : undefined,
   };
 }
 
@@ -165,6 +190,31 @@ export function createMockTelegram(overrides: Partial<TelegramApi> = {}): Telegr
     sendMessage: async (chatId, text) => {
       record("sendMessage", { chatId, text });
       return true;
+    },
+    sendRichMessage: async (chatId, rich, extra) => {
+      record("sendRichMessage", { chatId, rich, extra });
+      return { message_id: calls.length };
+    },
+    getChatMember: async (chatId, userId) => {
+      record("getChatMember", { chatId, userId });
+      return {
+        status: "administrator",
+        can_invite_users: true,
+        can_restrict_members: true,
+        user: { id: userId, is_bot: true },
+      };
+    },
+    getChatMemberCount: async (chatId) => {
+      record("getChatMemberCount", { chatId });
+      return 3;
+    },
+    getChat: async (chatId) => {
+      record("getChat", { chatId });
+      return { title: "VIP channel", type: "channel" };
+    },
+    getMe: async () => {
+      record("getMe", {});
+      return { id: 1 };
     },
     ...overrides,
   };

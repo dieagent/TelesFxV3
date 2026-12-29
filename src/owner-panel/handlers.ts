@@ -322,6 +322,31 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     await sendAutomationLogs(bot);
     return go("set:pub", "set");
   }
+  if (
+    data === "op:vip" || data === "op:vip:rs" ||
+    data === "op:set:vip" || data === "op:set:vip:rs" ||
+    data === "op:usr:vip" || data === "op:usr:vip:rs" ||
+    data === "op:stats:vip" || data === "op:stats:vip:rs"
+  ) {
+    const { settingsVipScreen } = await import("@/owner-panel/screens");
+    const { resyncVipChannel } = await import("@/lib/membership/channel");
+    const api = {
+      getChatMember: async (chatId: number | string, userId: number) => (await bot.api.getChatMember(chatId, userId)) as unknown as Record<string, unknown>,
+      getChatMemberCount: (chatId: number | string) => bot.api.getChatMemberCount(chatId),
+      getChat: async (chatId: number | string) => {
+        const info = await bot.api.getChat(chatId);
+        return { title: "title" in info ? info.title : undefined, type: info.type };
+      },
+      botId: ctx.me.id,
+    };
+    const back = data.startsWith("op:usr") ? "op:usr" : data.startsWith("op:stats") ? "op:stats:u" : data.startsWith("op:set") ? "op:set" : "op:home";
+    const resync = data.startsWith("op:usr") ? "op:usr:vip:rs" : data.startsWith("op:stats") ? "op:stats:vip:rs" : data.startsWith("op:set") ? "op:set:vip:rs" : "op:vip:rs";
+    if (data.endsWith(":rs")) await resyncVipChannel(api, ctx.me.id);
+    session = { ...session, screen: "set:vip", back: back === "op:home" ? "home" : back.replace(/^op:/, ""), wait: undefined };
+    await savePanelSession(ctx.from.id, session);
+    await presentPanelScreen(bot, ctx, await settingsVipScreen(api, back, resync));
+    return;
+  }
 
   if (data === "op:log") return go("log", "home");
   if (data === "op:log:health") return go("log:health", "log");

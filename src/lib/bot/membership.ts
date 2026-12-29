@@ -202,10 +202,14 @@ export function registerMembershipHandlers(bot: Bot) {
       api: api(),
     });
     const invite = await issueVipInvite({ api: api(), userId: user.id });
+    const inviteLink = invite.link ?? "";
+    const keyboard = inviteLink
+      ? new InlineKeyboard().url("Open VIP invite", inviteLink).row().text("Back", "nav:back").text("Home", "nav:home")
+      : new InlineKeyboard().text("VIP status", "vip:status").row().text("Back", "nav:back").text("Home", "nav:home");
     await sendCopy(bot, ctx, "payment.success", {
       payment_id: result.paymentId,
-      invite_link: invite.link ?? invite.reason ?? "invite pending",
-    });
+      invite_link: inviteLink || "Invite arrives here as soon as the VIP channel is confirmed.",
+    }, {}, user.locale, keyboard);
   });
 
   bot.on("message:refunded_payment", async (ctx) => {
@@ -295,7 +299,21 @@ export function registerMembershipHandlers(bot: Bot) {
     }
     await grantVip({ userId: account.user_id, actorTelegramId: ctx.from.id });
     const invite = await issueVipInvite({ api: api(), userId: account.user_id });
-    await ctx.reply(invite.link ? `VIP granted. Invite: ${invite.link}` : `VIP granted. Invite pending: ${invite.reason ?? "unavailable"}`);
+    if (invite.link) {
+      try {
+        await sendCopy(bot, { ...ctx, chat: { id: telegramUserId, type: "private" } } as typeof ctx, "payment.success", {
+          payment_id: "grant",
+          invite_link: invite.link,
+        }, {}, "en", new InlineKeyboard().url("Open VIP invite", invite.link).row().text("Back", "nav:back").text("Home", "nav:home"));
+      } catch {
+        // The member may not have opened the bot yet.
+      }
+    }
+    await sendRichOrHtml(
+      bot,
+      ctx.chat!.id,
+      invite.link ? `<h3>{e:ok} VIP granted</h3><p>Invite sent to the member.</p>` : `<h3>{e:vip} VIP granted</h3><p>The invite will send after the VIP channel is confirmed.</p>`,
+    );
   });
 
   bot.command("revokevip", async (ctx) => {

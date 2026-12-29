@@ -239,14 +239,14 @@ describe("stars payments and membership", () => {
 });
 
 describe("vip channel access", () => {
-  it("issues a join-request invite and auto-approves only active members", async () => {
+  it("issues a single-use invite and auto-approves only active members", async () => {
     const buyer = await makeUser();
     await grantVip({ userId: buyer.user.id, actorTelegramId: 42 });
     const api = createMockTelegram();
     const invite = await issueVipInvite({ api, userId: buyer.user.id });
     expect(invite.link).toBeTruthy();
     expect(api.calls[0]?.method).toBe("createChatInviteLink");
-    expect(api.calls[0]?.args).toMatchObject({ createsJoinRequest: true });
+    expect(api.calls[0]?.args).toMatchObject({ memberLimit: 1 });
     expect(await handleJoinRequest({ api, chatId: -100111, telegramUserId: buyer.telegramUserId, inviteLink: invite.link })).toBe("approved");
     const stranger = await makeUser();
     expect(await handleJoinRequest({ api, chatId: -100111, telegramUserId: stranger.telegramUserId })).toBe("declined");

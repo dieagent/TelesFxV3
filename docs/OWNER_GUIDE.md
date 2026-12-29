@@ -96,7 +96,7 @@ Broadcast composer: write the text, optional announcement card, choose everyone 
 
 ### Users, VIP, ban
 
-Users hub: search by Telegram id or username. Open a user to grant VIP, extend VIP, revoke VIP, ban, or unban. Ban and revoke ask you to confirm.
+Users hub: search by Telegram id or username. Open a user to grant VIP, extend VIP, revoke VIP, ban, or unban. Ban and revoke ask you to confirm. The same hub also opens **VIP channel**, which shows the saved channel, invite and ban rights, member count, active VIPs, members expiring soon, and a Resync button.
 
 ### Settings editors
 
@@ -139,13 +139,25 @@ The bot will not invent a price. If a plan has no Stars price, checkout stays cl
 
 ## Set up the VIP channel
 
-1. Create a Telegram channel for VIP members.
-2. Add @TelesFxV3bot as an admin with invite and ban rights.
-3. The bot handles invite links after payment and removes access when VIP expires.
+The only Telegram steps you do yourself:
 
-You do not paste member lists. If the channel is missing, VIP payment can still activate status, and the invite waits until the channel is ready.
+1. Create a private channel for VIP members.
+2. Add @TelesFxV3bot as an admin.
 
-Also keep the signal channel and the owner log group. The bot must stay admin in both.
+The bot then messages you in DM and asks whether that channel is the VIP channel. Tap **Yes, save as VIP** to confirm. You do not paste a channel id, member list, or token.
+
+If **Invite users** or **Ban users** is off, the bot names the missing right. Turn that right on, then tap Resync on the VIP channel screen.
+
+After confirm:
+- A paid or granted VIP gets a single-use invite in the receipt. The invite lasts about 24 hours.
+- Reminders go out 3 days and 1 day before expiry.
+- On expiry the bot sends a renew note, then removes the member without a permanent ban.
+
+Open `/panel` → VIP channel, or Users → VIP channel, or Settings → VIP channel, to see the channel, rights, member count, active VIPs, and expiring soon.
+
+If the channel is not confirmed yet, VIP payment can still activate status, and the invite waits until the channel is ready.
+
+Also keep the signal channel and the owner log group. The bot must stay admin in both. The saved signal channel stays the signal channel. A later private channel is treated as the VIP candidate.
 
 ## Go-live checklist
 
@@ -170,7 +182,8 @@ Also keep the signal channel and the owner log group. The bot must stay admin in
 | No signal today | Nothing passed the quality gate, or publication is paused. Check pending approval. |
 | Automation will not start | Confirm the Start prompt. Check the signal channel is set and the bot is admin. |
 | VIP paid but status is free | Wait a minute, then open VIP status. If it stays off, open Support with the payment time in IST. |
-| VIP invite missing | Confirm the VIP channel exists and the bot is admin with invite rights. |
+| VIP invite missing | Create the private VIP channel, add the bot as admin, then confirm the DM prompt. If a right is missing, the bot names it. |
+| VIP channel DM never arrived | Open the bot chat with the owner account, then add the bot as admin again. Check `/panel` → VIP channel. |
 | Card looks old | `/cardpreview KIND` shows the draft. `/cardsave KIND` publishes it. |
 | Copy still shows an old lesson | Edit `desk_pages` or the matching copy variant, then reopen the screen. |
 | User sees a stuck menu | Ask them to send `/start`. Back and Home should be on every screen. |

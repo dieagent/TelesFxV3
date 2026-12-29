@@ -93,6 +93,8 @@ export const OWNER_PANEL_COPY: Record<string, string> = {
   settings_emoji: "Emoji vibe pools",
   settings_copy: "Copy variants",
   settings_publish: "Publication mode",
+  settings_vip: "VIP channel",
+  settings_vip_resync: "Resync",
   settings_saved: "Setting saved.",
   settings_price_prompt: "Send the new Stars price as a whole number.",
   settings_percent_prompt: "Send the new referral commission percent.",
@@ -133,4 +135,4 @@ export const OWNER_PANEL_COPY: Record<string, string> = {
   publish_held: "Approved. Publication is held until the channel and publication switch allow it.",
 };
 
-export const OWNER_PANEL_HUBS = ["stats", "signals", "broadcast", "settings", "users"] as const;
+export const OWNER_PANEL_HUBS = ["stats", "signals", "broadcast", "settings", "users", "vip"] as const;
