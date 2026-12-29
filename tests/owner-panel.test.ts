@@ -132,7 +132,10 @@ describe("owner panel", () => {
     expect(emojiScreen.html).toContain("welcome");
     expect(emojiScreen.html).toContain("9001");
     const copyScreen = await renderPanelScreen({ screen: "set:copy", back: "set" });
-    expect(copyScreen.html).toContain("welcome");
+    expect(copyScreen.html).toContain("Copy variants");
+    const welcomeScreen = await renderPanelScreen({ screen: "set:cs:welcome", back: "set:copy" });
+    expect(welcomeScreen.html).toContain("welcome");
+    expect(welcomeScreen.html).toContain("owner-a");
   });
 
   it("exposes the Me settings notification screen for hub navigation", async () => {

@@ -1,6 +1,6 @@
 {
   "generated_at": "seed",
-  "count": 804,
+  "count": 816,
   "variants": [
     {
       "situation": "home",
@@ -901,66 +901,6 @@
       "situation": "signals.empty",
       "variant_id": "r12",
       "body": "<h3>{e:eyes} Nothing to open</h3><p>When a setup passes the gate, it appears here.</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>No active signal is stored right now.</td></tr></table><details><summary>Desk note</summary><p>The desk does not invent a setup.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r01",
-      "body": "<h3>{e:new_signal} Signal detail</h3><p>XAUUSD · {direction}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Entry {entry} · stop {sl} · TP1 {tp1}</td></tr><tr><td>Note</td><td>Status: {signal_status}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r02",
-      "body": "<h3>{e:new_signal} Stored signal</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><ul><li>{e:new_signal} Status: {signal_status}</li><li>{e:ok} XAUUSD · {direction}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r03",
-      "body": "<h3>{e:new_signal} Levels on this card</h3><p>Status: {signal_status}</p><blockquote><b>Levels on this card</b><br>XAUUSD · {direction}</blockquote><details><summary>More on this screen</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r04",
-      "body": "<h3>{e:new_signal} Signal {signal_id}</h3><blockquote><b>Signal {signal_id}</b><br>XAUUSD · {direction}<br>Entry {entry} · stop {sl} · TP1 {tp1}</blockquote><p>Status: {signal_status}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r05",
-      "body": "<h3>{e:new_signal} Read this setup</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><aside>Status: {signal_status}<cite>TELES FX V3</cite></aside><p>XAUUSD · {direction}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r06",
-      "body": "<h3>{e:new_signal} Entry, stop, targets</h3><p>Status: {signal_status}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>XAUUSD · {direction}</td></tr></table><details><summary>Desk note</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r07",
-      "body": "<h3>{e:new_signal} Signal card</h3><p>XAUUSD · {direction}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Entry {entry} · stop {sl} · TP1 {tp1}</td></tr><tr><td>Note</td><td>Status: {signal_status}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r08",
-      "body": "<h3>{e:new_signal} Detail, compact</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><ul><li>{e:new_signal} Status: {signal_status}</li><li>{e:ok} XAUUSD · {direction}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r09",
-      "body": "<h3>{e:new_signal} Open signal</h3><p>Status: {signal_status}</p><blockquote><b>Open signal</b><br>XAUUSD · {direction}</blockquote><details><summary>More on this screen</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r10",
-      "body": "<h3>{e:new_signal} Setup notes</h3><blockquote><b>Setup notes</b><br>XAUUSD · {direction}<br>Entry {entry} · stop {sl} · TP1 {tp1}</blockquote><p>Status: {signal_status}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r11",
-      "body": "<h3>{e:new_signal} Risk plan</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><aside>Status: {signal_status}<cite>TELES FX V3</cite></aside><p>XAUUSD · {direction}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "signal.detail",
-      "variant_id": "r12",
-      "body": "<h3>{e:new_signal} Invalidation</h3><p>Status: {signal_status}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>XAUUSD · {direction}</td></tr></table><details><summary>Desk note</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
     },
     {
       "situation": "signal.new",
@@ -2163,66 +2103,6 @@
       "body": "<h3>{e:chart_up} Stored candles</h3><p>Support {support} · resistance {resistance}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Timeframe {timeframe}</td></tr></table><details><summary>Desk note</summary><p>Bias {bias}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
     },
     {
-      "situation": "market.mood",
-      "variant_id": "r01",
-      "body": "<h3>{e:analysis} Market mood</h3><p>Session {session} · {market_status}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Bias {bias} · volatility {volatility}</td></tr><tr><td>Note</td><td>Support {support} · resistance {resistance}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r02",
-      "body": "<h3>{e:analysis} Session mood</h3><p>Bias {bias} · volatility {volatility}</p><ul><li>{e:analysis} Support {support} · resistance {resistance}</li><li>{e:ok} Session {session} · {market_status}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r03",
-      "body": "<h3>{e:analysis} Bias and volatility</h3><p>Support {support} · resistance {resistance}</p><blockquote><b>Bias and volatility</b><br>Session {session} · {market_status}</blockquote><details><summary>More on this screen</summary><p>Bias {bias} · volatility {volatility}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r04",
-      "body": "<h3>{e:analysis} Mood card</h3><blockquote><b>Mood card</b><br>Session {session} · {market_status}<br>Bias {bias} · volatility {volatility}</blockquote><p>Support {support} · resistance {resistance}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r05",
-      "body": "<h3>{e:analysis} Gold mood</h3><p>Bias {bias} · volatility {volatility}</p><aside>Support {support} · resistance {resistance}<cite>TELES FX V3</cite></aside><p>Session {session} · {market_status}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r06",
-      "body": "<h3>{e:analysis} Structure bias</h3><p>Support {support} · resistance {resistance}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Session {session} · {market_status}</td></tr></table><details><summary>Desk note</summary><p>Bias {bias} · volatility {volatility}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r07",
-      "body": "<h3>{e:analysis} Mood, compact</h3><p>Session {session} · {market_status}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Bias {bias} · volatility {volatility}</td></tr><tr><td>Note</td><td>Support {support} · resistance {resistance}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r08",
-      "body": "<h3>{e:analysis} Desk mood</h3><p>Bias {bias} · volatility {volatility}</p><ul><li>{e:analysis} Support {support} · resistance {resistance}</li><li>{e:ok} Session {session} · {market_status}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r09",
-      "body": "<h3>{e:analysis} Bias board</h3><p>Support {support} · resistance {resistance}</p><blockquote><b>Bias board</b><br>Session {session} · {market_status}</blockquote><details><summary>More on this screen</summary><p>Bias {bias} · volatility {volatility}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r10",
-      "body": "<h3>{e:analysis} Volatility note</h3><blockquote><b>Volatility note</b><br>Session {session} · {market_status}<br>Bias {bias} · volatility {volatility}</blockquote><p>Support {support} · resistance {resistance}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r11",
-      "body": "<h3>{e:analysis} Mood from candles</h3><p>Bias {bias} · volatility {volatility}</p><aside>Support {support} · resistance {resistance}<cite>TELES FX V3</cite></aside><p>Session {session} · {market_status}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "market.mood",
-      "variant_id": "r12",
-      "body": "<h3>{e:analysis} Market tone</h3><p>Support {support} · resistance {resistance}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Session {session} · {market_status}</td></tr></table><details><summary>Desk note</summary><p>Bias {bias} · volatility {volatility}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
       "situation": "market.calendar",
       "variant_id": "r01",
       "body": "<h3>{e:calendar} Calendar</h3><p>Range {range_label}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Times shown in IST.</td></tr><tr><td>Note</td><td>Empty means the feed listed nothing.</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
@@ -3243,66 +3123,6 @@
       "body": "<h3>{e:profile} You on the desk</h3><p>Open My stats for decided closes.</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>{first_name}</td></tr></table><details><summary>Desk note</summary><p>Referrals and lessons come from stored rows only.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
     },
     {
-      "situation": "me.stats",
-      "variant_id": "r01",
-      "body": "<h3>{e:stats} My stats</h3><p>Signals viewed {viewed_count}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Win rate {win_rate}</td></tr><tr><td>Note</td><td>Streak {streak_count}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r02",
-      "body": "<h3>{e:stats} Your stats</h3><p>Win rate {win_rate}</p><ul><li>{e:stats} Streak {streak_count}</li><li>{e:ok} Signals viewed {viewed_count}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r03",
-      "body": "<h3>{e:stats} Viewed signals</h3><p>Streak {streak_count}</p><blockquote><b>Viewed signals</b><br>Signals viewed {viewed_count}</blockquote><details><summary>More on this screen</summary><p>Win rate {win_rate}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r04",
-      "body": "<h3>{e:stats} Stats card</h3><blockquote><b>Stats card</b><br>Signals viewed {viewed_count}<br>Win rate {win_rate}</blockquote><p>Streak {streak_count}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r05",
-      "body": "<h3>{e:stats} Personal stats</h3><p>Win rate {win_rate}</p><aside>Streak {streak_count}<cite>TELES FX V3</cite></aside><p>Signals viewed {viewed_count}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r06",
-      "body": "<h3>{e:stats} Stats, compact</h3><p>Streak {streak_count}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Signals viewed {viewed_count}</td></tr></table><details><summary>Desk note</summary><p>Win rate {win_rate}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r07",
-      "body": "<h3>{e:stats} Your win rate</h3><p>Signals viewed {viewed_count}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Win rate {win_rate}</td></tr><tr><td>Note</td><td>Streak {streak_count}</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r08",
-      "body": "<h3>{e:stats} Stats desk</h3><p>Win rate {win_rate}</p><ul><li>{e:stats} Streak {streak_count}</li><li>{e:ok} Signals viewed {viewed_count}</li><li>{e:shield} Stored rows only</li></ul><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r09",
-      "body": "<h3>{e:stats} Stored stats</h3><p>Streak {streak_count}</p><blockquote><b>Stored stats</b><br>Signals viewed {viewed_count}</blockquote><details><summary>More on this screen</summary><p>Win rate {win_rate}</p><p>Open a button. Back and Home stay last.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r10",
-      "body": "<h3>{e:stats} Your streak</h3><blockquote><b>Your streak</b><br>Signals viewed {viewed_count}<br>Win rate {win_rate}</blockquote><p>Streak {streak_count}</p><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r11",
-      "body": "<h3>{e:stats} Stats note</h3><p>Win rate {win_rate}</p><aside>Streak {streak_count}<cite>TELES FX V3</cite></aside><p>Signals viewed {viewed_count}</p><hr/><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
-      "situation": "me.stats",
-      "variant_id": "r12",
-      "body": "<h3>{e:stats} Member stats</h3><p>Streak {streak_count}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Signals viewed {viewed_count}</td></tr></table><details><summary>Desk note</summary><p>Win rate {win_rate}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
-    },
-    {
       "situation": "me.settings",
       "variant_id": "r01",
       "body": "<h3>{e:settings} Settings</h3><p>Language, notifications and timezone.</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Times default to IST.</td></tr><tr><td>Note</td><td>Open a row to change one setting.</td></tr></table><details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
@@ -4021,6 +3841,246 @@
       "situation": "reengage",
       "variant_id": "r12",
       "body": "<h3>{e:welcome} Return</h3><p>No invented setup while you were away.</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>The desk is still here when you want the levels.</td></tr></table><details><summary>Desk note</summary><p>Open Home for price, signals and VIP.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r01",
+      "body": "<h3>{e:new_signal} Signal detail</h3><p>XAUUSD · {direction} · {signal_status}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Entry {entry} · stop {sl} · TP1 {tp1}</td></tr><tr><td>Note</td><td>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</td></tr></table><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r02",
+      "body": "<h3>{e:new_signal} Live signal</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><ul><li>{e:new_signal} {progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</li><li>{e:ok} XAUUSD · {direction} · {signal_status}</li><li>{e:gold} Live desk data</li></ul><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r03",
+      "body": "<h3>{e:new_signal} Levels on this card</h3><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><blockquote><b>Levels on this card</b><br>XAUUSD · {direction} · {signal_status}</blockquote><details><summary>More on this screen</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r04",
+      "body": "<h3>{e:new_signal} Signal {signal_id}</h3><blockquote><b>Signal {signal_id}</b><br>XAUUSD · {direction} · {signal_status}<br>Entry {entry} · stop {sl} · TP1 {tp1}</blockquote><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r05",
+      "body": "<h3>{e:new_signal} Read this setup</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><aside>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry<cite>TELES FX V3</cite></aside><p>XAUUSD · {direction} · {signal_status}</p><hr/><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r06",
+      "body": "<h3>{e:new_signal} Entry, stop, targets</h3><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>XAUUSD · {direction} · {signal_status}</td></tr></table><details><summary>Desk note</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r07",
+      "body": "<h3>{e:new_signal} Signal card</h3><p>XAUUSD · {direction} · {signal_status}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Entry {entry} · stop {sl} · TP1 {tp1}</td></tr><tr><td>Note</td><td>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</td></tr></table><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r08",
+      "body": "<h3>{e:new_signal} Detail, compact</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><ul><li>{e:new_signal} {progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</li><li>{e:ok} XAUUSD · {direction} · {signal_status}</li><li>{e:gold} Live desk data</li></ul><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r09",
+      "body": "<h3>{e:new_signal} Open signal</h3><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><blockquote><b>Open signal</b><br>XAUUSD · {direction} · {signal_status}</blockquote><details><summary>More on this screen</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r10",
+      "body": "<h3>{e:new_signal} Setup notes</h3><blockquote><b>Setup notes</b><br>XAUUSD · {direction} · {signal_status}<br>Entry {entry} · stop {sl} · TP1 {tp1}</blockquote><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r11",
+      "body": "<h3>{e:new_signal} Risk plan</h3><p>Entry {entry} · stop {sl} · TP1 {tp1}</p><aside>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry<cite>TELES FX V3</cite></aside><p>XAUUSD · {direction} · {signal_status}</p><hr/><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "signal.detail",
+      "variant_id": "r12",
+      "body": "<h3>{e:new_signal} Invalidation</h3><p>{progress_bar} {pct_to_next} to {next_target} · {pips_from_entry} pips from entry</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>XAUUSD · {direction} · {signal_status}</td></tr></table><details><summary>Desk note</summary><p>Entry {entry} · stop {sl} · TP1 {tp1}</p></details><p>Now {now_price} · {pips_to_next} pips to {next_target} {next_target_price}</p><table bordered compact><tr><th>Level</th><th>Price</th></tr><tr><td>TP2</td><td>{tp2}</td></tr><tr><td>TP3</td><td>{tp3}</td></tr><tr><td>Zone</td><td>{progress_zone}</td></tr></table><details><summary>Live path</summary><p>{pct_from_stop} of the way from stop to the last target. Refresh edits this same screen. Updated {updated_at}.</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r01",
+      "body": "<h3>{e:stats} My stats</h3><p>Membership {membership_status} · {membership_expiry}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Days as member {days_as_member} · signals seen {signals_seen}</td></tr><tr><td>Note</td><td>Win rate {win_rate} · alerts {alerts_summary}</td></tr></table><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r02",
+      "body": "<h3>{e:stats} Your stats</h3><p>Days as member {days_as_member} · signals seen {signals_seen}</p><ul><li>{e:stats} Win rate {win_rate} · alerts {alerts_summary}</li><li>{e:ok} Membership {membership_status} · {membership_expiry}</li><li>{e:gold} Live desk data</li></ul><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r03",
+      "body": "<h3>{e:stats} Member card</h3><p>Win rate {win_rate} · alerts {alerts_summary}</p><blockquote><b>Member card</b><br>Membership {membership_status} · {membership_expiry}</blockquote><details><summary>More on this screen</summary><p>Days as member {days_as_member} · signals seen {signals_seen}</p></details><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r04",
+      "body": "<h3>{e:stats} Stats card</h3><blockquote><b>Stats card</b><br>Membership {membership_status} · {membership_expiry}<br>Days as member {days_as_member} · signals seen {signals_seen}</blockquote><p>Win rate {win_rate} · alerts {alerts_summary}</p><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r05",
+      "body": "<h3>{e:stats} Personal stats</h3><p>Days as member {days_as_member} · signals seen {signals_seen}</p><aside>Win rate {win_rate} · alerts {alerts_summary}<cite>TELES FX V3</cite></aside><p>Membership {membership_status} · {membership_expiry}</p><hr/><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r06",
+      "body": "<h3>{e:stats} Stats, compact</h3><p>Win rate {win_rate} · alerts {alerts_summary}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Membership {membership_status} · {membership_expiry}</td></tr></table><details><summary>Desk note</summary><p>Days as member {days_as_member} · signals seen {signals_seen}</p></details><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r07",
+      "body": "<h3>{e:stats} Your win rate</h3><p>Membership {membership_status} · {membership_expiry}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>Days as member {days_as_member} · signals seen {signals_seen}</td></tr><tr><td>Note</td><td>Win rate {win_rate} · alerts {alerts_summary}</td></tr></table><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r08",
+      "body": "<h3>{e:stats} Stats desk</h3><p>Days as member {days_as_member} · signals seen {signals_seen}</p><ul><li>{e:stats} Win rate {win_rate} · alerts {alerts_summary}</li><li>{e:ok} Membership {membership_status} · {membership_expiry}</li><li>{e:gold} Live desk data</li></ul><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r09",
+      "body": "<h3>{e:stats} Your rows</h3><p>Win rate {win_rate} · alerts {alerts_summary}</p><blockquote><b>Your rows</b><br>Membership {membership_status} · {membership_expiry}</blockquote><details><summary>More on this screen</summary><p>Days as member {days_as_member} · signals seen {signals_seen}</p></details><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r10",
+      "body": "<h3>{e:stats} Your streak</h3><blockquote><b>Your streak</b><br>Membership {membership_status} · {membership_expiry}<br>Days as member {days_as_member} · signals seen {signals_seen}</blockquote><p>Win rate {win_rate} · alerts {alerts_summary}</p><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r11",
+      "body": "<h3>{e:stats} Stats note</h3><p>Days as member {days_as_member} · signals seen {signals_seen}</p><aside>Win rate {win_rate} · alerts {alerts_summary}<cite>TELES FX V3</cite></aside><p>Membership {membership_status} · {membership_expiry}</p><hr/><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "me.stats",
+      "variant_id": "r12",
+      "body": "<h3>{e:stats} Member stats</h3><p>Win rate {win_rate} · alerts {alerts_summary}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>Membership {membership_status} · {membership_expiry}</td></tr></table><details><summary>Desk note</summary><p>Days as member {days_as_member} · signals seen {signals_seen}</p></details><table bordered compact><tr><th>Item</th><th>Value</th></tr><tr><td>Referrals</td><td>{referral_joins} joins · {referral_paid} paid · {referral_earnings}</td></tr><tr><td>Record</td><td>{personal_wins} wins · {personal_losses} losses · {personal_decided} decided</td></tr></table><details><summary>How these numbers are counted</summary><p>{stats_detail}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r01",
+      "body": "<h3>{e:analysis} Market mood</h3><p>{mood_meter}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</td></tr><tr><td>Note</td><td>Session {session} · {market_status} · volatility {volatility}</td></tr></table><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r02",
+      "body": "<h3>{e:analysis} Session mood</h3><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p><ul><li>{e:analysis} Session {session} · {market_status} · volatility {volatility}</li><li>{e:ok} {mood_meter}</li><li>{e:gold} Live desk data</li></ul><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r03",
+      "body": "<h3>{e:analysis} Bias and volatility</h3><p>Session {session} · {market_status} · volatility {volatility}</p><blockquote><b>Bias and volatility</b><br>{mood_meter}</blockquote><details><summary>More on this screen</summary><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p></details><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r04",
+      "body": "<h3>{e:analysis} Mood card</h3><blockquote><b>Mood card</b><br>{mood_meter}<br>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</blockquote><p>Session {session} · {market_status} · volatility {volatility}</p><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r05",
+      "body": "<h3>{e:analysis} Gold mood</h3><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p><aside>Session {session} · {market_status} · volatility {volatility}<cite>TELES FX V3</cite></aside><p>{mood_meter}</p><hr/><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r06",
+      "body": "<h3>{e:analysis} Structure bias</h3><p>Session {session} · {market_status} · volatility {volatility}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>{mood_meter}</td></tr></table><details><summary>Desk note</summary><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p></details><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r07",
+      "body": "<h3>{e:analysis} Mood, compact</h3><p>{mood_meter}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Desk</td><td>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</td></tr><tr><td>Note</td><td>Session {session} · {market_status} · volatility {volatility}</td></tr></table><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r08",
+      "body": "<h3>{e:analysis} Desk mood</h3><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p><ul><li>{e:analysis} Session {session} · {market_status} · volatility {volatility}</li><li>{e:ok} {mood_meter}</li><li>{e:gold} Live desk data</li></ul><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r09",
+      "body": "<h3>{e:analysis} Bias board</h3><p>Session {session} · {market_status} · volatility {volatility}</p><blockquote><b>Bias board</b><br>{mood_meter}</blockquote><details><summary>More on this screen</summary><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p></details><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r10",
+      "body": "<h3>{e:analysis} Volatility note</h3><blockquote><b>Volatility note</b><br>{mood_meter}<br>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</blockquote><p>Session {session} · {market_status} · volatility {volatility}</p><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r11",
+      "body": "<h3>{e:analysis} Mood from candles</h3><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p><aside>Session {session} · {market_status} · volatility {volatility}<cite>TELES FX V3</cite></aside><p>{mood_meter}</p><hr/><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood",
+      "variant_id": "r12",
+      "body": "<h3>{e:analysis} Market tone</h3><p>Session {session} · {market_status} · volatility {volatility}</p><table bordered striped compact><tr><th>Item</th><th>Detail</th></tr><tr><td>Now</td><td>{mood_meter}</td></tr></table><details><summary>Desk note</summary><p>{mood_lean} · Bruno {bull_score} · Bram {bear_score}</p></details><table bordered compact><tr><th>TF</th><th>Bias</th></tr><tr><td>H1</td><td>{bias_h1}</td></tr><tr><td>H4</td><td>{bias_h4}</td></tr><tr><td>D1</td><td>{bias_d1}</td></tr><tr><td>Support</td><td>{support}</td></tr><tr><td>Resistance</td><td>{resistance}</td></tr><tr><td>ATR</td><td>{atr}</td></tr></table><details><summary>Desk note</summary><p>{mood_explain}</p><p>{events}</p></details><footer>TELES FX V3 · trading intelligence · times in IST</footer>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r01",
+      "body": "<p>{e:analysis} {session} session. {mood_lean}. Volatility is {volatility}, with H1 {bias_h1}, H4 {bias_h4} and D1 {bias_d1}.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r02",
+      "body": "<p>{e:analysis} Bruno sits at {bull_score} and Bram at {bear_score}. {mood_lean} while {session} is in play.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r03",
+      "body": "<p>{e:analysis} The desk reads {bias}. Volatility looks {volatility} on this pass.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r04",
+      "body": "<p>{e:analysis} {mood_meter}</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r05",
+      "body": "<p>{e:analysis} Session {session}, status {market_status}. Support {support}, resistance {resistance}.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r06",
+      "body": "<p>{e:analysis} Higher timeframes: H4 {bias_h4}, D1 {bias_d1}. Intraday H1 is {bias_h1}.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r07",
+      "body": "<p>{e:analysis} {mood_lean}. ATR {atr}. Keep the next high-impact window in view.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r08",
+      "body": "<p>{e:analysis} Gold tone for this session is {mood_lean}. Volatility {volatility}.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r09",
+      "body": "<p>{e:analysis} Bruno versus Bram: {bull_score} to {bear_score}. {mood_lean}</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r10",
+      "body": "<p>{e:analysis} A short read: {session}, {market_status}, {mood_lean}.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r11",
+      "body": "<p>{e:analysis} Bias board is {bias}. The meter stays a context tool, not a signal.</p>"
+    },
+    {
+      "situation": "market.mood.explain",
+      "variant_id": "r12",
+      "body": "<p>{e:analysis} {mood_lean} on the Bruno and Bram meter. Session {session}.</p>"
     }
   ]
 }
