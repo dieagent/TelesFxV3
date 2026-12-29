@@ -28,6 +28,8 @@ update copy_variants
      'market.charts',
      'market.chart',
      'market.calendar',
+     'market.mood',
      'vip.plans',
-     'me.profile'
+     'me.profile',
+     'me.stats'
    );

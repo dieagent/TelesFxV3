@@ -373,14 +373,19 @@ export function personalStatsFallbackHtml(stats: PersonalStats): string {
     .map(([label, value]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(value)}</td></tr>`)
     .join("");
   const emptyNote = stats.empty
-    ? "<p>This desk is still quiet. Open a signal, invite a friend, or unlock VIP and these rows will fill in.</p>"
+    ? "<p>{e:info} This desk is still quiet. Open a signal, invite a friend, or unlock VIP and these rows will fill in.</p>"
     : "";
   return [
-    "<h3>Me › My stats</h3>",
+    "<h3>{e:stats} My stats</h3>",
+    `<p>{e:premium} ${escapeHtml(values.membership_status)} · {e:time} ${escapeHtml(values.membership_expiry)}</p>`,
+    `<p>{e:stats} Win rate ${escapeHtml(values.win_rate)} · signals seen ${escapeHtml(values.signals_seen)}</p>`,
     `<table bordered compact>${table}</table>`,
-    "<details><summary>How these numbers are counted</summary>",
+    "<blockquote>{e:analysis} A viewed signal is not a taken trade.</blockquote>",
+    "<hr/>",
+    "<details><summary>{e:info} How these numbers are counted</summary>",
     `<p>${escapeHtml(values.stats_detail)}</p>`,
     emptyNote,
     "</details>",
+    "<footer>{e:time} Times in IST · TELES FX V3</footer>",
   ].join("");
 }

@@ -45,7 +45,16 @@ async function seedCopyVariants(): Promise<void> {
   const home = await sqlOne<{ body: string }>(
     "select body from copy_variants where situation = 'home' and variant_id = 'r01' and enabled = true",
   ).catch(() => null);
-  const libraryIsCurrent = Boolean(home?.body?.includes("{ist_time}") && home.body.includes("{e:") && !/\bstored\b/i.test(home.body) && !/\binvented\b/i.test(home.body));
+  const stats = await sqlOne<{ body: string }>(
+    "select body from copy_variants where situation = 'me.stats' and variant_id = 'r01' and enabled = true",
+  ).catch(() => null);
+  const mood = await sqlOne<{ body: string }>(
+    "select body from copy_variants where situation = 'market.mood' and variant_id = 'r01' and enabled = true",
+  ).catch(() => null);
+  const libraryIsCurrent = Boolean(
+    home?.body?.includes("{ist_time}") && home.body.includes("{e:") && !/\bstored\b/i.test(home.body) && !/\binvented\b/i.test(home.body)
+    && stats?.body?.includes("{ist_time}") && mood?.body?.includes("{mood_meter}") && mood.body.includes("{ist_time}"),
+  );
   if (Number(existing?.n ?? 0) >= 200 && libraryIsCurrent) {
     await upsertVariants(file.variants.filter((row) => FEATURE_SITUATIONS.has(row.situation)));
     return;

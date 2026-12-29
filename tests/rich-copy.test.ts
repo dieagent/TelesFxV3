@@ -39,7 +39,7 @@ describe("rich copy library", () => {
     expect(bySituation.has("signal.tp2_hit")).toBe(true);
     expect(bySituation.has("signal.tp3_hit")).toBe(true);
     expect(bySituation.has("vip.plans")).toBe(true);
-    const premium = ["home", "hub.signals", "hub.market", "hub.vip", "hub.me", "academy", "support", "summary.daily", "market.price", "market.chart", "market.calendar", "vip.plans"];
+    const premium = ["home", "hub.signals", "hub.market", "hub.vip", "hub.me", "academy", "support", "summary.daily", "market.price", "market.chart", "market.calendar", "market.mood", "vip.plans", "me.stats"];
     for (const situation of premium) {
       const rows = file.variants.filter((row) => row.situation === situation);
       expect(rows.length, situation).toBe(12);

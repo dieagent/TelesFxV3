@@ -54,10 +54,12 @@ describe("premium fuller screens", () => {
       "market.charts",
       "market.chart",
       "market.calendar",
+      "market.mood",
       "hub.vip",
       "vip.plans",
       "hub.me",
       "me.profile",
+      "me.stats",
       "academy",
       "support",
       "signals.today",
@@ -86,7 +88,7 @@ describe("premium fuller screens", () => {
         expect(screen.buttons.flat().some((button) => button.callback_data === "nav:back"), id).toBe(true);
         expect(screen.buttons.flat().some((button) => button.callback_data === "nav:home"), id).toBe(true);
       }
-      if (["home", "hub.signals", "hub.market", "market.price", "market.calendar", "hub.vip", "vip.plans", "hub.me", "academy", "support", "signals.summary"].includes(id)) {
+      if (["home", "hub.signals", "hub.market", "market.price", "market.calendar", "market.mood", "hub.vip", "vip.plans", "hub.me", "me.stats", "academy", "support", "signals.summary"].includes(id)) {
         expect(screen.photo?.buffer.length, `${id} photo`).toBeGreaterThan(100);
         expect(rendered.blocks[0]?.type, `${id} photo block`).toBe("photo");
       }
