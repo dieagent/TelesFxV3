@@ -1,5 +1,5 @@
 import { sql, sqlOne } from "@/lib/db";
-import { knownEmojiKey, tagsForUnicode, unicodeForKey } from "@/lib/emoji/dictionary";
+import { knownEmojiKey, normalizeEmoji, tagsForUnicode, unicodeForKey } from "@/lib/emoji/dictionary";
 
 export type ResolvedEmoji = {
   key: string;
@@ -90,28 +90,28 @@ export async function resolveEmojiHtml(text: string): Promise<string> {
 }
 
 export async function resolveButtonIcons(keys: string[]): Promise<Record<string, string>> {
-  const icons: Record<string, string> = {};
-  for (const key of keys) {
-    const resolved = await resolveEmoji(key);
-    if (resolved.customEmojiId) icons[key] = resolved.customEmojiId;
-  }
-  return icons;
+  const details = await resolveButtonIconDetails(keys);
+  return Object.fromEntries(Object.entries(details).filter(([, icon]) => icon.customEmojiId).map(([key, icon]) => [key, icon.customEmojiId!]));
 }
 
 export type ButtonIcon = { customEmojiId?: string; unicode: string };
 
-/**
- * Button icons for rich Buttons blocks. Telegram rejects a rich custom emoji whose
- * alternative_text is not a real emoji (RICH_MESSAGE_EMOJI_INVALID), so each icon
- * carries the sticker's own emoji as its alternative.
- */
+/** Button icons are stable, semantic and owner-overridable; never rotate random stickers. */
 export async function resolveButtonIconDetails(keys: string[]): Promise<Record<string, ButtonIcon>> {
   const icons: Record<string, ButtonIcon> = {};
+  const library = await loadLibrary();
   for (const key of new Set(keys)) {
-    const resolved = await resolveEmoji(key);
-    if (resolved.unicode) {
-      icons[key] = { customEmojiId: resolved.customEmojiId || undefined, unicode: resolved.unicode };
-    }
+    const unicode = unicodeForKey(key);
+    const alternatives = key === "academy" ? [unicode, "\u{1F4DA}", "\u{1F4D6}"] : [unicode];
+    const matches = (emoji: string) => alternatives.some((candidate) => normalizeEmoji(candidate) === normalizeEmoji(emoji));
+    const overrideId = library.overrides[key];
+    const override = overrideId && library.rows.find((row) => row.custom_emoji_id === overrideId);
+    const mapped = await sql<{ custom_emoji_id: string; emoji: string }>(
+      "select m.custom_emoji_id, l.emoji from emoji_map m join emoji_library l on l.custom_emoji_id = m.custom_emoji_id where m.key = $1 order by m.weight desc, m.custom_emoji_id",
+      [key],
+    ).catch(() => []);
+    const chosen = override || mapped.find((row) => matches(row.emoji)) || library.rows.find((row) => matches(row.emoji));
+    icons[key] = chosen ? { unicode: chosen.emoji || unicode, customEmojiId: chosen.custom_emoji_id } : { unicode };
   }
   return icons;
 }

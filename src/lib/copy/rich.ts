@@ -1,3 +1,5 @@
+import { plainButtonLabel, singleButtonLabel } from "@/lib/nav/button-label";
+import { unicodeForKey } from "@/lib/emoji/dictionary";
 import type { CopyButton } from "@/lib/copy/types";
 
 const BLOCK_TAG = /<(h[1-6]|p|ul|ol|table|details|aside|hr|footer|figure|tg-button-row)\b/i;
@@ -37,7 +39,8 @@ function buttonHtml(button: CopyButton, icons: Record<string, string>): string {
     : "";
   const iconId = button.icon_key ? icons[button.icon_key] : "";
   const icon = iconId ? ` icon-custom-emoji-id="${escapeAttr(iconId)}"` : "";
-  const label = escapeAttr(button.text);
+  const unicode = button.icon_key ? unicodeForKey(button.icon_key) : undefined;
+  const label = escapeAttr(iconId ? (plainButtonLabel(button.text) || button.text) : singleButtonLabel(button.text, unicode));
   if (button.url) return `<tg-button type="url" url="${escapeAttr(button.url)}"${style}${icon}>${label}</tg-button>`;
   if (button.copy_text) {
     const text = typeof button.copy_text === "string" ? button.copy_text : button.copy_text.text;

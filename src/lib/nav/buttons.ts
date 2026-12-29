@@ -1,3 +1,4 @@
+import { plainButtonLabel } from "@/lib/nav/button-label";
 import { sqlOne } from "@/lib/db";
 import type { CopyButton } from "@/lib/copy/types";
 
@@ -15,14 +16,14 @@ export type ButtonStyleConfig = {
 export const DEFAULT_BUTTON_STYLE: ButtonStyleConfig = {
   selectedMarker: "",
   icons: {
-    "nav:back": "menu",
-    "menu:back": "menu",
-    "nav:home": "gold",
-    "menu:home": "gold",
+    "nav:back": "back",
+    "menu:back": "back",
+    "nav:home": "home",
+    "menu:home": "home",
     "hub:sig": "new_signal",
     "hub:mkt": "chart_up",
     "hub:vip": "vip",
-    "hub:me": "welcome",
+    "hub:me": "profile",
     "hub:aca": "academy",
     "hub:sup": "support",
     "sig:today": "new_signal",
@@ -158,10 +159,16 @@ export function styleButtons(rows: CopyButton[][], config: ButtonStyleConfig): C
       next.style = next.style ?? "primary";
       next.icon_key = next.icon_key ?? "ok";
     }
-    if (!next.icon_key && data) next.icon_key = lookup(config.icons, data);
+    const plain = plainButtonLabel(next.text).toLowerCase();
+    const navKey = plain === "back" ? "nav:back" : plain === "home" ? "nav:home" : undefined;
+    const configured = lookup(config.icons, navKey ?? data);
+    // Selection uses its explicit check icon; known actions otherwise use the semantic map.
+    if (navKey || next.icon_key !== "ok") next.icon_key = configured ?? next.icon_key;
+    if (navKey) next.style = lookup(config.styles, navKey);
     if (!next.style && data) next.style = lookup(config.styles, data);
     if (button.url && !next.icon_key) next.icon_key = "vip";
     if (button.copy_text && !next.icon_key) next.icon_key = "referral";
+    if (!next.icon_key) next.icon_key = "info";
     return next;
   }));
 }

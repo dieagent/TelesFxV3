@@ -1,3 +1,4 @@
+import { plainButtonLabel, singleButtonLabel } from "@/lib/nav/button-label";
 import type { CopyButton } from "@/lib/copy/types";
 
 export type RichText =
@@ -146,11 +147,10 @@ async function replaceEmojiTokens(
 function toRichButton(button: CopyButton, icons: Record<string, RichButtonIcon>): Record<string, unknown> {
   const icon = button.icon_key ? icons[button.icon_key] : undefined;
   // alternative_text must be the emoji the custom emoji stands for; a bullet is rejected by Telegram.
+  const label = icon ? plainButtonLabel(button.text) : button.text;
   const text: RichText = icon?.customEmojiId && icon.unicode
-    ? [{ type: "custom_emoji", custom_emoji_id: icon.customEmojiId, alternative_text: icon.unicode }, ` ${button.text}`]
-    : icon?.unicode && !button.text.startsWith(icon.unicode)
-      ? `${icon.unicode} ${button.text}`
-      : button.text;
+    ? [{ type: "custom_emoji", custom_emoji_id: icon.customEmojiId, alternative_text: icon.unicode }, ...(label ? [" " + label] : [])]
+    : icon?.unicode ? singleButtonLabel(button.text, icon.unicode) : button.text;
   const base: Record<string, unknown> = { text };
   if (button.style) base.style = button.style;
   if (button.url) return { ...base, url: button.url };
