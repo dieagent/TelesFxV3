@@ -52,6 +52,15 @@ export async function handleNavCallback(
   }
   if (data === "nav:back") {
     const chatId = ctx.chat?.id;
+    const last = chatId ? await lastScreen(chatId) : null;
+    if (last === "academy.lesson") {
+      await openScreen(bot, ctx, "academy", base);
+      return true;
+    }
+    if (last?.startsWith("support.")) {
+      await openScreen(bot, ctx, "support", base);
+      return true;
+    }
     const previous = chatId ? await previousScreen(chatId) : null;
     const currentParent = previous ? PARENT[previous] : "home";
     await openScreen(bot, ctx, currentParent ?? "home", base);
@@ -118,10 +127,31 @@ export async function handleNavCallback(
     await openScreen(bot, ctx, "academy.lesson", { ...base, lesson: data.slice("aca:lesson:".length) });
     return true;
   }
+  if (data === "sup:ticket") {
+    await sql(
+      "insert into support_threads (user_id, topic) values ($1, 'general')",
+      [base.userId],
+    ).catch(() => undefined);
+    await openScreen(bot, ctx, "support.contact", base);
+    return true;
+  }
+  if (data.startsWith("sup:") && data !== "sup:home") {
+    await openScreen(bot, ctx, `support.${data.slice(4)}`, base);
+    return true;
+  }
   const screenId = screenForCallback(data);
   if (!screenId) return false;
   await openScreen(bot, ctx, screenId, base);
   return true;
+}
+
+async function lastScreen(chatId: number): Promise<string | null> {
+  const { sqlOne } = await import("@/lib/db");
+  const row = await sqlOne<{ last_screen: string | null }>(
+    "select last_screen from chat_nav_state where chat_id = $1",
+    [chatId],
+  ).catch(() => null);
+  return row?.last_screen ?? null;
 }
 
 async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Timeframe; indicators: boolean; levels: boolean; why: boolean }> {

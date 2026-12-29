@@ -16,7 +16,26 @@ export async function ensureCopyVariantsSeeded(): Promise<void> {
   await seeding;
 }
 
-const FEATURE_SITUATIONS = new Set(["signal.detail", "me.stats", "market.mood", "market.mood.explain"]);
+const FEATURE_SITUATIONS = new Set([
+  "signal.detail",
+  "me.stats",
+  "market.mood",
+  "market.mood.explain",
+  "academy",
+  "academy.gold",
+  "academy.signals",
+  "academy.risk",
+  "academy.sessions",
+  "academy.glossary",
+  "academy.faq",
+  "academy.lesson",
+  "support",
+  "support.contact",
+  "support.stars",
+  "support.refund",
+  "support.terms",
+  "support.vip",
+]);
 
 async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {
   const chunkSize = 40;
