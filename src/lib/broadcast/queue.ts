@@ -1,5 +1,6 @@
 import { sql, sqlOne } from "@/lib/db";
 import { emitDeskEvent } from "@/lib/events";
+import { loadSignalSettings } from "@/lib/signals/settings";
 
 export type BroadcastPayload = {
   kind: "signal" | "signal_update" | "signal_result" | "owner_broadcast";
@@ -65,8 +66,12 @@ export async function drainBroadcastQueue(
   options?: { maxRecipients?: number; spacingMs?: number },
 ): Promise<{ sent: number; failed: number; skipped: number }> {
   if (!transport) return { sent: 0, failed: 0, skipped: 0 };
+  const initial = await loadSignalSettings();
+  const holdNewSignals = initial.killSwitch || !initial.publicationEnabled;
+  // Held new-signal deliveries must not block updates for existing open signals.
   const jobs = await sql<{ id: string; payload: BroadcastPayload }>(
-    "select id, payload from broadcast_jobs where status in ('queued','running') order by id asc limit 5",
+    "select id, payload from broadcast_jobs where status in ('queued','running') and ($1::boolean = false or kind <> 'signal') order by id asc limit 5",
+    [holdNewSignals],
   );
   let sent = 0;
   let failed = 0;
@@ -83,6 +88,10 @@ export async function drainBroadcastQueue(
     );
     for (const recipient of recipients) {
       const chatId = Number(recipient.chat_id);
+      if (job.payload.kind === "signal") {
+        const current = await loadSignalSettings();
+        if (current.killSwitch || !current.publicationEnabled) break;
+      }
       try {
         const { telegramUserWants } = await import("@/notifications/store");
         if (chatId > 0 && !(await telegramUserWants(chatId, notificationKeyFor(job.payload.kind)))) {

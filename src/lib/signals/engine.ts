@@ -182,7 +182,7 @@ export async function runSignalEngine(options?: {
       });
       if (options?.notifyOwner) await options.notifyOwner(signal);
     } else {
-      const published = await publishSignal(signal, options?.transport ?? null);
+      const published = await publishSignal(signal, options?.transport ?? null, { automatic: true });
       if (!published.published) blocked.push(`${signal.public_id}:${published.reason}`);
     }
   }

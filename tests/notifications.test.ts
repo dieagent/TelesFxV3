@@ -9,6 +9,7 @@ import { grantVip } from "@/lib/membership/ledger";
 import { createMockTelegram } from "@/lib/membership/telegram";
 import { sql } from "@/lib/db";
 import { saveManualSignal } from "@/owner-panel/signals";
+import { setSetting } from "@/lib/signals/settings";
 
 describe("notification settings", () => {
   it("formats times in IST and never leaves a raw ISO stamp", () => {
@@ -30,6 +31,7 @@ describe("notification settings", () => {
       { direction: "LONG", entry: 2650, stopLoss: 2640, tp1: 2665, tp2: null, tp3: null },
       42,
     );
+    await setSetting("publication_enabled", true);
     const signalJob = await enqueueBroadcast({ kind: "signal", signalId: signal.id, publicId: signal.public_id, html: "<b>n</b>" }, [88001, 88002]);
     await drainBroadcastQueue({
       async sendMessage(chatId) {

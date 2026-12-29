@@ -153,6 +153,158 @@ describe("rich delivery and leak audit", () => {
     audit(result.calls, `vip checkout ${buy.data}`, USER.id);
   }, 120_000);
 
+
+  it("walks every owner panel button as a rich message with in-message buttons", async () => {
+    await sendText(OWNER, "/panel");
+    // Seed one pending signal so approve / publish / reject / close buttons are reachable.
+    const { saveManualSignal } = await import("@/owner-panel/signals");
+    await saveManualSignal({ direction: "LONG", entry: 2650, stopLoss: 2640, tp1: 2665, tp2: 2675, tp3: null }, OWNER.id);
+    const panelVisited = new Set<string>();
+    const queue = ["op:home", "op:stats", "op:sig", "op:sig:new", "op:bc", "op:usr", "op:set", "op:log"];
+    const seenScreens = new Set<string>();
+    const checkNav = (calls: TelegramCall[], step: string) => {
+      const buttons = callbackButtons(calls).filter((button) => button.data.startsWith("op:") || button.data.startsWith("nav:"));
+      if (!buttons.length) return;
+      const datas = buttons.map((button) => button.data);
+      const isHome = datas.includes("op:sig") && datas.includes("op:log") && datas.includes("nav:home");
+      if (isHome) return;
+      if (!datas.includes("op:home") && !datas.includes("nav:home")) findings.push(`${step}: owner panel screen has no Home button (${datas.join(" | ")})`);
+      const rich = calls.filter((call) => call.payload.rich_message && Number(call.payload.chat_id) === OWNER.id);
+      for (const call of rich) {
+        const blocks = (asRecord(call.payload.rich_message)?.blocks ?? []) as unknown[];
+        if (!blocks.some((block) => asRecord(block)?.type === "buttons")) findings.push(`${step}: owner panel message has no Buttons block`);
+      }
+    };
+    const drive = async (texts: string[], label: string) => {
+      for (const text of texts) {
+        const result = await sendText(OWNER, text, [label, text]);
+        expect(result.error, `${label} ${text}`).toBeNull();
+        audit(result.calls, `owner panel ${label} text '${text}'`, OWNER.id);
+        for (const button of callbackButtons(result.calls)) {
+          if (button.data.startsWith("op:") && !queue.includes(button.data)) queue.push(button.data);
+        }
+      }
+    };
+    while (queue.length && panelVisited.size < 400) {
+      const data = queue.shift()!;
+      if (panelVisited.has(data)) continue;
+      panelVisited.add(data);
+      visited.add(`panel:${data}`);
+      const result = await press(OWNER, data, { repro: ["panel", data] });
+      expect(result.error, `panel ${data}`).toBeNull();
+      audit(result.calls, `owner panel press ${data}`, OWNER.id);
+      checkNav(result.calls, `owner panel press ${data}`);
+      for (const button of callbackButtons(result.calls)) {
+        if (button.data.startsWith("op:") && !panelVisited.has(button.data) && !queue.includes(button.data)) queue.push(button.data);
+      }
+      // Text-driven steps: create a signal, compose a broadcast, search a user.
+      if (data === "op:sig:live" || data === "op:sig:etype") {
+        await drive(data === "op:sig:etype" ? ["2650.50", "2640.00", "2665.00", "skip"] : ["2640.00", "2665.00", "skip"], "signal draft");
+        if (!queue.includes("op:sig:save")) queue.push("op:sig:save");
+      }
+      if (data === "op:bc:new") await drive(["Audit broadcast preview text"], "broadcast");
+      if (data === "op:usr:find") await drive([String(USER.id)], "user search");
+    }
+    for (const data of panelVisited) seenScreens.add(data.split(":").slice(0, 3).join(":"));
+    for (const required of ["op:sig:save", "op:sig:ok:", "op:sig:pub:", "op:bc:go", "op:usr:v:", "op:usr:byes:", "op:log:health", "op:set:ponyes"]) {
+      if (![...panelVisited].some((data) => data === required || data.startsWith(required))) {
+        findings.push(`owner panel walk never reached ${required} (visited ${panelVisited.size})`);
+      }
+    }
+    console.log(`owner panel walked ${panelVisited.size} button presses: ${[...panelVisited].join(" ")}`);
+
+    // A non-owner must not get into the panel.
+    const denied = await sendText(USER, "/panel", ["/panel non-owner"]);
+    audit(denied.calls, "non-owner /panel", USER.id);
+    const deniedPress = await press(USER, "op:usr", { repro: ["non-owner op:usr"] });
+    audit(deniedPress.calls, "non-owner op:usr", USER.id);
+    const leaked = callbackButtons(deniedPress.calls).some((button) => button.data === "op:sig" || button.data === "op:usr:find");
+    if (leaked) findings.push("non-owner op:usr opened the owner panel");
+  }, 600_000);
+
+  it("audits the owner Home automation toggle and both confirmation screens", async () => {
+    const { loadAutomationState } = await import("@/lib/signals/automation");
+    const { setSetting } = await import("@/lib/signals/settings");
+    try {
+      await setSetting("publication_enabled", false);
+      await setSetting("signal_publish_mode", "manual");
+      await setSetting("kill_switch", false);
+
+      const richButtons = (calls: TelegramCall[], chatId: number) => {
+        const out: Array<{ data?: string; style?: string; text?: unknown }> = [];
+        for (const call of calls) {
+          if (Number(call.payload.chat_id) !== chatId) continue;
+          const blocks = (asRecord(call.payload.rich_message)?.blocks ?? []) as unknown[];
+          for (const block of blocks) {
+            const item = asRecord(block);
+            if (item?.type === "buttons" && Array.isArray(item.buttons)) {
+              for (const button of item.buttons) {
+                const b = asRecord(button);
+                out.push({ data: b?.callback_data as string | undefined, style: b?.style as string | undefined, text: b?.text });
+              }
+            }
+          }
+        }
+        return out;
+      };
+      const step = async (data: string) => {
+        const before = await sqlOne<{ id: string }>("select message_id::text as id from panel_messages where telegram_user_id = $1 and kind = 'owner_panel'", [OWNER.id]);
+        const result = await press(OWNER, data, { repro: ["automation", data], ...(before ? { messageId: Number(before.id) } : {}) });
+        expect(result.error, data).toBeNull();
+        visited.add("automation:" + data);
+        audit(result.calls, "automation " + data, OWNER.id);
+        return result;
+      };
+
+      await sendText(OWNER, "/panel");
+      const home = await step("op:home");
+      const start = richButtons(home.calls, OWNER.id).find((b) => b.data === "op:auto:start");
+      expect(start, JSON.stringify(richButtons(home.calls, OWNER.id))).toBeTruthy();
+      expect(start?.style).toBe("success");
+      expect(textOf(start?.text)).toContain("Start automation");
+      expect(textOf(start?.text)).toMatch(/▶/);
+
+      const startConfirm = await step("op:auto:start");
+      expect((await loadAutomationState()).running).toBe(false);
+      const yesStart = richButtons(startConfirm.calls, OWNER.id);
+      expect(yesStart.find((b) => b.data === "op:auto:start:yes")?.style).toBe("success");
+      expect(yesStart.some((b) => b.data === "op:home")).toBe(true);
+      expect(yesStart.some((b) => b.data === "nav:home")).toBe(true);
+
+      await step("op:home");
+      expect((await loadAutomationState()).running).toBe(false);
+
+      const denied = await press(USER, "op:auto:start", { repro: ["non-owner automation"] });
+      audit(denied.calls, "non-owner automation", USER.id);
+      await press(USER, "op:auto:start:yes", { repro: ["non-owner automation confirm"] });
+      expect((await loadAutomationState()).running).toBe(false);
+
+      await step("op:auto:start");
+      const running = await step("op:auto:start:yes");
+      expect((await loadAutomationState()).running).toBe(true);
+      const pause = richButtons(running.calls, OWNER.id).find((b) => b.data === "op:auto:pause");
+      expect(pause, JSON.stringify(richButtons(running.calls, OWNER.id))).toBeTruthy();
+      expect(pause?.style).toBe("danger");
+      expect(textOf(pause?.text)).toContain("Pause automation");
+      expect(textOf(pause?.text)).toMatch(/⏸/);
+      expect(JSON.stringify(running.calls)).toContain("Automation running");
+      expect(JSON.stringify(running.calls)).toContain("IST");
+
+      const pauseConfirm = await step("op:auto:pause");
+      expect((await loadAutomationState()).running).toBe(true);
+      expect(richButtons(pauseConfirm.calls, OWNER.id).find((b) => b.data === "op:auto:pause:yes")?.style).toBe("danger");
+
+      const paused = await step("op:auto:pause:yes");
+      expect((await loadAutomationState()).running).toBe(false);
+      expect(JSON.stringify(paused.calls)).toContain("Automation paused");
+      expect(richButtons(paused.calls, OWNER.id).some((b) => b.data === "op:auto:start")).toBe(true);
+    } finally {
+      await setSetting("publication_enabled", false);
+      await setSetting("signal_publish_mode", "manual");
+      await setSetting("kill_switch", false);
+    }
+  }, 120_000);
+
   it("records no legacy fallback or leak on any walked screen", () => {
     console.log(`walked ${visited.size} button presses`);
     expect(findings, findings.join("\n")).toEqual([]);

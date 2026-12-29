@@ -1,5 +1,25 @@
 import type { Bot, Context } from "grammy";
 import { isOwnerAsync } from "@/lib/config";
+import { setAutomation } from "@/lib/signals/automation";
+import { flushOwnerLogQueue, enqueueOwnerLog } from "@/lib/owner-log";
+
+async function sendAutomationLogs(bot: Bot): Promise<void> {
+  try {
+    await flushOwnerLogQueue({
+      getChat: (chatId) => bot.api.getChat(chatId),
+      createForumTopic: (chatId, name) => bot.api.createForumTopic(chatId, name),
+      sendMessage: (chatId, text, other) => bot.api.sendMessage(chatId, text, other),
+      sendRichMessage: (chatId, rich, other) => bot.api.sendRichMessage(chatId, rich, other),
+      sendPhoto: async (chatId, photo, other) => {
+        const { InputFile } = await import("grammy");
+        return bot.api.sendPhoto(chatId, new InputFile(photo, "owner-log.png"), other);
+      },
+    }, 30);
+  } catch {
+    // The change and its log entry are committed together; the next tick retries delivery.
+    await enqueueOwnerLog("errors", "Owner log delivery was delayed and will be retried.");
+  }
+}
 import { optionalBotTransport } from "@/lib/telegram/transport";
 import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { presentPanelScreen } from "@/owner-panel/present";
@@ -71,6 +91,26 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
   };
 
   if (data === "op:home") return go("home", "home", { wait: undefined });
+  if (data === "op:auto:start" || data === "op:auto:pause") {
+    return go(data.slice(3), "home");
+  }
+  if (data === "op:auto:start:yes" || data === "op:auto:pause:yes") {
+    const start = data === "op:auto:start:yes";
+    const expected = start ? "auto:start" : "auto:pause";
+    // Only a button on the matching confirmation screen can change automation.
+    if (session.screen !== expected) {
+      await show(bot, ctx, { ...session, screen: "home", back: "home", wait: undefined });
+      return;
+    }
+    try {
+      const changed = await setAutomation(start, ctx.from.id);
+      if (changed) await sendAutomationLogs(bot);
+    } catch {
+      await presentPanelScreen(bot, ctx, await errorScreen());
+      return;
+    }
+    return go("home", "home");
+  }
   if (data === "op:stats") return go("stats", "home");
   if (data === "op:stats:u") return go("stats:u", "stats");
   if (data === "op:stats:r") return go("stats:r", "stats");
@@ -106,7 +146,11 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
   if (data === "op:sig:hist") return go("sig:hist", "sig");
   if (data.startsWith("op:sig:v:")) return go(`sig:v:${data.slice(9)}`, "sig");
   if (data.startsWith("op:sig:ok:")) {
-    const result = await approveFromPanel(data.slice(9), ctx.from.id, optionalBotTransport());
+    const id = data.slice(10);
+    return go(`sig:okc:${id}`, `sig:v:${id}`);
+  }
+  if (data.startsWith("op:sig:pub:")) {
+    const result = await approveFromPanel(data.slice("op:sig:pub:".length), ctx.from.id, optionalBotTransport());
     await presentPanelScreen(bot, ctx, await signalWaitScreen("Approval", result.message, "op:sig"));
     return;
   }
@@ -116,7 +160,11 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     return;
   }
   if (data.startsWith("op:sig:cl:")) {
-    const result = await closeFromPanel(data.slice(9), ctx.from.id);
+    const id = data.slice(10);
+    return go(`sig:clc:${id}`, `sig:v:${id}`);
+  }
+  if (data.startsWith("op:sig:clyes:")) {
+    const result = await closeFromPanel(data.slice("op:sig:clyes:".length), ctx.from.id);
     await presentPanelScreen(bot, ctx, await signalWaitScreen("Close", result.message, "op:sig"));
     return;
   }
@@ -254,20 +302,31 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
   if (data === "op:set:pub") return go("set:pub", "set");
   if (data === "op:set:man") {
     await setPublishMode("manual", ctx.from.id);
+    await sendAutomationLogs(bot);
     return go("set:pub", "set");
   }
-  if (data === "op:set:auto") {
+  if (data === "op:set:auto") return go("set:autoc", "set:pub");
+  if (data === "op:set:autoyes") {
     await setPublishMode("auto", ctx.from.id);
+    await sendAutomationLogs(bot);
     return go("set:pub", "set");
   }
-  if (data === "op:set:pon") {
+  if (data === "op:set:pon") return go("set:ponc", "set:pub");
+  if (data === "op:set:ponyes") {
     await setPublicationEnabled(true, ctx.from.id);
+    await sendAutomationLogs(bot);
     return go("set:pub", "set");
   }
   if (data === "op:set:poff") {
     await setPublicationEnabled(false, ctx.from.id);
+    await sendAutomationLogs(bot);
     return go("set:pub", "set");
   }
+
+  if (data === "op:log") return go("log", "home");
+  if (data === "op:log:health") return go("log:health", "log");
+  if (data === "op:log:audit") return go("log:audit", "log");
+  if (data === "op:log:jobs") return go("log:jobs", "log");
 
   if (data === "op:usr") return go("usr", "home");
   if (data === "op:usr:find") {
@@ -288,13 +347,21 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     return;
   }
   if (data.startsWith("op:usr:r:")) {
-    await revokeUserVip(Number(data.slice(9)), ctx.from.id);
-    await presentPanelScreen(bot, ctx, await userViewScreen(Number(data.slice(9))));
+    const id = data.slice(9);
+    return go(`usr:rc:${id}`, `usr:v:${id}`);
+  }
+  if (data.startsWith("op:usr:ryes:")) {
+    await revokeUserVip(Number(data.slice("op:usr:ryes:".length)), ctx.from.id);
+    await presentPanelScreen(bot, ctx, await userViewScreen(Number(data.slice("op:usr:ryes:".length))));
     return;
   }
-  if (data.startsWith("op:usr:b:") || data.startsWith("op:usr:u:")) {
-    const id = Number(data.slice(9));
-    await setUserBanned(id, data.startsWith("op:usr:b:"), ctx.from.id);
+  if (data.startsWith("op:usr:b:")) {
+    const id = data.slice(9);
+    return go(`usr:bc:${id}`, `usr:v:${id}`);
+  }
+  if (data.startsWith("op:usr:u:") || data.startsWith("op:usr:byes:")) {
+    const id = Number(data.startsWith("op:usr:byes:") ? data.slice("op:usr:byes:".length) : data.slice("op:usr:u:".length));
+    await setUserBanned(id, data.startsWith("op:usr:byes:"), ctx.from.id);
     await presentPanelScreen(bot, ctx, await userViewScreen(id));
     return;
   }

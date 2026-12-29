@@ -25,6 +25,7 @@ import { sessionLabel } from "@/lib/sessions";
 import { approveSignal, editSignalLevels, pendingApprovalCards, rejectSignal } from "@/lib/signals/approval";
 import { formatApprovalCard } from "@/lib/signals/format";
 import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
+import { changePublicationSetting } from "@/lib/signals/automation";
 import { verifiedStats } from "@/lib/signals/stats";
 import { botTransport } from "@/lib/telegram/transport";
 import { registerMembershipHandlers } from "@/lib/bot/membership";
@@ -513,13 +514,7 @@ function register(bot: Bot) {
       if (data === "owner:kill") {
         const current = await sqlOne<{ value: boolean }>("select value from system_settings where key = 'kill_switch'");
         const next = !(current?.value === true);
-        await sql("update system_settings set value = $1::jsonb, updated_at = now() where key = 'kill_switch'", [JSON.stringify(next)]);
-        await sql("insert into audit_logs (actor_telegram_id, action, detail) values ($1,$2,$3::jsonb)", [
-          ctx.from.id,
-          "kill_switch",
-          JSON.stringify({ enabled: next }),
-        ]);
-        await enqueueOwnerLog("admin", `Kill switch set to ${next ? "ON" : "OFF"} by ${ctx.from.id}`);
+        await changePublicationSetting("kill_switch", next, ctx.from.id);
         await ctx.reply(`Kill switch is now ${next ? "ON" : "OFF"}.`, { reply_markup: ownerMenu() });
         const tapped = ctx.callbackQuery.message && "message_id" in ctx.callbackQuery.message ? ctx.callbackQuery.message.message_id : null;
         if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
@@ -564,14 +559,14 @@ function register(bot: Bot) {
       if (data === "owner:mode") {
         const settings = await loadSignalSettings();
         const next = settings.publishMode === "manual" ? "auto" : "manual";
-        await setSetting("signal_publish_mode", next, ctx.from.id);
+        await changePublicationSetting("signal_publish_mode", next, ctx.from.id);
         await ctx.reply(`Signal publish mode is now ${next}. Manual keeps approve/reject in this chat. Auto still requires publication to be enabled.`, { reply_markup: ownerMenu() });
         return;
       }
       if (data === "owner:publication") {
         const settings = await loadSignalSettings();
         const next = !settings.publicationEnabled;
-        await setSetting("publication_enabled", next, ctx.from.id);
+        await changePublicationSetting("publication_enabled", next, ctx.from.id);
         await ctx.reply(`Publication is now ${next ? "ON" : "OFF"}. The kill switch still blocks new posts when it is on.`, { reply_markup: ownerMenu() });
         return;
       }

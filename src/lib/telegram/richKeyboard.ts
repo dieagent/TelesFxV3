@@ -8,13 +8,19 @@ import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
 
 export function keyboardRows(keyboard: InlineKeyboard | undefined): CopyButton[][] {
   if (!keyboard) return [];
-  return keyboard.inline_keyboard.map((row) => row.map((button) => ({
-    text: button.text,
-    callback_data: "callback_data" in button ? button.callback_data : undefined,
-    url: "url" in button ? button.url : undefined,
-    copy_text: "copy_text" in button ? (button.copy_text as { text: string }) : undefined,
-    style: (button as { style?: CopyButton["style"] }).style,
-  }))).filter((row) => row.length);
+  return keyboard.inline_keyboard.map((row) => row.map((button) => {
+    // A leading {e:key} in an editable label selects that button's emoji.
+    const token = /^\{e:([a-z0-9_]+)\}\s*/.exec(button.text);
+    const parsed: CopyButton = {
+      text: token ? button.text.slice(token[0].length) : button.text,
+      callback_data: "callback_data" in button ? button.callback_data : undefined,
+      url: "url" in button ? button.url : undefined,
+      copy_text: "copy_text" in button ? (button.copy_text as { text: string }) : undefined,
+      style: (button as { style?: CopyButton["style"] }).style,
+    };
+    if (token) parsed.icon_key = token[1];
+    return parsed;
+  })).filter((row) => row.length);
 }
 
 /** Rich blocks for an html body plus an inline keyboard rendered as in-message Buttons blocks. */

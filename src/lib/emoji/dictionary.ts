@@ -58,11 +58,16 @@ export const EMOJI_KEYS: EmojiMeaning[] = [
   { key: "breakeven", unicode: "🛡️", aliases: [] },
   { key: "tp_big", unicode: "🎉", aliases: [] },
   { key: "session_open", unicode: "🟢", aliases: [] },
+  { key: "play", unicode: "▶️", aliases: [] },
+  { key: "pause", unicode: "⏸", aliases: [] },
 ];
 
 const BY_KEY = new Map(EMOJI_KEYS.map((item) => [item.key, item]));
 
 const UNICODE_TAGS: Record<string, string[]> = {
+  "▶️": ["play"],
+  "▶": ["play"],
+  "⏸": ["pause"],
   "🚀": ["launch", "new_signal", "start"],
   "🔥": ["hype", "hot"],
   "⚠": ["warning", "risk"],

@@ -4,6 +4,7 @@ import { setPlanStars } from "@/lib/business";
 import { loadCommercialSettings } from "@/lib/membership/settings";
 import { loadMenuConfig, saveMenuConfig } from "@/lib/nav/config";
 import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
+import { changePublicationSetting } from "@/lib/signals/automation";
 import { clearEmojiCache } from "@/lib/emoji/resolve";
 import type { MenuConfig } from "@/lib/nav/types";
 
@@ -48,11 +49,11 @@ export async function updateMenuConfig(raw: string, actor: number): Promise<void
 }
 
 export async function setPublishMode(mode: "manual" | "auto", actor: number): Promise<void> {
-  await setSetting("signal_publish_mode", mode, actor);
+  await changePublicationSetting("signal_publish_mode", mode, actor);
 }
 
 export async function setPublicationEnabled(enabled: boolean, actor: number): Promise<void> {
-  await setSetting("publication_enabled", enabled, actor);
+  await changePublicationSetting("publication_enabled", enabled, actor);
 }
 
 export async function listEmojiPools() {

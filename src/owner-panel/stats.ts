@@ -1,6 +1,9 @@
 import { sql, sqlOne } from "@/lib/db";
 import { membershipOverview } from "@/lib/membership/reports";
 import { verifiedStats } from "@/lib/signals/stats";
+import { loadQuote } from "@/lib/market/service";
+import { loadSignalSettings } from "@/lib/signals/settings";
+import { formatPrice } from "@/lib/bot/format";
 
 export type PeriodKey = "today" | "7d" | "30d";
 
@@ -71,4 +74,95 @@ export async function recentReferralRows(limit = 6) {
      limit $1`,
     [limit],
   );
+}
+
+function istDayStartIso(now = new Date()): string {
+  return sinceIso("today", now);
+}
+
+export async function signalsToday(): Promise<string> {
+  const row = await sqlOne<{ n: string }>(
+    "select count(*)::text as n from signals where created_at >= $1::timestamptz",
+    [istDayStartIso()],
+  );
+  return row?.n ?? "0";
+}
+
+export type PanelHealth = {
+  database: string;
+  market: string;
+  gold: string;
+  lastTick: string | null;
+  lastTickStatus: string;
+  publication: string;
+  publishMode: string;
+  killSwitch: string;
+};
+
+export async function loadPanelHealth(): Promise<PanelHealth> {
+  const health: PanelHealth = {
+    database: "ok",
+    market: "checking",
+    gold: "updating",
+    lastTick: null,
+    lastTickStatus: "no tick yet",
+    publication: "off",
+    publishMode: "manual",
+    killSwitch: "off",
+  };
+  try {
+    await sqlOne("select 1 as ok");
+  } catch {
+    health.database = "error";
+  }
+  try {
+    const { quote, statusLabel } = await loadQuote();
+    health.market = statusLabel;
+    health.gold = formatPrice(quote.mid);
+  } catch {
+    health.market = "feed unavailable";
+  }
+  try {
+    const tick = await sqlOne<{ status: string; finished_at: string | null; started_at: string }>(
+      "select status, finished_at::text as finished_at, started_at::text as started_at from background_jobs where name = 'market-tick' order by id desc limit 1",
+    );
+    if (tick) {
+      health.lastTick = tick.finished_at ?? tick.started_at;
+      health.lastTickStatus = tick.status === "ok" ? "ok" : tick.status === "running" ? "running" : "error";
+    }
+  } catch {
+    // Tick history is optional for the health view.
+  }
+  try {
+    const settings = await loadSignalSettings();
+    health.publication = settings.publicationEnabled ? "on" : "off";
+    health.publishMode = settings.publishMode;
+    health.killSwitch = settings.killSwitch ? "on" : "off";
+  } catch {
+    // Defaults stay visible.
+  }
+  return health;
+}
+
+export async function recentAuditRows(limit = 10) {
+  try {
+    return await sql<{ action: string; entity: string | null; entity_id: string | null; actor: string | null; created_at: string }>(
+      `select action, entity, entity_id, actor_telegram_id::text as actor, created_at::text as created_at
+       from audit_logs order by id desc limit $1`,
+      [limit],
+    );
+  } catch {
+    return [];
+  }
+}
+
+export async function recentJobRows(limit = 6) {
+  try {
+    return await sql<{ name: string; status: string; started_at: string }>(
+      "select name, status, started_at::text as started_at from background_jobs order by id desc limit $1",
+      [limit],
+    );
+  } catch {
+    return [];
+  }
 }

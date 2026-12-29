@@ -6,6 +6,7 @@ import { loadStoredCandles } from "@/lib/market/store";
 import { enqueueBroadcast, subscribedMemberChatIds, type TelegramTransport } from "@/lib/broadcast/queue";
 import { formatResultPost, formatSignalPost } from "@/lib/signals/format";
 import { loadSignalSettings } from "@/lib/signals/settings";
+import { isAutomationRunning } from "@/lib/signals/automation";
 import {
   loadSignalMessages,
   loadTargets,
@@ -30,10 +31,7 @@ async function destinationChats(): Promise<number[]> {
     .filter((id) => Number.isFinite(id) && id !== 0);
 }
 
-export async function publishSignal(
-  signal: SignalRow,
-  transport: TelegramTransport | null,
-): Promise<PublishResult> {
+async function publicationBlock(signal: SignalRow, automatic: boolean): Promise<PublishResult | null> {
   const settings = await loadSignalSettings();
   if (settings.killSwitch) {
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "kill_switch" } });
@@ -43,6 +41,21 @@ export async function publishSignal(
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "publication_disabled" } });
     return { published: false, reason: "publication is disabled" };
   }
+  if (automatic && !isAutomationRunning(settings)) {
+    await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "manual_mode" } });
+    return { published: false, reason: "automatic publishing is paused" };
+  }
+  return null;
+}
+
+export async function publishSignal(
+  signal: SignalRow,
+  transport: TelegramTransport | null,
+  options?: { automatic?: boolean },
+): Promise<PublishResult> {
+  const automatic = options?.automatic === true;
+  const blocked = await publicationBlock(signal, automatic);
+  if (blocked) return blocked;
   const channels = await destinationChats();
   if (!channels.length) {
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "channel_unconfigured" } });
@@ -65,8 +78,17 @@ export async function publishSignal(
     sha256: createHash("sha256").update(png).digest("hex"),
   });
 
+  // Rendering the card takes time; re-read the live settings right before sending.
+  const changed = await publicationBlock(signal, automatic);
+  if (changed) return changed;
+
+  let sentAny = false;
   if (transport) {
     for (const chatId of channels) {
+      if (sentAny) {
+        const stopped = await publicationBlock(signal, automatic);
+        if (stopped) break;
+      }
       if (transport.sendPhoto) {
         const sent = await transport.sendPhoto(chatId, png, html, `${signal.public_id}.png`);
         await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
@@ -74,6 +96,7 @@ export async function publishSignal(
         const sent = await transport.sendMessage(chatId, html);
         await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
       }
+      sentAny = true;
     }
   }
 

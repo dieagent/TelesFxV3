@@ -262,7 +262,20 @@ export function inspectCalls(input: {
         detail: `sendPhoto caption=${JSON.stringify(caption)} buttons=${buttons.length} followedBy=${next?.method ?? "none"}`,
       });
     }
-    if (caption.length > 1024) {
+    const isRich = item.call.method === "sendRichMessage" && typeof item.call.payload.caption !== "string";
+    // Rich messages carry a full document; only legacy photo captions are limited to 1024.
+    const textLength = isRich ? Buffer.byteLength(caption, "utf8") : caption.length;
+    if (isRich && textLength > 32768) {
+      bugs.push({
+        id: `rich-text-limit:${item.index}`,
+        title: "Rich message exceeds 32768 characters",
+        area: "format",
+        isolated: true,
+        repro,
+        detail: `rich message length ${textLength} UTF-8 bytes`,
+      });
+    }
+    if (!isRich && caption.length > 1024) {
       bugs.push({
         id: `caption-limit:${item.index}`,
         title: "Caption exceeds 1024 characters",
