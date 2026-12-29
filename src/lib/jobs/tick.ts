@@ -67,6 +67,14 @@ export async function runTick(): Promise<Record<string, unknown>> {
     ]);
   }
   try {
+    await resolveBotToken();
+    const testTransport = optionalBotTransport();
+    if (testTransport) await (await import("@/owner-panel/vip-test-round")).tickTestRound(getBot(), testTransport);
+  } catch (error) {
+    await enqueueOwnerLog("errors", `VIP test round: ${error instanceof Error ? error.message : "failed"}`).catch(() => undefined);
+  }
+  try {
+    await keepLease();
     const stored = await persistMarketSnapshot();
     const { quote } = await loadQuote();
     const alertBot = (await resolveBotToken()) ? getBot() : null;

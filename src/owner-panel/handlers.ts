@@ -149,7 +149,14 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
       let notice = "";
       if (data === "op:mk:vt:yes" && previous === "mk:vt") {
         const { botTransport } = await import("@/lib/telegram/transport");
-        notice = await round.sendTestRound(bot, ctx.me.id, botTransport(bot), actor);
+        const botId = ctx.me.id;
+        notice = await round.queueTestRound(bot, botId, actor);
+        try {
+          const { after } = await import("next/server");
+          after(() => round.sendQueuedPosts(bot, botId, botTransport(bot)).catch(() => undefined));
+        } catch {
+          // Outside a web request the next tick sends them.
+        }
       }
       return present("mk:vt", await round.testRoundScreen(bot, ctx.me.id, notice));
     }

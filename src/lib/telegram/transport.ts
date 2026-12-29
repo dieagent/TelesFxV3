@@ -31,8 +31,8 @@ export function assertRealPost(html: string): void {
 }
 async function assertVipTestRound(chatId: number): Promise<void> {
   const { storedVipChannelId } = await import("@/lib/membership/channel");
-  const round = await sqlOne<{ value: { state?: string } | null }>("select value from system_settings where key = 'vip_test_round'");
-  if (round?.value?.state !== "sending" || Number(await storedVipChannelId()) !== chatId) throw new Error("Blocked: test text is not allowed in this channel.");
+  const round = await sqlOne<{ value: { state?: string } | null }>("select value from system_settings where key = 'vip_test_posts'");
+  if (round?.value?.state !== "queued" || Number(await storedVipChannelId()) !== chatId) throw new Error("Blocked: test text is not allowed in this channel.");
 }
 async function sendChannel(bot:Bot,chatId:number,html:string,kind:ChannelPostKind,photo?:ChannelPhoto,testRound=false): Promise<{message_id:number}> {
   if (testRound) await assertVipTestRound(chatId); else assertRealPost(html);
