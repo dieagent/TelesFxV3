@@ -22,7 +22,7 @@ export async function maybeQueueDailySignalSummary(now = new Date()): Promise<{ 
   const published = await sql<{ public_id: string; chat_id: string }>(`
     select distinct s.public_id, m.chat_id::text from signals s
     join telegram_messages m on m.signal_id=s.id
-    where m.kind='signal' and m.chat_id<0 and s.closed_at >= $1::timestamptz and s.closed_at<$2::timestamptz
+    where m.kind in ('signal','signal_teaser') and m.chat_id<0 and s.closed_at >= $1::timestamptz and s.closed_at<$2::timestamptz
   `, [new Date(start).toISOString(), new Date(end).toISOString()]);
   const channels = [...new Set(published.map(row => row.chat_id))];
   let queued = 0;

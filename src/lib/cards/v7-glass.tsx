@@ -125,7 +125,7 @@ function statsBlock(stats:Card[],x:number,y:number,w:number,h:number,cols:number
 function result(props:GlassProps){const {card:c,width:w,height:h}=props;const loss=c.id==="signal_sl",a=loss?red:green,p=num(c.pips);const status=clean(c.targetLabel,loss?"Stop hit":"Target hit");const main=p===null?"Unavailable":(p===0?"":loss?"−":"+")+Math.abs(p).toLocaleString("en-US",{maximumFractionDigits:1});
 let s=glass(42,98,w-84,h-177,46,"frost")+stamp(78,131,status,240,a)+tx(80,234,clean(c.symbol,"XAUUSD")+" · "+clean(c.side),26,silver,500)+tx(75,410,main,166,a,600,"start",-9,w-235)+tx(w-77,411,"PIPS",33,silver,600,"end",1);
 s+=rule(79,456,w-79,456,.18)+txt(80,497,clean(c.entryLabel,"ENTRY"))+tx(80,558,fixed(c.entry),48,ink,600)+txt(w*.52,497,clean(c.exitLabel,"EXIT"))+tx(w*.52,558,fixed(c.exit),48,a,600);
-return frame(props,loss?"Signal result · SL":"Signal result · TP",clean(c.signalId)+" · "+clean(c.timestamp),s,a,true);}
+return frame(props,clean(c.heading,loss?"Signal result · SL":"Signal result · TP"),clean(c.signalId)+" · "+clean(c.timestamp),s,a,true);}
 function signal(props:GlassProps){const {card:c,width:w}=props;const buy=String(c.side).toUpperCase()==="BUY",a=buy?green:red;
 const start=clean(c.status,"Pending"),targets=numbers(c.targets).slice(0,3),lo=num(c.entryLow),hi=num(c.entryHigh),stop=num(c.stopLoss);
 const risk=lo!==null&&hi!==null&&stop!==null?Math.abs((lo+hi)/2-stop):0,rr=risk&&targets.length?Math.abs(targets.at(-1)!-(lo!+hi!)/2)/risk:null;
@@ -182,9 +182,32 @@ const space=h-300-(tiers.length?89:0),rh=Math.max(75,space/Math.max(1,m.length))
 m.forEach((member,i)=>{const yy=start+i*rh;s+=glass(42,yy,w-84,rh-8,Math.min(35,rh/2),i===0?"glassGreen":"frost")+tx(68,yy+rh*.55,String(i+1).padStart(2,"0"),28,i===0?green:silver,600)+`<circle cx="163" cy="${yy+(rh-8)/2}" r="26" fill="#426455" fill-opacity=".55" stroke="#AFD8C3" stroke-opacity=".27"/>`+tx(163,yy+rh*.55+2,safeCardName(member.name).split(" ").map(t=>t[0]).slice(0,2).join("").toUpperCase(),23,silver,600,"middle")+tx(208,yy+rh*.55,safeCardName(member.name),31,ink,600,"start",-.5,w-430)+tx(w-75,yy+rh*.55,clean(member.referrals??member.value)+" joins",28,green,600,"end",0,218);});
 if(tiers.length){const label=tiers.slice(0,2).map(a=>clean(a.label)+" reward "+clean(a.value)+"%").join(" · ");s+=txt(44,h-82,label,21);}
 return frame(props,"Leaderboard","Referral activity",s);}
+/** Locked preview of a VIP signal: no side, price or chart, so nothing about the trade leaks. */
+function teaser(props:GlassProps){const {card:c,width:w,height:h}=props;const lock=(x:number,y:number,k=1)=>`<g transform="translate(${x},${y}) scale(${k})" fill="none" stroke="${green}" stroke-width="3.4" stroke-linecap="round"><path d="M-8 -3v-7a8 8 0 0 1 16 0v7"/><rect x="-13" y="-3" width="26" height="20" rx="5" fill="${green}" fill-opacity=".2"/></g>`;
+let s=tx(42,125,clean(c.symbol,"XAUUSD"),55,ink,600,"start",-2)+stamp(317,88,"VIP SIGNAL",178)+tx(w-42,117,clean(c.timeframe),22,silver,500,"end");
+const top=156,bottom=h-82,left=Math.round((w-84)*.6),names=["Side","Entry zone","Targets","Stop loss"],rh=(bottom-top-24)/names.length;
+s+=glass(42,top,left,bottom-top,36);
+names.forEach((name,i)=>{const y=top+12+i*rh,mid=y+rh/2;if(i)s+=rule(68,y,42+left-26,y,.12);s+=tx(72,mid+9,name,27,silver,500)+glass(42+left-330,mid-27,290,54,27,"chip")+lock(42+left-292,mid-2,.95);
+ for(let k=0;k<7;k++)s+=`<circle cx="${42+left-250+k*27}" cy="${mid}" r="6.5" fill="#C5D2CE" fill-opacity="${(.5-k*.04).toFixed(2)}"/>`;});
+const x=42+left+20,rw=w-42-x,cx=x+rw/2;
+s+=glass(x,top,rw,bottom-top,36,"glassGreen")+lock(cx,top+88,2.5)+tx(cx,top+196,"VIP members",34,ink,600,"middle",-.5,rw-50)+txt(cx,top+232,"have the full levels",22,"middle");
+const count=num(c.targetCount),facts:[string,string][]=[];if(clean(c.reward))facts.push(["Risk / reward",clean(c.reward)]);if(count)facts.push(["Targets",String(count)]);
+facts.forEach(([a,b],i)=>{const y=bottom-30-(facts.length-1-i)*62;s+=rule(x+28,y-42,x+rw-28,y-42,.13)+tx(x+30,y,a,22,silver,500)+tx(x+rw-30,y+2,b,31,green,600,"end");});
+return frame(props,"VIP preview",clean(c.signalId),s,green,true);}
+/** Every bar is one recorded signal of the week, in order; losses are drawn like wins. */
+function weekly(props:GlassProps){const {card:c,width:w,height:h}=props,stats=rows(c.stats),bars=numbers(c.bars).slice(-24),total=num(c.total),a=total!==null&&total<0?red:green;
+let s=txt(42,130,"Weekly results",27)+tx(w-42,130,clean(c.period),24,silver,500,"end",0,w*.55);
+s+=tx(38,290,total===null?"No P/L":signed(total),150,a,600,"start",-7,w*.62)+tx(w-42,288,"NET PIPS",30,silver,600,"end",1);
+const top=334,bh=h-82-top-150,x0=42,bw=w-84;s+=glass(x0,top,bw,bh,36)+txt(x0+26,top+38,"Pips per signal",20);
+if(bars.length){const inner=bh-92,y0=top+62,hi=Math.max(0,...bars),lo=Math.min(0,...bars),span=hi-lo||1,zero=y0+hi/span*inner,step=(bw-60)/bars.length,wide=Math.min(74,step*.62);
+ s+=rule(x0+26,zero,x0+bw-26,zero,.28);
+ bars.forEach((v,i)=>{const len=Math.max(4,Math.abs(v)/span*inner),x=x0+30+step*(i+.5)-wide/2,y=v>=0?zero-len:zero;s+=`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${wide.toFixed(1)}" height="${len.toFixed(1)}" rx="${Math.min(9,wide/3,len/2).toFixed(1)}" fill="${v>0?green:v<0?red:silver}" fill-opacity=".86"/>`;});
+}else s+=txt(w/2,top+bh/2,"No recorded pips this week",24,"middle");
+s+=statsBlock(stats,42,h-82-130,w-84,130,Math.min(4,stats.length),ink);
+return frame(props,"Signal desk","Recorded results, wins and losses",s,a,true);}
 export async function renderGlass(props:GlassProps):Promise<Buffer>{
  const id=String(props.card.id);
- const map:Record<string,(p:GlassProps)=>string>={signal_new:signal,signal_tp:result,signal_sl:result,live_price:live,performance,summary,vip_member:vip,profile,milestone,character,leaderboard};
+ const map:Record<string,(p:GlassProps)=>string>={signal_new:signal,signal_tp:result,signal_sl:result,live_price:live,performance,summary,vip_member:vip,profile,milestone,character,leaderboard,signal_teaser:teaser,weekly};
  const draw=map[id];if(!draw)throw new Error("Unknown glass card "+id);
  const base=path.join(process.cwd(),"src/lib/cards/fonts");
  return Buffer.from(new Resvg(draw(props),{font:{fontFiles:["Inter-Regular.ttf","Inter-Medium.ttf","Inter-SemiBold.ttf","Inter-Bold.ttf","NotoSansArabic-Regular.ttf","NotoSansDevanagari-Regular.ttf"].map(f=>path.join(base,f)),loadSystemFonts:false,defaultFontFamily:"Inter"},fitTo:{mode:"original"}}).render().asPng());

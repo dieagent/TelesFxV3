@@ -22,6 +22,7 @@ import type { DeskScreen } from "@/lib/nav/types";
 import { computeLiveProgress, liveProgressCopyValues, liveProgressFallbackHtml } from "@/lib/signals/live-progress";
 import { rememberSignalScreen } from "@/lib/signals/live-refresh";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
+import { openLevelsLocked } from "@/lib/signals/extras";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import { formatDeskTime, startOfIstDay } from "@/lib/time/display";
 import { formatGoldPrice } from "@/lib/format/price";
@@ -53,6 +54,8 @@ export type ScreenContext = {
   signalId?: string;
   lesson?: string;
   chartWhy?: boolean;
+  /** One line about what the last tap did. */
+  notice?: string;
 };
 
 function screen(
@@ -96,6 +99,7 @@ async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScr
   if (id === "signals.performance") return performanceScreen(ctx);
   if (id === "signals.summary") return dailySummaryScreen(ctx);
   if (id === "signals.alerts") return alertsScreen(ctx);
+  if (id === "signals.alert_new") return newAlertScreen(ctx);
   if (id === "signals.detail") return signalDetail(ctx);
   if (id === "market.price") return priceScreen(ctx);
   if (id === "market.charts") return chartsMenu(ctx);
@@ -255,10 +259,19 @@ function fallbackHub(title: string, values: CopyValues): string {
 }
 
 async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
-  const rows = await sql<{ public_id: string; status: string; direction: string; entry: string }>(
+  let rows = await sql<{ public_id: string; status: string; direction: string; entry: string }>(
     "select public_id, status, direction, entry::text from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL') order by id desc limit 8",
   ).catch(() => []);
+  const locked = await openLevelsLocked(ctx);
+  if (locked) rows = rows.filter((row) => row.status !== "PENDING_APPROVAL");
   const values = await deskValues(ctx, { signal_count: String(rows.length) });
+  if (locked && rows.length) {
+    const list = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${row.status === "PENDING_ENTRY" ? "Waiting for entry" : "Running"}</td><td>VIP only</td></tr>`).join("");
+    return screen("signals.today", `<h3>{e:vip} Open VIP signals</h3><table bordered><tr><th>Id</th><th>Status</th><th>Levels</th></tr>${list}</table><blockquote>{e:report} Every signal shows its full levels and result here once it ends.</blockquote>`, [
+      [iconButton("See VIP plans", "vip:plans", "vip", "primary")],
+      [iconButton("Results", "sig:results", "stats")],
+    ], undefined, values, { situation: "signals.today_locked" });
+  }
   if (!rows.length) {
     return screen("signals.today", `<h3>{e:info} Quiet signal desk</h3><p>{e:info} No active signal is on the desk right now.</p><p>{e:stats} Last result: ${escapeText(String(values.last_result))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [
       [iconButton("Recent results", "sig:results", "stats"), iconButton("Daily summary", "sig:sum", "report")],
@@ -310,17 +323,55 @@ async function dailySummaryScreen(ctx: ScreenContext): Promise<DeskScreen> {
   ], await loadCardPhoto("summary", { userId: ctx.userId, name: ctx.firstName, period: "24H" }), values, { situation: "summary.daily" });
 }
 
+function noticeHtml(ctx: ScreenContext): string {
+  return ctx.notice ? `<blockquote>{e:info} ${escapeText(ctx.notice)}</blockquote>` : "";
+}
+
+/** Uses its own situations: the stored copy variants tell people to type /alert and show no list. */
 async function alertsScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const alerts = await sql<{ id: string; direction: string; price: string; is_active: boolean }>(
-    "select id::text as id, direction, price::text, is_active from price_alerts where user_id = $1 order by id desc limit 8",
+    "select id::text as id, direction, price::text, is_active from price_alerts where user_id = $1 order by is_active desc, id desc limit 12",
     [ctx.userId],
   ).catch(() => []);
   const values = await deskValues(ctx);
-  if (!alerts.length) {
-    return screen("signals.alerts", `<h3>{e:alert} Alerts</h3><p>{e:info} No price alert is saved yet. Send <code>/alert above 3600</code> to add one.</p><p>{e:gold} Live price ${escapeText(String(values.price))}</p><details><summary>{e:info} How alerts work</summary><p>The desk saves the level you type. It does not guess a price.</p></details>`, [], await loadCardPhoto("live_price"), values);
+  const add = [iconButton("Set a price alert", "alp:new", "alert", "success")];
+  const side = (direction: string) => (direction === "above" ? "Above" : "Below");
+  const table = alerts.map((alert) => `<tr><td>{e:${alert.direction === "above" ? "chart_up" : "chart_down"}} ${side(alert.direction)}</td><td>${formatPrice(Number(alert.price))}</td><td>${alert.is_active ? "Waiting" : "Reached"}</td></tr>`).join("");
+  const remove = alerts.filter((alert) => alert.is_active).map((alert) => iconButton(`Remove ${side(alert.direction).toLowerCase()} ${formatPrice(Number(alert.price))}`, `alp:del:${alert.id}`, "fail"));
+  const rows: CopyButton[][] = [];
+  for (let i = 0; i < remove.length; i += 2) rows.push(remove.slice(i, i + 2));
+  return screen("signals.alerts", [
+    "<h3>{e:alert} Price alerts</h3>",
+    noticeHtml(ctx),
+    `<p>{e:gold} Gold now <b>${escapeText(String(values.price))}</b></p>`,
+    alerts.length ? `<table bordered><tr><th>Side</th><th>Price</th><th>Status</th></tr>${table}</table>` : "<p>No alert yet. Tap the button below and pick a level.</p>",
+    "<details><summary>{e:info} How alerts work</summary><p>You get one message when gold reaches your level, then the alert turns off.</p></details>",
+  ].join(""), [add, ...rows], await loadCardPhoto("live_price"), values, { situation: "alerts.buttons_list" });
+}
+
+async function newAlertScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const { alertChoices } = await import("@/lib/market/alert-buttons");
+  const mid = (await loadSnapshotSafe())?.raw.mid ?? NaN;
+  const choices = alertChoices(mid);
+  const values = await deskValues(ctx);
+  const column = (side: "above" | "below") => choices.filter((choice) => choice.side === side);
+  const buttons: CopyButton[][] = [];
+  const above = column("above");
+  const below = column("below");
+  for (let i = 0; i < Math.max(above.length, below.length); i += 1) {
+    const row: CopyButton[] = [];
+    if (above[i]) row.push(iconButton(`Above ${formatPrice(above[i].price)}`, `alp:set:above:${above[i].price}`, "chart_up", "success"));
+    if (below[i]) row.push(iconButton(`Below ${formatPrice(below[i].price)}`, `alp:set:below:${below[i].price}`, "chart_down", "danger"));
+    buttons.push(row);
   }
-  const table = alerts.map((alert) => `<tr><td>${escapeText(alert.direction)}</td><td>${formatPrice(Number(alert.price))}</td><td>${alert.is_active ? "active" : "done"}</td></tr>`).join("");
-  return screen("signals.alerts", `<h3>{e:alert} Alerts</h3><table bordered><tr><th>Side</th><th>Price</th><th>Status</th></tr>${table}</table>`, [], await loadCardPhoto("live_price"), values);
+  return screen("signals.alert_new", [
+    "<h3>{e:alert} Pick your level</h3>",
+    noticeHtml(ctx),
+    choices.length
+      ? `<p>{e:gold} Gold now <b>${escapeText(String(values.price))}</b>. Tap a level and the alert is saved.</p>`
+      : "<p>{e:info} The gold price is not available right now, so there are no levels to offer. Try again in a minute.</p>",
+    "<details><summary>{e:info} Want an exact price?</summary><p>Send <code>/alert above 2675.50</code> or <code>/alert below 2620</code> with your own number.</p></details>",
+  ].join(""), buttons, undefined, values, { situation: "alerts.buttons_new" });
 }
 
 async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
@@ -329,6 +380,11 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   if (!publicId) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} That signal id is missing. Open Today and pick a signal.</p>`, [], undefined, values);
   const signal = await loadSignalByPublicId(publicId);
   if (!signal || (!ctx.owner && ["DRAFT","VALIDATING","PENDING_APPROVAL","REJECTED"].includes(signal.status))) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} No signal matches ${escapeText(publicId)}.</p>`, [], undefined, values);
+  if (!signal.closed_at && await openLevelsLocked(ctx)) {
+    return screen("signals.detail", `<h3>{e:vip} VIP signal ${escapeText(signal.public_id)}</h3><p>This signal is still open. Side, entry, stop and targets are for VIP members.</p><blockquote>{e:report} The full levels and the recorded result open here for everyone once it ends.</blockquote>`, [
+      [iconButton("See VIP plans", "vip:plans", "vip", "primary")],
+    ], undefined, values, { situation: "signals.detail_locked" });
+  }
   await sql(
     "insert into signal_views (user_id, signal_id) values ($1,$2) on conflict (user_id, signal_id) do update set viewed_at = now()",
     [ctx.userId, signal.id],

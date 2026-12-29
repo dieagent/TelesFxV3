@@ -21,12 +21,15 @@ async function sendAutomationLogs(bot: Bot): Promise<void> {
   }
 }
 import { optionalBotTransport } from "@/lib/telegram/transport";
+import { CHANNEL_EXTRAS, isChannelExtra, toggleExtra } from "@/lib/signals/extras";
+import { sendExtraPreview } from "@/owner-panel/extras-preview";
 import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { presentPanelScreen } from "@/owner-panel/present";
 import {
   deniedScreen,
   errorScreen,
   renderPanelScreen,
+  settingsExtrasScreen,
   signalWaitScreen,
   userViewScreen,
 } from "@/owner-panel/screens";
@@ -298,6 +301,23 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     const [, , , situation, variantId] = data.split(":");
     if (situation && variantId) await toggleCopyVariant(situation, variantId);
     return go(`set:cs:${situation}`, "set:copy");
+  }
+  if (data === "op:set:ex") return go("set:ex", "set");
+  if (data.startsWith("op:set:ex:t:")) {
+    const name = data.slice("op:set:ex:t:".length);
+    if (!isChannelExtra(name)) return go("set:ex", "set");
+    const result = await toggleExtra(name, ctx.from.id);
+    const label = CHANNEL_EXTRAS[name].label;
+    const notice = result.missing.length ? `${label} stays off. It needs ${result.missing.join(" and ")} first.` : `${label} is now ${result.on ? "on" : "off"}.`;
+    await savePanelSession(ctx.from.id, { ...session, screen: "set:ex", back: "set", wait: undefined });
+    await presentPanelScreen(bot, ctx, await settingsExtrasScreen(notice));
+    return;
+  }
+  if (data === "op:set:ex:p:weekly" || data === "op:set:ex:p:teaser") {
+    const sent = await sendExtraPreview(bot, ctx.from.id, data.endsWith("weekly") ? "weekly" : "teaser").catch(() => "The preview could not be sent. Try again.");
+    await savePanelSession(ctx.from.id, { ...session, screen: "set:ex", back: "set", wait: undefined });
+    await presentPanelScreen(bot, ctx, await settingsExtrasScreen(sent));
+    return;
   }
   if (data === "op:set:pub") return go("set:pub", "set");
   if (data === "op:set:man") {

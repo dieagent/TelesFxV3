@@ -11,6 +11,9 @@ import { loadOwnerPanelCopy, t } from "@/owner-panel/copy";
 import { loadOwnerStats, loadPanelHealth, recentAuditRows, recentJobRows, recentReferralRows, signalsToday } from "@/owner-panel/stats";
 import { historySignals, openSignals, pendingSignals, renderSignalPreview, signalDetail } from "@/owner-panel/signals";
 import { audienceChatIds, broadcastProgress } from "@/owner-panel/broadcast";
+import { CHANNEL_EXTRAS, extraEnabled, teaserMissing, type ChannelExtra } from "@/lib/signals/extras";
+import { loadSignalSettings } from "@/lib/signals/settings";
+import { loadCommercialSettings } from "@/lib/membership/settings";
 import { settingsSnapshot } from "@/owner-panel/settings";
 import { findUsers, loadUserCard } from "@/owner-panel/users";
 import type { PanelScreen } from "@/owner-panel/present";
@@ -427,6 +430,7 @@ export async function settingsHubScreen(): Promise<PanelScreen> {
     .text(t(copy, "settings_copy"), "op:set:copy").row()
     .text(t(copy, "settings_publish"), "op:set:pub")
     .text(t(copy, "settings_vip"), "op:set:vip").row()
+    .text(t(copy, "settings_extras"), "op:set:ex").row()
     .text(t(copy, "back"), "op:home")
     .text(t(copy, "home"), "nav:home");
   const html = [
@@ -487,6 +491,40 @@ export async function settingsPublishScreen(): Promise<PanelScreen> {
       ["Mode", snap.signals.publishMode],
       ["Publication", snap.signals.publicationEnabled ? "on" : "off"],
     ])}`,
+    keyboard,
+  );
+}
+
+/** One place for the posts the bot can make by itself. The notice line shows the last action. */
+export async function settingsExtrasScreen(notice = ""): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const names = Object.keys(CHANNEL_EXTRAS) as ChannelExtra[];
+  const on = Object.fromEntries(await Promise.all(names.map(async (name) => [name, await extraEnabled(name)]))) as Record<ChannelExtra, boolean>;
+  const signals = await loadSignalSettings();
+  const missing = await teaserMissing();
+  const plan = (await loadCommercialSettings()).plans[0];
+  const keyboard = new InlineKeyboard();
+  for (const name of names) {
+    keyboard.text(`${on[name] ? "Turn off" : "Turn on"}: ${CHANNEL_EXTRAS[name].label}`, `op:set:ex:t:${name}`);
+    if (on[name]) keyboard.danger();
+    else keyboard.success();
+    keyboard.row();
+  }
+  keyboard.text("Preview weekly card", "op:set:ex:p:weekly").text("Preview teaser", "op:set:ex:p:teaser").row();
+  keyboard.text(t(copy, "back"), "op:set").text(t(copy, "home"), "nav:home");
+  return screen(
+    [
+      `<h3>${escapeHtml(t(copy, "settings_extras"))}</h3>`,
+      notice ? `<blockquote>${escapeHtml(notice)}</blockquote>` : "",
+      table(["Post", "Now"], [
+        ...names.map((name) => [CHANNEL_EXTRAS[name].label, on[name] ? "on" : "off"]),
+        ["Signal publication", signals.publicationEnabled ? "on" : "off"],
+        ["VIP price", plan?.starsPrice ? `${plan.starsPrice} Stars` : "not set"],
+      ]),
+      signals.publicationEnabled ? "" : "<p>{e:info} Publication is off, so none of these posts go out yet.</p>",
+      missing.length ? `<p>{e:warning} The teaser still needs ${escapeHtml(missing.join(" and "))}.</p>` : "",
+      "<details><summary>What each post does</summary><p><b>Early close post:</b> when you close a signal in this panel, the channel gets the close price and pips.</p><p><b>Weekly results card:</b> every Sunday from 10 AM IST, with all wins and losses of the week.</p><p><b>VIP teaser:</b> the signal channel gets a locked preview. Side, entry, stop and targets go to VIP only, and free users cannot open them in the bot until the signal ends.</p></details>",
+    ].join(""),
     keyboard,
   );
 }
@@ -662,7 +700,7 @@ export async function confirmScreen(kind: ConfirmKind, target: string): Promise<
       yes: t(copy, "confirm_close"),
       yesData: `op:sig:clyes:${target}`,
       back: view,
-      body: `Close <b>${escapeHtml(target)}</b>? Members will see it as closed.`,
+      body: `Close <b>${escapeHtml(target)}</b>? An open trade is closed at the live gold price and that result counts in your stats.`,
     },
     ban: {
       yes: t(copy, "confirm_ban"),
@@ -844,6 +882,8 @@ export async function renderPanelScreen(session: PanelSession): Promise<PanelScr
       return settingsCardsScreen();
     case "set:pub":
       return settingsPublishScreen();
+    case "set:ex":
+      return settingsExtrasScreen();
     case "set:vip":
       return settingsVipScreen();
     case "set:copy":

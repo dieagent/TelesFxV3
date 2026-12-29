@@ -93,6 +93,7 @@ export const OWNER_PANEL_COPY: Record<string, string> = {
   settings_emoji: "Emoji vibe pools",
   settings_copy: "Copy variants",
   settings_publish: "Publication mode",
+  settings_extras: "Channel posts",
   settings_vip: "VIP channel",
   settings_vip_resync: "Resync",
   settings_saved: "Setting saved.",

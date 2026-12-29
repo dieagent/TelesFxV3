@@ -4,6 +4,7 @@ import { channelButtons, prepareChannelPost, type ChannelPostKind } from "@/lib/
 import { deepLinkScreen } from "@/lib/nav/callbacks";
 import { parseStartPayload } from "@/lib/referrals";
 import { botTransport } from "@/lib/telegram/transport";
+import { formatTeaserPost } from "@/lib/signals/teaser";
 import { formatSignalPost, formatResultPost, formatDailySummary } from "@/lib/signals/format";
 import type { SignalRow } from "@/lib/signals/store";
 import { summarizeClosedSignals } from "@/lib/signals/stats";
@@ -22,6 +23,7 @@ const sample={
   signal_result:formatResultPost({signal:fixture,status:"TP1_HIT",price:1002,eventPips:20,eventR:1}),
   summary:formatDailySummary("2026-01-01",summarizeClosedSignals([])),
   news:"<h3>{e:news} Market watch</h3><blockquote>Source</blockquote>",
+  vip_teaser:formatTeaserPost({public_id:"TFX-20260101-0001",timeframe:"M15",reward_risk:"2"},3),
   calendar:"<h3>{e:calendar} Calendar alert</h3><p>{e:warning} Watch volatility.</p>",
 };
 describe("channel delivery",()=>{

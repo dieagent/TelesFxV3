@@ -65,6 +65,7 @@ const HANDLER_PREFIXES = [
   "cht:",
   "chart:",
   "sig:",
+  "alp:",
   "perf:",
   "aca:lesson:",
   "aca:",

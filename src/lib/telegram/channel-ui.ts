@@ -6,7 +6,7 @@ import { resolveButtonIconDetails, type ButtonIcon } from "@/lib/emoji/resolve";
 import { unicodeForKey } from "@/lib/emoji/dictionary";
 import { InputFile } from "grammy";
 
-export type ChannelPostKind = "signal" | "signal_update" | "signal_result" | "summary" | "news" | "calendar";
+export type ChannelPostKind = "signal" | "signal_update" | "signal_result" | "summary" | "news" | "calendar" | "vip_teaser";
 export type DeliveryOptions = { channelPost?: ChannelPostKind };
 
 const secondary: Record<ChannelPostKind, { text: string; icon_key: string; screen: string }> = {
@@ -15,6 +15,7 @@ const secondary: Record<ChannelPostKind, { text: string; icon_key: string; scree
   signal_result: {text:"View results",icon_key:"report",screen:"results"},
   summary: {text:"View performance",icon_key:"stats",screen:"performance"},
   news: {text:"Market news",icon_key:"news",screen:"news"},
+  vip_teaser: {text:"Unlock with VIP",icon_key:"vip",screen:"plans"},
   calendar: {text:"Economic calendar",icon_key:"calendar",screen:"calendar"},
 };
 

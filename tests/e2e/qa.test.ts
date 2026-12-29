@@ -57,7 +57,7 @@ const CARD_KINDS = [
   "result",
 ] as const;
 
-const USER_COMMANDS = ["/start", "/menu", "/price", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/claim deadbeef"];
+const USER_COMMANDS = ["/start", "/menu", "/price", "/alert", "/ask what is gold doing", "/alert above 3600", "/paysupport", "/terms", "/claim deadbeef"];
 const OWNER_COMMANDS = [
   "/copilot summarise desk counts",
   "/cardpreview price",
@@ -169,7 +169,7 @@ describe("e2e webhook harness", () => {
     expect(start.status).toBe(200);
     expect(agreement(start.calls)).toContain("ob:risk:accept");
     expect(agreement(start.calls)).not.toContain("nav:home");
-    for (const command of ["/menu", "/price", "/signals", "/vip"]) {
+    for (const command of ["/menu", "/price", "/alert", "/signals", "/vip"]) {
       const result = await sendText(fresh, command);
       expect(agreement(result.calls)).toContain("ob:risk:accept");
       expect(agreement(result.calls)).not.toContain("hub:sig");

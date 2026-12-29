@@ -13,6 +13,7 @@ const EXACT = new Set([
   "sig:perf",
   "sig:alerts",
   "sig:sum",
+  "alp:new",
   "mkt:price",
   "mkt:charts",
   "mkt:mood",
@@ -67,6 +68,8 @@ const PREFIXES = [
   "own:hub:",
   "mem:pay",
   "sig:approve:",
+  "alp:set:",
+  "alp:del:",
   "sig:reject:",
 ];
 
@@ -91,6 +94,7 @@ export function screenForCallback(data: string): string | null {
     "sig:perf": "signals.performance",
     "perf:home": "signals.performance",
     "sig:alerts": "signals.alerts",
+    "alp:new": "signals.alert_new",
     "sig:sum": "signals.summary",
     "alr:home": "signals.alerts",
     "mkt:price": "market.price",
@@ -199,6 +203,7 @@ export const PARENT: Record<string, string | null> = {
   "signals.results": "hub.signals",
   "signals.performance": "hub.signals",
   "signals.alerts": "hub.signals",
+  "signals.alert_new": "signals.alerts",
   "signals.summary": "hub.signals",
   "signals.detail": "signals.today",
   "market.price": "hub.market",

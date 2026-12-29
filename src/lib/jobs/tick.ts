@@ -98,6 +98,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch {
       dailySignalSummary = { error: "daily_summary_unavailable" };
     }
+    let weeklyResults: Record<string, unknown> = { skipped: true };
+    try {
+      const { maybeQueueWeeklyResults } = await import("@/lib/signals/weekly-summary");
+      weeklyResults = await maybeQueueWeeklyResults();
+    } catch {
+      weeklyResults = { error: "weekly_results_unavailable" };
+    }
     const broadcast = await drainBroadcastQueue(transport);
     let marketOpenNotices = 0;
     try {
@@ -151,6 +158,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       marketOpenNotices,
       newsPublication,
       dailySignalSummary,
+      weeklyResults,
       ownerLogSent: logSent,
       membership,
     };

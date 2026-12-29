@@ -882,7 +882,8 @@ function register(bot: Bot) {
     const user = await userFromCtx(ctx);
     const match = ctx.message?.text?.match(/^\/alert(?:@\w+)?\s+(above|below)\s+([0-9]+(?:\.[0-9]+)?)/i);
     if (!match) {
-      await ctx.reply("Use /alert above 3600 or /alert below 3500.");
+      const { openScreen } = await import("@/lib/nav/open");
+      await openScreen(bot, ctx, "signals.alert_new", { userId: user.id, firstName: ctx.from?.first_name ?? "trader", locale: user.locale });
       return;
     }
     const instrument = await sqlOne<{ id: string }>("select id from instruments where symbol = 'XAUUSD'");

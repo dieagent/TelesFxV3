@@ -51,6 +51,8 @@ _Last updated: 29 Dec 2026, 8:20 PM IST · `main` at `43a0065` plus this commit_
 ## 4. Current business state
 - VIP costs **1 Star / 30 days (TEST)**. Referral is 10% (but see bug 6.4: the leaderboard card shows 25%/10%). Minimum payout is 1 Star. **The owner still has to give real prices.**
 - Premium emoji in channel posts: `/channelemoji test` (owner, private chat) sends one test post to the channel; `/channelemoji on` or `off` switches forwarding from the owner's chat. Default is off.
+- Channel posts (owner panel, Settings, Channel posts): early close post, weekly results card and VIP teaser. All three are off until the owner turns them on, and none goes out while publication is off. The teaser needs a confirmed VIP channel and a VIP price; while it is on, free users cannot open the levels of a running signal in the bot. No migration was needed.
+- Closing a running signal in the panel records the live gold price as its result, so it counts in the stats.
 - Signal publication is **OFF / manual**. The owner panel Home has a ▶️ Start / ⏸ Pause automation toggle.
 
 ## 5. What exists (on `main`)

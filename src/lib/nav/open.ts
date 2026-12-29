@@ -5,6 +5,8 @@ import { sql } from "@/lib/db";
 import { setLocale } from "@/lib/users";
 import { PARENT, screenForCallback } from "@/lib/nav/callbacks";
 import { saveDeskPrefs } from "@/lib/nav/prefs";
+import { formatPrice } from "@/lib/bot/format";
+import { loadSnapshotSafe } from "@/lib/nav/premium";
 import { presentDesk } from "@/lib/nav/present";
 import { buildScreen, type ScreenContext } from "@/lib/nav/screens";
 
@@ -26,6 +28,7 @@ export async function openScreen(bot: Bot, ctx: Context, screenId: string, extra
     period: extra.period,
     signalId: extra.signalId,
     lesson: extra.lesson,
+    notice: extra.notice,
   };
   if (screenId.startsWith("owner") && !screenCtx.owner) {
     await presentDesk(bot, ctx, await buildScreen("home", screenCtx));
@@ -120,6 +123,28 @@ export async function handleNavCallback(
   if (data.startsWith("sig:open:") || data.startsWith("sig:refresh:")) {
     const signalId = data.split(":")[2];
     await openScreen(bot, ctx, "signals.detail", { ...base, signalId });
+    return true;
+  }
+  if (data.startsWith("alp:set:") || data.startsWith("alp:del:")) {
+    const alerts = await import("@/lib/market/alert-buttons");
+    let notice: string;
+    let next = "signals.alerts";
+    if (data.startsWith("alp:del:")) {
+      notice = (await alerts.removePriceAlert(base.userId, data.slice("alp:del:".length))) ? "Alert removed." : "That alert is already gone.";
+    } else {
+      const choice = alerts.parseAlertChoice(data);
+      const mid = (await loadSnapshotSafe())?.raw.mid ?? null;
+      const result = choice ? await alerts.savePriceAlert(base.userId, choice, mid) : "crossed";
+      const level = choice ? `${choice.side} ${formatPrice(choice.price)}` : "";
+      notice = {
+        saved: `Alert saved: ${level}. You get one message when gold reaches it.`,
+        exists: `You already have an alert ${level}.`,
+        crossed: "Gold has already passed that level. Pick a new one.",
+        full: `You already have ${alerts.MAX_ACTIVE_ALERTS} active alerts. Remove one first.`,
+      }[result];
+      if (result === "crossed") next = "signals.alert_new";
+    }
+    await openScreen(bot, ctx, next, { ...base, notice });
     return true;
   }
   if (data.startsWith("aca:lesson:")) {

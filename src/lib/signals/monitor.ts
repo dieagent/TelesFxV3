@@ -30,7 +30,7 @@ function eventTypeFor(status: SignalState): DeskEventType {
   return "monitor.tick";
 }
 
-function toMonitored(signal: SignalRow, targets: Array<{ index: number; price: number; hit: boolean }>, breakEvenAfterTp1: boolean): MonitoredSignal {
+export function toMonitored(signal: SignalRow, targets: Array<{ index: number; price: number; hit: boolean }>, breakEvenAfterTp1: boolean): MonitoredSignal {
   return {
     direction: signal.direction,
     status: signal.status,

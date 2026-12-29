@@ -1,13 +1,19 @@
 import { createHash } from "node:crypto";
 import { sqlOne } from "@/lib/db";
 import { env } from "@/lib/config";
+import { isTerminal } from "@/lib/signals/machine";
 import { renderLiveCard } from "@/lib/cards/renderLive";
+import { sampleBuilt } from "@/lib/cards/v5-render";
+import { renderGlass } from "@/lib/cards/v7-glass";
+import { formatAbsoluteTime } from "@/lib/format/time";
 import { emitDeskEvent } from "@/lib/events";
 import { loadStoredCandles } from "@/lib/market/store";
 import { enqueueBroadcast, subscribedMemberChatIds, type TelegramTransport } from "@/lib/broadcast/queue";
 import { formatResultPost, formatSignalPost } from "@/lib/signals/format";
 import { loadSignalSettings } from "@/lib/signals/settings";
 import { pipsFor, rMultipleFor } from "@/lib/signals/stats";
+import { extraEnabled } from "@/lib/signals/extras";
+import { formatTeaserPost, renderTeaserCard } from "@/lib/signals/teaser";
 import { isAutomationRunning } from "@/lib/signals/automation";
 import {
   loadSignalMessages,
@@ -25,14 +31,22 @@ export type PublishResult = {
   jobId?: string;
 };
 
-async function destinationChats(): Promise<number[]> {
+type Destinations = { all: number[]; free: number | null };
+
+/** `free` is the public signal channel when it is a different chat from the VIP channel. */
+async function destinationChats(): Promise<Destinations> {
   const { storedChatId } = await import("@/lib/owner-ids");
   const signalChannel = (await storedChatId("signal_channel_id")) ?? env("SIGNAL_CHANNEL_ID");
   // The owner confirms the VIP channel inside the bot; the env value is only a fallback.
   const { storedVipChannelId } = await import("@/lib/membership/channel");
-  return [signalChannel, await storedVipChannelId()]
-    .map((value) => Number(value))
-    .filter((id) => Number.isSafeInteger(id) && id < 0);
+  const valid = (value: unknown) => {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id < 0 ? id : null;
+  };
+  const signals = valid(signalChannel);
+  const vip = valid(await storedVipChannelId());
+  const all = [...new Set([signals, vip].filter((id): id is number => id !== null))];
+  return { all, free: signals !== null && signals !== vip ? signals : null };
 }
 
 async function publicationBlock(signal: SignalRow, automatic: boolean): Promise<PublishResult | null> {
@@ -60,7 +74,7 @@ export async function publishSignal(
   const automatic = options?.automatic === true;
   const blocked = await publicationBlock(signal, automatic);
   if (blocked) return blocked;
-  const channels = [...new Set(await destinationChats())];
+  const { all: channels, free } = await destinationChats();
   if (!channels.length) {
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "channel_unconfigured" } });
     return { published: false, reason: "signal channel is not configured" };
@@ -87,7 +101,8 @@ export async function publishSignal(
   if (changed) return changed;
 
   const previous = await loadSignalMessages(signal.id);
-  const delivered = new Set(previous.filter(row => row.kind === "signal" && Number(row.chat_id) < 0).map(row => Number(row.chat_id)));
+  const teaserFor = (await extraEnabled("teaser")) ? free : null;
+  const delivered = new Set(previous.filter(row => (row.kind === "signal" || row.kind === "signal_teaser") && Number(row.chat_id) < 0).map(row => Number(row.chat_id)));
   let sentAny = delivered.size > 0;
   if (transport) {
     for (const chatId of channels) {
@@ -96,7 +111,14 @@ export async function publishSignal(
         const stopped = await publicationBlock(signal, automatic);
         if (stopped) break;
       }
-      if (transport.sendPhoto) {
+      if (chatId === teaserFor) {
+        const teaser = formatTeaserPost(signal, targets.length);
+        const card = transport.sendPhoto ? await renderTeaserCard(signal, targets.length).catch(() => null) : null;
+        const sent = card && transport.sendPhoto
+          ? await transport.sendPhoto(chatId, card, teaser, `${signal.public_id}-vip.png`, {channelPost:"vip_teaser"})
+          : await transport.sendMessage(chatId, teaser, {channelPost:"vip_teaser"});
+        await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal_teaser");
+      } else if (transport.sendPhoto) {
         const sent = await transport.sendPhoto(chatId, png, html, `${signal.public_id}.png`, {channelPost:"signal"});
         await saveTelegramMessage(chatId, sent.messageId, signal.id, "signal");
       } else {
@@ -136,19 +158,44 @@ export async function publishSignal(
   return { published: true, reason: "published", jobId };
 }
 
+async function renderEarlyCloseCard(signal: SignalRow, price: number, pips: number): Promise<Buffer> {
+  const { width, height } = sampleBuilt("signal_tp");
+  return renderGlass({
+    card: {
+      id: pips < 0 ? "signal_sl" : "signal_tp",
+      heading: "Signal closed early",
+      targetLabel: "CLOSED EARLY",
+      symbol: "XAUUSD",
+      side: signal.direction === "SHORT" ? "SELL" : "BUY",
+      signalId: signal.public_id,
+      entry: Number(signal.entry),
+      exit: price,
+      pips: Math.abs(pips),
+      timestamp: formatAbsoluteTime(new Date().toISOString()) ?? "Recorded close",
+    },
+    brand: { name: "TELES", suffix: "FX", domain: "telesads.org", sample: false },
+    width,
+    height,
+    variant: "A",
+  });
+}
+
 export async function publishSignalUpdate(
   signal: SignalRow,
   status: string,
   price: number | null,
   _transport: TelegramTransport | null,
   eventKey: string,
-): Promise<void> {
-  if (await publicationBlock(signal, false)) return;
-  const messages = (await loadSignalMessages(signal.id)).filter(row => row.kind === "signal");
-  if (!messages.some(row => Number(row.chat_id) < 0)) return;
+): Promise<boolean> {
+  if (await publicationBlock(signal, false)) return false;
+  // A channel that only got the teaser hears about the signal once it is over, never mid-trade.
+  const ended = Boolean(signal.closed_at) || isTerminal(signal.status) || signal.status === "AMBIGUOUS";
+  const messages = (await loadSignalMessages(signal.id)).filter(row => row.kind === "signal" || (ended && row.kind === "signal_teaser"));
+  if (!messages.some(row => Number(row.chat_id) < 0)) return false;
   const previous = await sqlOne("select id from broadcast_jobs where payload->>'signalId'=$1 and payload->>'eventKey'=$2", [signal.id, eventKey]);
-  if (previous) return;
-  const recordedResult = /^(TP[123]_HIT|STOP_LOSS_HIT)$/.test(status) && price !== null;
+  if (previous) return false;
+  const early = eventKey.startsWith("owner-close:") && status === "CLOSED" && price !== null;
+  const recordedResult = early || /^(TP[123]_HIT|STOP_LOSS_HIT)$/.test(status) && price !== null;
   let photo: Buffer | undefined, eventPips: number | undefined, eventR: number | null | undefined;
   if (recordedResult && price !== null) {
     const settings=await loadSignalSettings();
@@ -156,12 +203,13 @@ export async function publishSignalUpdate(
     eventR=rMultipleFor(signal.direction,Number(signal.entry),Number(signal.original_stop_loss??signal.stop_loss),price);
     // Bind the result image to this exact recorded event (not a later TP).
     // Text delivery remains available if a card fails to render.
-    photo=await renderLiveCard(status==="STOP_LOSS_HIT"?"signal_sl":"signal_tp",{signalId:signal.public_id,eventKey}).catch(()=>undefined);
+    photo=early?await renderEarlyCloseCard(signal,price,eventPips).catch(()=>undefined):await renderLiveCard(status==="STOP_LOSS_HIT"?"signal_sl":"signal_tp",{signalId:signal.public_id,eventKey}).catch(()=>undefined);
   }
   await enqueueBroadcast({
-    kind: status.startsWith("TP") || status.includes("STOP") || status === "BREAK_EVEN" ? "signal_result" : "signal_update",
+    kind: early || status.startsWith("TP") || status.includes("STOP") || status === "BREAK_EVEN" ? "signal_result" : "signal_update",
     signalId: signal.id, publicId: signal.public_id, eventKey,
     html: formatResultPost({ signal, status, price, eventKey, eventPips, eventR }),
     ...(photo?{photoBase64:photo.toString("base64"),photoName:`${signal.public_id}-${status}.png`}:{}),
   }, messages.map(row => Number(row.chat_id)));
+  return true;
 }

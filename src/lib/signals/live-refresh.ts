@@ -147,7 +147,9 @@ export async function refreshOpenSignalScreens(bot: import("grammy").Bot): Promi
           owner: await isOwnerAsync(chat.chatId),
           signalId: chat.publicId,
         });
-        const progress = await loadLiveProgressForSignal(chat.publicId);
+        // A locked signal must not get its levels back through the live progress block.
+        const locked = screen.situation === "signals.detail_locked";
+        const progress = locked ? null : await loadLiveProgressForSignal(chat.publicId);
         const values = {
           ...(screen.values ?? {}),
           ...(progress ? liveProgressCopyValues(progress) : {}),

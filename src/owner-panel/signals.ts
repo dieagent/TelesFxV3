@@ -4,17 +4,24 @@ import { loadStoredCandles } from "@/lib/market/store";
 import { levelsOrdered, rewardRisk } from "@/lib/risk/validate";
 import { approveSignal, editSignalLevels, rejectSignal } from "@/lib/signals/approval";
 import { formatApprovalCard, formatSignalPost } from "@/lib/signals/format";
+import { extraEnabled } from "@/lib/signals/extras";
+import { monitorCandle } from "@/lib/signals/lifecycle";
+import { toMonitored } from "@/lib/signals/monitor";
+import { publishSignalUpdate } from "@/lib/signals/publisher";
 import { loadSignalSettings } from "@/lib/signals/settings";
+import { persistClosedMetrics, pipsFor } from "@/lib/signals/stats";
 import {
   listPendingApprovals,
   loadOpenSignals,
   loadSignalByPublicId,
+  loadSignalMessages,
   loadTargets,
   nextPublicId,
   transitionSignal,
   type SignalRow,
 } from "@/lib/signals/store";
-import { sql, sqlOne } from "@/lib/db";
+import { sql, sqlOne, withTransaction } from "@/lib/db";
+import { formatPrice } from "@/lib/bot/format";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 import type { SignalDraftState } from "@/owner-panel/session";
 import type { Timeframe } from "@/lib/config";
@@ -183,15 +190,76 @@ export async function editFromPanel(
   return editSignalLevels(publicId, actor, levels);
 }
 
-export async function closeFromPanel(publicId: string, actor: number): Promise<{ ok: boolean; message: string }> {
+/** A stop or target already touched since the last check must be recorded as that, not as a manual close. */
+async function levelTouched(signal: SignalRow, now: Date): Promise<boolean> {
+  const published = Date.parse(String(signal.published_at ?? ""));
+  const checked = Date.parse(String(signal.last_monitored_open_time ?? ""));
+  const cursor = Math.max(Number.isFinite(published) ? published : 0, Number.isFinite(checked) ? checked : 0);
+  if (!cursor) return false;
+  const settings = await loadSignalSettings();
+  const monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1);
+  const candles = (await loadStoredCandles("M15", 20)).filter((candle) => Date.parse(candle.openTime) > cursor);
+  return candles.some((candle) => monitorCandle(monitored, candle, now).length > 0);
+}
+
+export async function closeFromPanel(
+  publicId: string,
+  actor: number,
+  readQuote: () => Promise<{ mid: number; live: boolean } | null> = liveQuote,
+): Promise<{ ok: boolean; message: string }> {
   const signal = await loadSignalByPublicId(publicId);
   if (!signal) return { ok: false, message: "Signal not found." };
-  const next = ["DRAFT", "VALIDATING", "PENDING_APPROVAL", "PENDING_ENTRY", "ACTIVE"].includes(signal.status)
-    ? "CANCELLED"
-    : ["TP1_HIT", "TP2_HIT", "BREAK_EVEN", "AMBIGUOUS", "TP3_HIT", "STOP_LOSS_HIT"].includes(signal.status)
-      ? "CLOSED"
-      : null;
-  if (!next) return { ok: false, message: `Signal is already ${signal.status}.` };
-  await transitionSignal(signal, next, `owner-close:${publicId}:${Date.now()}`, Number(signal.entry), { actor });
-  return { ok: true, message: `Closed ${publicId} as ${next}.` };
+  const key = `owner-close:${publicId}`;
+  const inTrade = !signal.closed_at && ["ACTIVE", "TP1_HIT", "TP2_HIT", "BREAK_EVEN"].includes(signal.status);
+
+  if (!inTrade) {
+    const next = ["DRAFT", "VALIDATING", "PENDING_APPROVAL", "PENDING_ENTRY"].includes(signal.status)
+      ? "CANCELLED"
+      : ["BREAK_EVEN", "AMBIGUOUS", "TP3_HIT", "STOP_LOSS_HIT"].includes(signal.status)
+        ? "CLOSED"
+        : null;
+    if (!next || (next === "CLOSED" && signal.closed_at)) return { ok: false, message: `Signal is already ${signal.status}.` };
+    const posted = await withTransaction(async () => {
+      if (!(await transitionSignal(signal, next, key, null, { actor }))) return false;
+      return next === "CANCELLED" && announceClose(signal, next, null, key);
+    });
+    return { ok: true, message: `Closed ${publicId} as ${next}.${posted ? " The channel will be told." : ""}` };
+  }
+
+  // The result has to be a real price. Without one the signal stays open.
+  const quote = await readQuote();
+  if (!quote?.live) return { ok: false, message: "There is no live gold price right now, so the result cannot be recorded. Try again when the market is open." };
+  if (await levelTouched(signal, new Date())) {
+    return { ok: false, message: "A target or the stop was touched in the latest candle. The desk will record that result in a few minutes." };
+  }
+  const entry = Number(signal.entry);
+  const stop = Number(signal.original_stop_loss ?? signal.stop_loss);
+  const posted = await withTransaction(async () => {
+    if (!(await transitionSignal(signal, "CLOSED", key, quote.mid, { actor, reason: "owner_close" }))) return false;
+    await persistClosedMetrics(signal.id, signal.direction, entry, stop, quote.mid, "CLOSED");
+    return announceClose(signal, "CLOSED", quote.mid, key);
+  });
+  const settings = await loadSignalSettings();
+  const pips = pipsFor(signal.direction, entry, quote.mid, settings.pipSize);
+  return {
+    ok: true,
+    message: `Closed ${publicId} at ${formatPrice(quote.mid)} (${pips > 0 ? "+" : ""}${pips} pips).${posted ? " The channel will be told." : " Nothing was posted."}`,
+  };
+}
+
+async function liveQuote(): Promise<{ mid: number; live: boolean } | null> {
+  try {
+    const loaded = await loadQuote();
+    return { mid: loaded.quote.mid, live: !loaded.stale && !loaded.disagreement };
+  } catch {
+    return null;
+  }
+}
+
+/** Queues the early close post when its switch is on, or when a teaser promised the result. */
+async function announceClose(signal: SignalRow, status: "CLOSED" | "CANCELLED", price: number | null, key: string): Promise<boolean> {
+  const messages = await loadSignalMessages(signal.id);
+  if (!(await extraEnabled("early")) && !messages.some((row) => row.kind === "signal_teaser")) return false;
+  const current = await loadSignalByPublicId(signal.public_id);
+  return publishSignalUpdate(current ?? signal, status, price, null, key);
 }
