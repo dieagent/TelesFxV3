@@ -1,133 +1,115 @@
 # Teles Fx V3 — Project Handoff
 
-_Last updated: 29 Dec 2026, 5:15 AM IST_
+_Last updated: 29 Dec 2026, 8:20 PM IST · `main` at `43a0065` plus this commit_
 
-## 1. What we are building
-**Teles Fx V3** (@TelesFxV3bot) is a premium, **chat-only Telegram bot** for XAUUSD (gold) signals and VIP memberships, made for **TELES ADS** (telesads.org, X @TelesAdsx).
-- It uses advanced, new Telegram Bot API features: **Rich Messages** (`sendRichMessage` blocks such as headings, Details, tables, quotes, Photo, Buttons and footer), styled buttons, premium custom emoji, and Telegram Stars payments.
-- **There is NO Mini App or Web App.** Everything happens inside the chat.
-- The owner gave full creative freedom: go beyond the brief with extra sections, buttons and features.
+> Read this whole file before touching code. Section 6 lists open bugs the owner reported from real screenshots. **Fix those first.**
 
-## 2. Stack
+## 1. What this is
+**Teles Fx V3** (@TelesFxV3bot) is a premium, **chat-only** Telegram bot for XAUUSD (gold) signals and VIP memberships, built for **TELES ADS** (telesads.org).
+- It uses new Telegram Bot API features: Rich Messages (`sendRichMessage` blocks: headings, Details, tables, quotes, Photo, Buttons, footer), styled buttons, premium custom emoji, and Telegram Stars payments.
+- There is **no Mini App or Web App**. Everything happens in the chat.
+
+## 2. Stack and infra
 | Layer | What |
 |---|---|
-| Language/framework | TypeScript, Next.js 16 (API routes), React 19 |
+| Code | TypeScript, Next.js 16 API routes, React 19 |
 | Telegram | grammY 1.48.1 (Bot API 10.5), webhook mode |
-| Hosting | Vercel, project `teles-fx-v3` on team `teles-ads` (hobby), deployed with the **Vercel CLI** (not a git integration) |
-| Live URL | https://teles-fx-v3.vercel.app — webhook `/api/telegram/webhook`, health `/api/health` |
-| Database | Supabase Postgres, project `teles-fx-v3` (ref `bsqnzpuirspavrtfregv`), via `DATABASE_URL`, with migrations in `supabase/migrations/` |
-| Scheduler | Supabase **pg_cron** job `teles-fx-market-tick`, which calls `/api/jobs/tick` every minute |
-| Cards/images | satori + resvg / @napi-rs/canvas (and puppeteer-core + @sparticuz/chromium) for the PNG cards |
-| Validation/tests | zod, vitest (`npm test`), `npm run typecheck`, e2e harness (PR #10) |
-| Optional AI | OpenRouter and Groq free models, **optional only** |
-| Repo | https://github.com/dieagent/TelesFxV3, integration branch **`main`** |
+| Hosting | Vercel project `teles-fx-v3`, team `teles-ads`. Deploy with the Vercel CLI or the Vercel API; there is no git integration. |
+| Live | https://teles-fx-v3.vercel.app — webhook at `/api/telegram/webhook`, health at `/api/health` |
+| DB | Supabase Postgres project `teles-fx-v3` (ref `bsqnzpuirspavrtfregv`); migrations live in `supabase/migrations/` (all applied up to `20261229010000`) |
+| Scheduler | Supabase pg_cron job `teles-fx-market-tick` calls `/api/jobs/tick` every minute |
+| Cards | satori + resvg / @napi-rs/canvas (and puppeteer-core + @sparticuz/chromium) |
+| Tests | `npm run typecheck`, `npm test` (165 pass), `npm run test:e2e` (23 pass, incl. `tests/e2e/rich-audit.test.ts`) |
+| Optional AI | OpenRouter / Groq free models, add-on only |
+| Repo | https://github.com/dieagent/TelesFxV3, branch `main` |
 
 ### Telegram IDs (not secrets)
-- Bot: @TelesFxV3bot (id 9170219213)
-- Owner: Telegram user 7049127887
+- Bot @TelesFxV3bot: id 9170219213
+- Owner: 7049127887
 - Signal channel "Teles Fx V3 CL": -1005915740391 (bot is admin)
-- Owner log group "Teles Fx V3 GP": -1005813052240 (bot is admin, not a forum)
+- Owner log group "Teles Fx V3 GP": -1005813052240 (bot is admin)
+- VIP channel: **not created yet**. The owner creates a private channel and adds the bot as admin; the bot detects it and confirms in DM (PR #17).
 
-### Secrets (never commit, print or paste in chat)
-- `TELEGRAM_BOT_TOKEN`: the owner keeps it. It was loaded once via `POST /api/telegram/bootstrap` (self-authenticates with getMe and stores the token encrypted in Supabase).
-- On Vercel: `DATABASE_URL`, `OWNER_TELEGRAM_IDS`, `SIGNAL_CHANNEL_ID`, `OWNER_LOG_GROUP_ID`, the cron secret, and the optional AI keys.
+### Secrets (never commit, print, or paste them)
+- The bot token is stored encrypted in Supabase (loaded once via `POST /api/telegram/bootstrap`).
+- These are set on Vercel: `DATABASE_URL`, `OWNER_TELEGRAM_IDS`, `SIGNAL_CHANNEL_ID`, `OWNER_LOG_GROUP_ID`, the cron secret (also in Supabase Vault), and the optional AI keys.
 
-## 3. Owner's hard rules (do not break these)
-1. **Talk to the owner in casual Hinglish**, matching his chatty style.
-2. **The system never depends on AI APIs.** Every core flow must work with AI off.
-3. **Nothing hardcoded.** Cards, copy, menus, emoji and prices are DB-driven and owner-editable.
-4. **No manual steps for the owner.** He only provides the token through a secure form.
-5. **Never put everything on one screen.** Use hubs, then sub-menus, then deeper buttons, with **Back and Home** on every screen.
-6. **Use Rich Messages heavily**: collapsible Details, headings, tables, quotes and dividers. Use only the NEW rich blocks, not old parse_mode formatting.
-7. **Big headings/text ONLY on Home and highlight moments.** Everything else is compact, with detail tucked into Details blocks.
-8. **A card or photo is ALWAYS one message with its text and buttons** (rich Photo plus Buttons blocks, or photo plus caption plus markup; use `editMessageMedia` when navigating). Never a standalone photo.
-9. **Clean chat:** edit in place, and delete the previous bot message when a new one is sent. Never delete receipts, invoices, VIP links, channel signals or owner logs.
-10. **No forum topics in private chat.** Reply in the same thread.
-11. **10–12 rotating text variants per situation** (don't repeat the last ~4 per chat), using **premium emoji pools** from the owner's imported packs (`{e:key}` tokens).
-12. Never show users `stale`, `undefined`, `null`, em-dash placeholders or raw ISO times. Use human IST times and 2-decimal gold prices.
-13. Commit and push often to `main`.
+## 3. Owner's hard rules
+1. Talk to the owner in casual Hinglish.
+2. Never depend on AI APIs. Everything must work with AI off.
+3. Nothing hardcoded: cards, copy, menus, emoji and prices are DB-driven and owner-editable.
+4. No manual steps for the owner, beyond pasting the token via a secure form and creating the VIP channel.
+5. Never put everything on one screen. Navigation goes hub, then sub-menu, then deeper, with **Back + Home** on every screen.
+6. Use only the new Rich Message blocks. Big headings only on Home and highlight moments.
+7. A card or photo is **always one message** together with its text and buttons. Never send a standalone photo.
+8. Keep the chat clean: edit in place and delete the previous bot message. Never delete receipts, invoices, VIP links, channel signals or owner logs.
+9. No forum topics in private chat.
+10. Use 10–12 rotating copy variants per situation, with `{e:key}` premium emoji.
+11. Never show users "stale", "not stored", "undefined", "null", "—", raw ISO, raw `{e:}`, or placeholder zeros. Times are in IST; gold prices use 2 decimals.
+12. Commit often to `main`.
 
-### Card ratios and picks (v5 final)
-- 16:9 cards: TP **B**, SL **A**, new signal **C**, live price **B (green)**, performance **A**.
-- 1:1 cards: summary **B**, VIP **A**, profile **A**, milestone **B**. 4:5 cards: character **C**, leaderboard **A**.
-- Mascot cast: Aurel (main hero, golden lynx), Bruno (bull), Bram (bear), Kairo (whale), Pip (owl).
+## 4. Current business state
+- VIP costs **1 Star / 30 days (TEST)**. Referral is 10% (but see bug 6.4: the leaderboard card shows 25%/10%). Minimum payout is 1 Star. **The owner still has to give real prices.**
+- Signal publication is **OFF / manual**. The owner panel Home has a ▶️ Start / ⏸ Pause automation toggle.
 
-### Test business values (temporary)
-VIP costs 1 Star for 30 days, one-off is 1 Star, referral is 10%, hold is 0 days, minimum payout is 1 Star. Signal publication is **OFF** (manual mode).
+## 5. What exists (on `main`)
+- Signal engine (analysis, quality gate, lifecycle, monitor, stats, backtest).
+- Stars membership: VIP access and expiry, referrals, commission ledger.
+- Rich-message UI. Hubs: Home → Signals / Market (Live, Chart M5–D1, Calendar, Market Mood) / VIP / Me (stats) / Academy / Support.
+- Premium emoji system: 875 emojis from 4 packs, `emoji_map`, resolver `src/lib/emoji/resolve.ts`.
+- Copy library with `renderRich(sectionKey, data)`; about 816 enabled variants.
+- Live TP/SL progress bar, personal Me stats, Market Mood (PR #15). Fuller screens (PR #16).
+- Owner panel `/panel` with rich hubs: stats Home, Signals, Broadcast, Users, Settings, Stats, Logs & health, confirm steps, Start/Pause automation.
+- 11 v5 cards with `/cardpreview all`, Academy/Support content, `docs/OWNER_GUIDE.md` (PR #18).
+- VIP channel automation (auto-detect, one-time invites, 3-day/1-day reminders, kick on expiry) and a callback audit (PR #17).
+- e2e rich-audit, which walks every command and button and fails on legacy keyboards and leak words.
 
-## 4. Done ✅ (all on `main`)
-- Research playbook (`docs/`, Telegram advanced API playbook) and a 339-message copy library.
-- Signal engine: XAUUSD analysis, quality gate, lifecycle, monitor, stats and backtest (PR #2).
-- Membership: Stars payments, VIP access and expiry, referrals, commission ledger (PR #3).
-- Secure token bootstrap; webhook is live; owner DM and log group "bot online" verified (PR #4).
-- Rich Message UI, premium emoji pack importer (`/emojipack`, `/emojiset`, `/emojis`, auto-import on sending a custom emoji), and the raw-newline rendering fix (PR #5).
-- DB holds **875 premium emojis from 4 packs, 245 emoji-vibe mappings across 53 keys**, and a variant rotation engine.
-- Private-chat topics disabled; replies stay in the same thread.
-- Hub navigation redesign: Home with a smart CTA plus Signals / Market / VIP / Me hubs, Academy and Support, in-place screens, and v5 cards (PR #6).
-- Market data hardening: fallback feeds, live/delayed/market_closed status, day high/low/change, 2-decimal prices, IST formatter, this-week calendar, consistent timeframes M5–D1, and Market Mood view models (PR #7).
-- Owner panel `/panel`: stats, signal create/approve/publish, broadcast composer, settings editors, user VIP/ban management, plus per-user notification settings (PR #8).
-- Integration of market and panel into the hub screens, deployed (PR #9).
-- **Rich-text copy library: 804 templates, 67 situations × 12 variants**, including all signal texts and summaries, via `renderRich(sectionKey, data)` (PR #11, merged).
-- Card editor commands: `/cardedit`, `/cardpreview`, `/cardsave`, `/carddiscard`, `/setloggroup`, plus the dashboard at `/dashboard/cards`.
+## 6. OPEN BUGS — owner reported these from real screenshots on 29 Dec. Fix them first.
+The automated tests pass, but **the real Telegram rendering is bad**. Verify visually in Telegram, not only with tests.
 
-## 5. In progress 🔄 (as of this handoff)
-- **Deploy and live preview of the rich-text library** (Home, VIP, new signal, TP hit, daily summary) to the owner.
-- **UI bug sweep** from the owner's screen recording:
-  - Live Market, Chart and Calendar sent a standalone photo and then a separate text with buttons. These must be merged into one message.
-  - Old menus piled up. Navigation must edit or delete instead.
-  - Deep screens were missing Back.
-  - Users saw "stale", "—" placeholders and raw ISO times.
-  - The calendar title had the wrong date.
-  - The TF switcher dropped M30/H4.
-  - The "I didn't catch that" message cluttered the chat (needs to be friendly and auto-delete).
-- **QA e2e harness** (PR #10, open): walks every command and button and asserts the rules above. It writes BUGS.md. Merge it, then fix everything it lists.
-- Send the 11 v5 card previews (BM-3) and a demo of rotated TP-hit and welcome variants (BM-9) to the owner.
+### 6.1 Buttons
+- **Double emoji on every button.** The premium icon (`icon_custom_emoji_id`) is shown **and** a unicode emoji is also left in the label, e.g. "📈🚀 Signals", "👑👑 VIP", "⚙️⚙️ Owner panel", "↩️➡️ Back". The label must keep only one: either the icon or a unicode emoji, never both. Check the button styling step (`src/copy/blocks.ts`, `renderRich`, the nav button styler).
+- Icons are mismatched or random (e.g. 🧠 on Academy, ➡️ on Back). Icon mapping needs a curated per-button key in `emoji_map`.
+- Some buttons have no icon while their neighbours do. Make this consistent.
+- Home and Back button styles look inconsistent across screens.
 
-## 6. Pending / next ⏳
-- Premium extras: live TP/SL progress bar inside signal screens, personal stats in Me, and wiring up the Market Mood screen.
-- Full button audit: no dead or duplicate callbacks; send ReplyKeyboardRemove once; old buttons open a fresh screen.
-- **VIP channel** is not created yet. It needs the bot as admin with invite and ban rights, for auto invite links and kicking on expiry.
-- **Real prices and commission** must be set before charging real users. Decide when to turn signal publication ON.
-- Owner hasn't confirmed whether HTML widgets are OK.
-- Close the stale PR #5 (already contained in main).
+### 6.2 Cards (satori/resvg renders)
+- **VIP member card** (`vip_member`): the member name/line renders as **tofu boxes** (missing glyphs, so the font doesn't cover the characters). Bundle a font with full coverage and never render the raw Telegram name without a fallback. The ID line under it is tiny and unreadable.
+- Cards show **sample/zero data** to users: "+0 pips", "-0 Pips down", "0", "Waiting", ids like "TFX-WAIT", entry = exit, "Example data for design review only". Cards must show real data, or not be sent at all for that state.
+- Large **empty space** on milestone, summary, leaderboard (one row and a big blank area), and profile (a small mascot in an empty pale card). Tighten the layouts.
+- The leaderboard row overflows past the right edge of the card.
+- The profile and character cards use a pale mint background that clashes with the dark gold brand of the other cards.
+- The leaderboard says "Direct reward 25% / second level 10%", which doesn't match the DB referral setting (10%). It must read from the DB.
 
-## 7. Useful paths and commands
-- `npm test`, `npm run typecheck`, `npm run backtest`, and the e2e command `npm run test:e2e` (after PR #10).
-- API routes: `src/app/api/telegram/{webhook,bootstrap,setup,preview-*}`, `src/app/api/jobs/tick`, `src/app/api/cards/*`.
-- Copy: `content/copy/`, `src/copy/**` (renderRich), `copy_variants` / `copy_rotation` tables.
-- Emoji: the `emoji_library` and `emoji_map` tables, and `src/lib/emoji/resolve.ts`.
-- Docs: `docs/01–13*.md` (architecture, schema, strategy, navigation, security and more).
+### 6.3 Charts
+- Charts are a plain area/line spark, not a real trading chart. The owner wants proper **candlestick** charts with axes and price labels, the current price line, and S/R levels marked, per timeframe.
+- The live price card's 24h range and its chart look disconnected. The chart has no time or price axes.
 
----
+### 6.4 Screens and chat cleanliness
+- Market session notices ("Asia + London is open", "London is open", ...) arrive as **separate plain messages** that pile up in the chat. They must be rich, respect per-user notification settings, and replace or delete the previous notice.
+- Tables use generic "Field | Value" headers. Use meaningful headers, or no header row.
+- Owner preview messages say "Owner preview. Drafts stay unpublished until /cardsave X" and pile up. Previews should be one navigable gallery message (Next/Prev) that edits in place.
+- Home screen text is crowded on top of the date line (overlapping header) and has a duplicated clock icon.
 
-## 8. Handoff prompt (paste this into the new AI)
+## 7. Deploy notes
+- The box used for this work had no git push auth. Commits were pushed via cloud agents applying `git format-patch` output.
+- Deploys went through the Vercel API (upload files, then create deployment, target production). The Vercel CLI also works if logged in: `vercel --prod` from the repo root, linked to `teles-ads/teles-fx-v3`.
+- After deploy, check `/api/health` (200, `ok: true`) and the webhook.
+- Owner previews: `/cardpreview all`, and the preview routes `src/app/api/telegram/preview-*` (auth with the cron secret).
 
-```
-You are taking over "Teles Fx V3", a premium chat-only Telegram XAUUSD signals + VIP bot for my agency TELES ADS.
-Repo: https://github.com/dieagent/TelesFxV3 (work on `main`; commit + push often).
-Stack: TypeScript, Next.js 16 API routes, grammY 1.48.1 (Bot API 10.5 Rich Messages), Vercel (project teles-fx-v3, team teles-ads, deploy with the Vercel CLI), Supabase Postgres + pg_cron (market tick every minute). Optional AI via OpenRouter/Groq only.
-Live: https://teles-fx-v3.vercel.app (webhook /api/telegram/webhook, health /api/health). Bot @TelesFxV3bot.
+## 8. Next steps, in order
+1. Fix §6.1 (double emoji and button icons) and verify in real Telegram.
+2. Fix §6.2 cards: fonts, real data only, layouts, consistent dark gold theme.
+3. Replace the line charts with candlestick charts (§6.3).
+4. Fix §6.4 (session notices, tables, preview gallery, Home header).
+5. Get real prices from the owner and set them in the DB.
+6. Owner creates the VIP channel and adds the bot as admin. Test invite and expiry end to end with a real Stars payment.
+7. Turn on automation only when the owner says so.
 
-First: read docs/HANDOFF.md and docs/01-13*.md, run `npm install && npm run typecheck && npm test`, check open PRs (#10 QA harness), and tell me in a few lines what's done vs pending.
-
-HARD RULES:
-- Talk to me in casual Hinglish, in my style.
-- Never depend on AI APIs; everything works with AI off.
-- Nothing hardcoded: cards, copy, menus, emoji and prices come from the DB and I can edit them.
-- No manual steps for me. Never ask me to paste the bot token, IDs or passwords in chat. Never commit or print secrets.
-- No Mini App. Chat only.
-- Hubs, then sub-menus, then deeper buttons, with Back + Home on every screen. Never everything on one screen.
-- Use ONLY the new Telegram Rich Messages blocks (Details, headings, tables, quotes, Photo, Buttons). Big headings only on Home and highlight moments.
-- A card or photo is ALWAYS one message with its text and buttons (editMessageMedia when navigating). Never a separate photo.
-- Clean chat: edit in place, and delete the previous bot message on a new one (except receipts, invoices, VIP links, channel signals and owner logs). No forum topics in private chat.
-- 10-12 rotating variants per situation, with my premium emoji pools ({e:key}).
-- Never show users "stale", "undefined", "—", or raw ISO times. Use IST and 2-decimal gold prices.
-
-PENDING WORK (in order):
-1) Merge QA PR #10, run the e2e harness, and fix every bug in BUGS.md.
-2) Fix the UI bugs: standalone photos in Live Market / Chart / Calendar, piling menus, missing Back, stale/placeholder/ISO text, the calendar title, the TF switcher dropping M30/H4, and the noisy "I didn't catch that".
-3) Live TP/SL progress bar in signals, personal stats in Me, and the Market Mood screen.
-4) Send me previews in Telegram of all 11 v5 cards and the rich-text samples.
-5) Help me set up the VIP channel (auto invite + kick on expiry), then set real prices before going live.
-Deploy after each step and send me a short Hinglish update with what's live.
-```
+## 9. Useful paths
+- Nav and screens: `src/lib/nav/{present,screens}.ts`. Bot: `src/lib/bot/bot.ts`. Transport: `src/lib/telegram/transport.ts`.
+- Rich copy: `src/copy/**` (`renderRich`, `blocks.ts`). Copy tables: `copy_variants`, `copy_rotation`.
+- Emoji: `emoji_library`, `emoji_map`, `src/lib/emoji/resolve.ts`.
+- Cards: `src/lib/cards/**`, `src/app/api/cards/*`, `card_templates` table, `/cardedit` `/cardpreview` `/cardsave`.
+- Owner panel: `src/owner-panel/**`. Jobs: `src/lib/jobs/tick.ts`.
+- Docs: `docs/01–13*.md`, `docs/OWNER_GUIDE.md`.
