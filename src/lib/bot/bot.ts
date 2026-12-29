@@ -1,3 +1,4 @@
+import { sendRichDesk } from "@/copy/sendRich";
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
 import { claimOwner, rememberChatId } from "@/lib/owner-ids";
@@ -347,9 +348,9 @@ function register(bot: Bot) {
             event_time: event.time,
             currency: event.currency ?? event.countryCode,
             event_name: event.name,
-            forecast: event.forecast ?? "not stored",
-            previous: event.previous ?? "not stored",
-            actual: event.actual ?? "not stored",
+            forecast: event.forecast ?? "awaited",
+            previous: event.previous ?? "awaited",
+            actual: event.actual ?? "awaited",
           })),
         }, user.locale);
       } catch {
@@ -795,25 +796,50 @@ function register(bot: Bot) {
 
   bot.on("message:photo", async (ctx) => {
     if (!ctx.from) return;
-    await ctx.reply("Photo received. Open Support if you want the desk to review it.", {
-      reply_markup: { inline_keyboard: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]] },
-    });
+    if (ctx.chat?.id) {
+      await sendRichDesk(bot, ctx.chat.id, {
+        situation: "support.photo_received",
+        fallbackHtml: "<h3>{e:support} Photo received</h3><p>Open Support if you want the desk to review it.</p>",
+        buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
+      });
+    }
   });
 
   bot.on("message:text", async (ctx) => {
     if (await consumeOwnerPanelText(bot, ctx)) return;
     if (ctx.message.text.startsWith("/")) {
-      const sent = await ctx.reply("That command isn't on the desk menu — tap Home to jump back in.", {
-        reply_markup: {
-          inline_keyboard: [[
-            { text: "Back", callback_data: "nav:back" },
-            { text: "Home", callback_data: "nav:home" },
-          ]],
-        },
-      });
-      const { scheduleCleanup } = await import("@/lib/nav/present");
+      const command = ctx.message.text.split(/\s+/)[0].replace(/^\//, "").replace(/@.*$/, "").toLowerCase();
+      const user = await userFromCtx(ctx);
+      const commandScreens: Record<string, string> = {
+        vip: "hub.vip",
+        plans: "vip.plans",
+        referrals: "me.referrals",
+        referral: "me.referrals",
+        help: "support",
+        support: "support",
+        signals: "hub.signals",
+        market: "hub.market",
+        charts: "market.charts",
+        calendar: "market.calendar",
+        news: "market.news",
+        profile: "me.profile",
+        settings: "me.settings",
+        academy: "academy",
+      };
+      const { openScreen } = await import("@/lib/nav/open");
+      const target = commandScreens[command];
+      if (target) {
+        await openScreen(bot, ctx, target, { userId: user.id, firstName: ctx.from?.first_name ?? "trader", locale: user.locale });
+        return;
+      }
       if (ctx.chat?.id) {
-        await scheduleCleanup(ctx.chat.id, sent.message_id, 8);
+        const sentId = await sendRichDesk(bot, ctx.chat.id, {
+          situation: "menu.unknown_command",
+          fallbackHtml: "<h3>{e:info} Command not recognised</h3><p>That command is not on the desk menu. Tap Home to jump back in.</p>",
+          buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
+        });
+        const { scheduleCleanup } = await import("@/lib/nav/present");
+        if (sentId) await scheduleCleanup(ctx.chat.id, sentId, 8);
         await scheduleCleanup(ctx.chat.id, ctx.message.message_id, 8);
       }
       return;

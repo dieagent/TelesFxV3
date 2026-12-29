@@ -2,7 +2,7 @@ import { InputFile } from "grammy";
 import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
 import { replaceEmojiTokensWithUnicode, resolveButtonIconDetails, resolveEmoji, resolveEmojiHtml } from "@/lib/emoji/resolve";
-import { buttonsToBlocks, clampHeadingSizes, countBlocks, htmlToBlocks, maxTableColumns, resolveRichText, type RichBlock } from "@/copy/blocks";
+import { buttonsToBlocks, clampHeadingSizes, countBlocks, htmlToBlocks, isOpaqueMedia, maxTableColumns, resolveRichText, type RichBlock } from "@/copy/blocks";
 import { fillRichTemplate, sanitizeRendered } from "@/copy/fill";
 import { headingSizeFor, isHighlightSituation } from "@/copy/situations";
 
@@ -15,6 +15,8 @@ export type RenderRichInput = {
   photo?: { buffer: Buffer; filename: string };
   fallbackHtml?: string;
   highlight?: boolean;
+  /** Rich html appended after the copy body (before buttons). */
+  appendHtml?: string;
 };
 
 export type RenderedRich = {
@@ -29,7 +31,8 @@ export async function renderRich(situation: string, data: Omit<RenderRichInput, 
   const chatId = String(data.chatId ?? "global");
   const fallback = data.fallbackHtml ?? `<h3>{e:gold} TELES FX V3</h3><p>Desk update.</p>`;
   const picked = await pickCopyVariant(situation, chatId, fallback);
-  const filled = sanitizeRendered(fillRichTemplate(picked.body, data.values ?? {}, data.lists ?? {}));
+  const appended = data.appendHtml ? fillRichTemplate(data.appendHtml, data.values ?? {}, data.lists ?? {}) : "";
+  const filled = sanitizeRendered(fillRichTemplate(picked.body, data.values ?? {}, data.lists ?? {}) + appended);
   let blocks = htmlToBlocks(filled);
   const highlight = data.highlight ?? isHighlightSituation(situation);
   blocks = clampHeadingSizes(blocks, highlight ? 1 : 3);
@@ -99,6 +102,7 @@ export function isValidEmojiAlternative(value: unknown): boolean {
 export function sanitizeCustomEmojiAlternatives(blocks: RichBlock[]): RichBlock[] {
   const walk = (node: unknown): unknown => {
     if (Array.isArray(node)) return node.map(walk);
+    if (isOpaqueMedia(node)) return node;
     if (node && typeof node === "object") {
       const record = node as Record<string, unknown>;
       if (record.type === "custom_emoji") {
@@ -125,6 +129,7 @@ export function stripCustomEmojiBlocks(blocks: RichBlock[]): RichBlock[] {
         return [walk(item)];
       });
     }
+    if (isOpaqueMedia(node)) return node;
     if (node && typeof node === "object") {
       const record = node as Record<string, unknown>;
       const out: Record<string, unknown> = {};

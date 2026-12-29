@@ -1,6 +1,8 @@
 import type { Bot, Context } from "grammy";
 import { sql, sqlOne } from "@/lib/db";
 import type { NotificationScreen } from "@/notifications/screens";
+import { richBlocksWithKeyboard } from "@/lib/telegram/richKeyboard";
+import { safeErrorMessage } from "@/lib/telegram/redact";
 
 async function remember(chatId: number, telegramUserId: number, messageId: number): Promise<void> {
   await sql(
@@ -31,23 +33,22 @@ export async function presentNotificationScreen(
     ? ctx.callbackQuery.message.message_id
     : await previousId(chatId, telegramUserId);
 
+  const blocks = await richBlocksWithKeyboard(screen.html, screen.keyboard);
   if (currentId) {
     try {
-      await bot.api.editMessageText(chatId, currentId, { html: screen.html }, { reply_markup: screen.keyboard });
+      await bot.api.editMessageText(chatId, currentId, { blocks: blocks as never });
       await remember(chatId, telegramUserId, currentId);
       return;
-    } catch {
-      // Fall through and replace the old message.
+    } catch (error) {
+      if (safeErrorMessage(error).toLowerCase().includes("not modified")) return;
     }
   }
-
   let sentId: number | null = null;
   try {
-    const sent = await bot.api.sendRichMessage(chatId, { html: screen.html }, { reply_markup: screen.keyboard });
+    const sent = await bot.api.sendRichMessage(chatId, { blocks: blocks as never });
     sentId = sent.message_id;
   } catch {
-    const sent = await bot.api.sendMessage(chatId, screen.html, { parse_mode: "HTML", reply_markup: screen.keyboard });
-    sentId = sent.message_id;
+    sentId = null;
   }
   if (currentId && sentId && currentId !== sentId) {
     await bot.api.deleteMessage(chatId, currentId).catch(() => undefined);

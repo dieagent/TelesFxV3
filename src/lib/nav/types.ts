@@ -15,6 +15,8 @@ export type DeskScreen = {
   situation?: string;
   values?: CopyValues;
   lists?: CopyLists;
+  /** Extra rich html appended after the body, before buttons. */
+  appendHtml?: string;
 };
 
 export type NavButton = {

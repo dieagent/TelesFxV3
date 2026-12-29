@@ -21,7 +21,7 @@ export function htmlToBlocks(html: string): RichBlock[] {
   return blocks.length ? blocks : [{ type: "paragraph", text: plainText(html) || "Desk update" }];
 }
 
-export type RichButtonIcon = { customEmojiId: string; unicode: string };
+export type RichButtonIcon = { customEmojiId?: string; unicode: string };
 
 export function buttonsToBlocks(rows: CopyButton[][], icons: Record<string, RichButtonIcon> = {}): RichBlock[] {
   return rows
@@ -96,6 +96,7 @@ export async function resolveRichText(
     for (const item of value) out.push(await resolveRichText(item, resolve));
     return out;
   }
+  if (isOpaqueMedia(value)) return value;
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
     const out: Record<string, unknown> = {};
@@ -105,6 +106,18 @@ export async function resolveRichText(
     return out;
   }
   return value;
+}
+
+/**
+ * Uploaded files (grammY InputFile) and raw bytes must pass through untouched. Rebuilding them as
+ * plain objects drops the attach:// serialization, and Telegram then rejects the photo block
+ * ("Field \"media\" must be of type String"), which pushed photo screens onto the legacy path.
+ */
+export function isOpaqueMedia(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  if (value instanceof Uint8Array || value instanceof ArrayBuffer) return true;
+  const record = value as Record<string, unknown>;
+  return "fileData" in record && "consumed" in record;
 }
 
 async function replaceEmojiTokens(
@@ -135,7 +148,9 @@ function toRichButton(button: CopyButton, icons: Record<string, RichButtonIcon>)
   // alternative_text must be the emoji the custom emoji stands for; a bullet is rejected by Telegram.
   const text: RichText = icon?.customEmojiId && icon.unicode
     ? [{ type: "custom_emoji", custom_emoji_id: icon.customEmojiId, alternative_text: icon.unicode }, ` ${button.text}`]
-    : button.text;
+    : icon?.unicode && !button.text.startsWith(icon.unicode)
+      ? `${icon.unicode} ${button.text}`
+      : button.text;
   const base: Record<string, unknown> = { text };
   if (button.style) base.style = button.style;
   if (button.url) return { ...base, url: button.url };

@@ -1,5 +1,8 @@
 import { InputFile, type Bot, type Context, type InlineKeyboard } from "grammy";
 import { sql, sqlOne } from "@/lib/db";
+import { richBlocksWithKeyboard } from "@/lib/telegram/richKeyboard";
+import { enqueueOwnerLog } from "@/lib/owner-log";
+import { safeErrorMessage } from "@/lib/telegram/redact";
 
 export type PanelScreen = {
   html: string;
@@ -43,54 +46,32 @@ export async function presentPanelScreen(bot: Bot, ctx: Context, screen: PanelSc
   const storedId = await previousId(chatId, telegramUserId);
   const currentId = callbackMessageId ?? storedId;
 
-  if (screen.photo) {
-    const sent = await bot.api.sendPhoto(chatId, new InputFile(screen.photo, screen.photoName ?? "panel.png"), {
-      caption: captionOf(screen.html),
-      parse_mode: "HTML",
-      reply_markup: screen.keyboard,
-    });
-    if (currentId && currentId !== sent.message_id) {
-      await bot.api.deleteMessage(chatId, currentId).catch(() => undefined);
-    }
-    if (storedId && storedId !== currentId && storedId !== sent.message_id) {
-      await bot.api.deleteMessage(chatId, storedId).catch(() => undefined);
-    }
-    await remember(chatId, telegramUserId, sent.message_id);
-    return;
-  }
-
+  // Owner panel screens are rich messages with Buttons blocks inside the message.
+  const blocks = await richBlocksWithKeyboard(screen.html, screen.keyboard, screen.photo ? { buffer: screen.photo, filename: screen.photoName ?? "panel.png" } : undefined);
   if (currentId) {
     try {
-      await bot.api.editMessageText(chatId, currentId, { html: screen.html }, { reply_markup: screen.keyboard });
+      await bot.api.editMessageText(chatId, currentId, { blocks: blocks as never });
       await remember(chatId, telegramUserId, currentId);
       return;
-    } catch {
-      try {
-        await bot.api.editMessageText(chatId, currentId, screen.html, {
-          parse_mode: "HTML",
-          reply_markup: screen.keyboard,
-        });
+    } catch (error) {
+      if (safeErrorMessage(error).toLowerCase().includes("not modified")) {
         await remember(chatId, telegramUserId, currentId);
         return;
-      } catch {
-        // Replace the old message below.
       }
     }
   }
-
   let sentId: number | null = null;
   try {
-    const sent = await bot.api.sendRichMessage(chatId, { html: screen.html }, { reply_markup: screen.keyboard });
+    const sent = await bot.api.sendRichMessage(chatId, { blocks: blocks as never });
     sentId = sent.message_id;
-  } catch {
-    const sent = await bot.api.sendMessage(chatId, screen.html, {
-      parse_mode: "HTML",
-      reply_markup: screen.keyboard,
-    });
-    sentId = sent.message_id;
+  } catch (error) {
+    await enqueueOwnerLog("errors", `Rich delivery problem (owner panel) in chat ${chatId}: ${safeErrorMessage(error)}`).catch(() => undefined);
   }
   if (currentId && sentId && currentId !== sentId) {
     await bot.api.deleteMessage(chatId, currentId).catch(() => undefined);
+  }
+  if (storedId && storedId !== currentId && storedId !== sentId) {
+    await bot.api.deleteMessage(chatId, storedId).catch(() => undefined);
   }
   if (sentId) await remember(chatId, telegramUserId, sentId);
 }

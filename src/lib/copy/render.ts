@@ -1,4 +1,5 @@
 import { escapeHtml } from "@/lib/bot/format";
+import { missingValueLine } from "@/copy/leaks";
 import { defaultCopyTemplate, LIST_FRAGMENTS, loadCopyCatalog, LONG_TEXT_KEYS } from "@/lib/copy/catalog";
 import type { CopyButton, CopyLists, CopyTemplate, CopyValues, RenderedCopy } from "@/lib/copy/types";
 
@@ -17,9 +18,9 @@ function safeUrl(value: string): string {
 }
 
 function displayValue(name: string, raw: string | number | null | undefined, html: boolean): string {
-  if (raw === null || raw === undefined || raw === "") return "not stored";
+  if (raw === null || raw === undefined || raw === "") return missingValueLine();
   let text = String(raw);
-  if (/^(undefined|null|stale|—)$/i.test(text.trim())) return "not stored";
+  if (/^(undefined|null|stale|—)$/i.test(text.trim())) return missingValueLine();
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
     const date = new Date(text);
     if (!Number.isNaN(date.getTime())) {
@@ -55,7 +56,7 @@ export function fillTemplate(
     if (Object.prototype.hasOwnProperty.call(values, name) || values[name] !== undefined) {
       return displayValue(name, values[name], options.html);
     }
-    return "not stored";
+    return missingValueLine();
   });
 }
 

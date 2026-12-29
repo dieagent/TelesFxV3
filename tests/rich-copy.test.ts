@@ -55,7 +55,8 @@ describe("rich copy library", () => {
   it("fills missing values without em-dash or undefined", () => {
     const filled = fillRichTemplate("Price {price} · {missing}", { price: "2650.10" });
     expect(filled).toContain("2650.10");
-    expect(filled).toContain("not stored");
+    expect(filled).not.toContain("not stored");
+    expect(filled.replace("Price 2650.10 · ", "").trim().length).toBeGreaterThan(0);
     expect(filled).not.toContain("undefined");
     expect(filled).not.toContain("—");
   });

@@ -23,6 +23,14 @@ import { billingModeFor, label, loadCommercialSettings, planConfigured } from "@
 import { grammyTelegram } from "@/lib/membership/telegram";
 import { handleChatMemberUpdate, handleJoinRequest, issueVipInvite, latestInviteForUser } from "@/lib/membership/vip";
 import { sendCopy } from "@/lib/copy/send";
+import type { CopyButton } from "@/lib/copy/types";
+import { buttonsToBlocks, htmlToBlocks, resolveRichText, type RichBlock } from "@/copy/blocks";
+import { sanitizeCustomEmojiAlternatives, stripCustomEmojiBlocks } from "@/copy/renderRich";
+import { scrubUserFacingText } from "@/copy/leaks";
+import { resolveButtonIconDetails, resolveEmoji } from "@/lib/emoji/resolve";
+import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
+import { enqueueOwnerLog } from "@/lib/owner-log";
+import { safeErrorMessage } from "@/lib/telegram/redact";
 
 async function userFromCtx(ctx: { from?: { id: number; username?: string; first_name?: string; last_name?: string; language_code?: string; is_premium?: boolean } }) {
   if (!ctx.from) throw new Error("missing telegram user");
@@ -36,19 +44,59 @@ async function userFromCtx(ctx: { from?: { id: number; username?: string; first_
   });
 }
 
+function keyboardToButtons(keyboard: InlineKeyboard): CopyButton[][] {
+  return keyboard.inline_keyboard.map((row) => row.map((button) => ({
+    text: button.text,
+    callback_data: "callback_data" in button ? button.callback_data : undefined,
+    url: "url" in button ? button.url : undefined,
+    style: (button as { style?: CopyButton["style"] }).style,
+  })));
+}
+
+/**
+ * Membership screens are rich messages with their buttons inside the message
+ * (Buttons blocks), styled and with premium emoji icons. No legacy reply_markup keyboard.
+ */
 async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?: InlineKeyboard, thread: { message_thread_id?: number; direct_messages_topic_id?: number } = {}, replaceId?: number | null) {
   const markup = keyboard ?? new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home");
-  const hasNav = markup.inline_keyboard.flat().some((button) => "callback_data" in button && button.callback_data === "nav:home");
-  const body = hasNav || html.includes('data="nav:home"')
-    ? html
-    : `${html}<tg-button-row align="center"><tg-button type="callback_data" data="nav:back">Back</tg-button><tg-button type="callback_data" data="nav:home">Home</tg-button></tg-button-row>`;
+  const rows = keyboardToButtons(markup);
+  const flat = rows.flat();
+  if (!flat.some((button) => button.callback_data === "nav:home" || button.callback_data === "menu:home")) {
+    if (!flat.some((button) => button.callback_data === "nav:back")) rows.push([{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]);
+    else rows.push([{ text: "Home", callback_data: "nav:home" }]);
+  }
+  const styled = styleButtons(rows, await loadButtonStyleConfig());
+  const iconKeys = styled.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
+  const icons = await resolveButtonIconDetails(iconKeys).catch(() => ({}));
+  const body = scrubUserFacingText(html.replace(/\s*\(TEST default\)/gi, ""));
+  const blocks = [
+    ...(htmlToBlocks(body) as RichBlock[]),
+    ...buttonsToBlocks(styled, icons),
+  ];
+  const resolved = sanitizeCustomEmojiAlternatives((await resolveRichText(blocks, async (key) => {
+    const emoji = await resolveEmoji(key);
+    return { customEmojiId: emoji.customEmojiId, unicode: emoji.unicode };
+  })) as RichBlock[]);
   let sentId: number | null = null;
+  if (replaceId) {
+    try {
+      await bot.api.editMessageText(chatId, replaceId, { blocks: resolved as never });
+      return;
+    } catch (error) {
+      if (safeErrorMessage(error).toLowerCase().includes("not modified")) return;
+    }
+  }
   try {
-    const sent = await bot.api.sendRichMessage(chatId, { html: body }, { reply_markup: markup, ...thread });
+    const sent = await bot.api.sendRichMessage(chatId, { blocks: resolved as never }, thread);
     sentId = sent.message_id;
-  } catch {
-    const sent = await bot.api.sendMessage(chatId, html, { parse_mode: "HTML", reply_markup: markup, ...thread });
-    sentId = sent.message_id;
+  } catch (error) {
+    await enqueueOwnerLog("errors", "Rich delivery problem (membership blocks) in chat " + chatId + ": " + safeErrorMessage(error)).catch(() => undefined);
+    try {
+      const sent = await bot.api.sendRichMessage(chatId, { blocks: stripCustomEmojiBlocks(resolved) as never }, thread);
+      sentId = sent.message_id;
+    } catch (retryError) {
+      await enqueueOwnerLog("errors", "Rich delivery problem (membership retry) in chat " + chatId + ": " + safeErrorMessage(retryError)).catch(() => undefined);
+    }
   }
   if (replaceId && sentId && replaceId !== sentId) {
     await bot.api.deleteMessage(chatId, replaceId).catch(() => undefined);
@@ -56,8 +104,12 @@ async function sendRichOrHtml(bot: Bot, chatId: number, html: string, keyboard?:
 }
 
 async function ephemeral(bot: Bot, ctx: { callbackQuery: { id: string }; chat?: { id: number } }, html: string, keyboard?: InlineKeyboard) {
+  const markup = keyboard ?? new InlineKeyboard().text("Back", "nav:back").text("Home", "nav:home");
+  const styled = styleButtons(keyboardToButtons(markup), await loadButtonStyleConfig());
+  const icons = await resolveButtonIconDetails(styled.flatMap((row) => row.map((button) => button.icon_key ?? "").filter(Boolean))).catch(() => ({}));
+  const blocks = [...(htmlToBlocks(scrubUserFacingText(html)) as RichBlock[]), ...buttonsToBlocks(styled, icons)];
   try {
-    await bot.api.sendRichMessageEphemeralForCallback(ctx.callbackQuery.id, { html }, keyboard ? { reply_markup: keyboard } : undefined);
+    await bot.api.sendRichMessageEphemeralForCallback(ctx.callbackQuery.id, { blocks: blocks as never });
   } catch {
     if (ctx.chat?.id) await sendRichOrHtml(bot, ctx.chat.id, html, keyboard);
   }
@@ -208,13 +260,13 @@ export function registerMembershipHandlers(bot: Bot) {
   });
 
   bot.command("paysupport", async (ctx) => {
-    await ctx.reply("Payment support: send /support details or use Support in the desk. Telegram support cannot refund Stars purchases made in this bot. The owner can issue a refundStarPayment when a refund is approved.");
+    if (ctx.chat?.id) await sendRichOrHtml(bot, ctx.chat.id, "<h3>{e:support} Payment support</h3><p>Send your payment question through Support in the desk. Telegram support cannot refund Stars purchases made in this bot. The owner can issue a refund when one is approved.</p>");
   });
 
   bot.command("terms", async (ctx) => {
     const terms = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'terms_text'");
     const text = typeof terms?.value === "string" ? terms.value : "Terms are not configured yet. Ask the owner before purchasing.";
-    await ctx.reply(text);
+    if (ctx.chat?.id) await sendRichOrHtml(bot, ctx.chat.id, `<h3>{e:shield} Terms</h3><p>${escapeHtml(text)}</p>`);
   });
 
   bot.command("members", async (ctx) => {
@@ -238,7 +290,7 @@ export function registerMembershipHandlers(bot: Bot) {
     }
     const account = await sqlOne<{ user_id: string }>("select user_id::text from telegram_accounts where telegram_user_id = $1", [telegramUserId]);
     if (!account) {
-      await ctx.reply("That Telegram user is not stored yet.");
+      await ctx.reply("That Telegram user is not on the desk yet.");
       return;
     }
     await grantVip({ userId: account.user_id, actorTelegramId: ctx.from.id });
@@ -255,7 +307,7 @@ export function registerMembershipHandlers(bot: Bot) {
     }
     const account = await sqlOne<{ user_id: string }>("select user_id::text from telegram_accounts where telegram_user_id = $1", [telegramUserId]);
     if (!account) {
-      await ctx.reply("That Telegram user is not stored yet.");
+      await ctx.reply("That Telegram user is not on the desk yet.");
       return;
     }
     await revokeVip({ userId: account.user_id, actorTelegramId: ctx.from.id, api: api() });
@@ -324,8 +376,8 @@ export function registerMembershipHandlers(bot: Bot) {
           await sendRichOrHtml(
             bot,
             chatId,
-            `<h2>${escapeHtml(invoice.plan.name)}</h2><p>${invoice.plan.starsPrice} Stars every 30 days.</p><p><a href="${escapeHtml(invoice.link)}">${escapeHtml(label(settings, "invoiceLink"))}</a></p>`,
-            new InlineKeyboard().url(label(settings, "invoiceLink"), invoice.link).row().text("Back", "nav:back").text("Home", "nav:home"),
+            await vipCheckoutHtml(invoice.plan.name, invoice.plan.starsPrice, invoice.plan.durationDays ?? 30),
+            new InlineKeyboard().url(label(settings, "pay") + " · " + invoice.plan.starsPrice + " Stars", invoice.link).success().row().text("Back", "nav:back").text("Home", "nav:home"),
             {},
             tappedId,
           );
@@ -473,3 +525,19 @@ export function registerMembershipHandlers(bot: Bot) {
 }
 
 export { runMembershipJobs };
+
+export function displayPlanName(name: string): string {
+  return name.replace(/\s*\((?:TEST|test) default\)/g, "").trim() || "VIP";
+}
+
+async function vipCheckoutHtml(name: string, stars: number | null, days: number): Promise<string> {
+  const plan = escapeHtml(displayPlanName(name));
+  const price = stars ?? 0;
+  return [
+    `<h3>{e:vip} ${plan}</h3>`,
+    `<table bordered compact><tr><th>Plan</th><td>${plan}</td></tr><tr><th>Price</th><td>{e:money} ${price} Stars</td></tr><tr><th>Length</th><td>{e:time} ${days} days, renews automatically</td></tr></table>`,
+    `<blockquote>{e:premium} Tap the Stars button below to pay inside Telegram. VIP opens as soon as the payment is confirmed.</blockquote>`,
+    `<details><summary>{e:info} How payment works</summary><p>Telegram handles the Stars payment. You can cancel auto-renew any time from VIP status. Payments are informational access to the desk, not a promise of profit.</p></details>`,
+    `<footer>TELES FX V3 · VIP · times in IST</footer>`,
+  ].join("");
+}

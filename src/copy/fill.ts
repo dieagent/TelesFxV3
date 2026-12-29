@@ -1,13 +1,14 @@
 import { escapeHtml } from "@/lib/bot/format";
 import type { CopyLists, CopyValues } from "@/lib/copy/types";
+import { missingValueLine, scrubUserFacingText } from "@/copy/leaks";
 
 const PLACEHOLDER = /\{([a-z0-9_]+)\}/g;
-const BANNED = /^(undefined|null|stale|—|-|n\/a|nan)$/i;
+const BANNED = /^(undefined|null|stale|—|-|n\/a|nan|not stored|not stored yet)$/i;
 
 export function displayCopyValue(raw: string | number | null | undefined, html = true): string {
-  if (raw === null || raw === undefined) return "not stored";
+  if (raw === null || raw === undefined) return missingValueLine();
   const text = String(raw).trim();
-  if (!text || BANNED.test(text)) return "not stored";
+  if (!text || BANNED.test(text)) return missingValueLine();
   if (/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text)) {
     const date = new Date(text);
     if (Number.isNaN(date.getTime())) return "time unavailable";
@@ -34,13 +35,10 @@ export function fillRichTemplate(template: string, values: CopyValues = {}, list
     if (Object.prototype.hasOwnProperty.call(values, name)) {
       return displayCopyValue(values[name], true);
     }
-    return "not stored";
+    return missingValueLine();
   });
 }
 
 export function sanitizeRendered(text: string): string {
-  return text
-    .replace(/\bundefined\b/gi, "not stored")
-    .replace(/\bstale\b/gi, "delayed")
-    .replace(/—/g, "not stored");
+  return scrubUserFacingText(text);
 }

@@ -98,7 +98,7 @@ export async function resolveButtonIcons(keys: string[]): Promise<Record<string,
   return icons;
 }
 
-export type ButtonIcon = { customEmojiId: string; unicode: string };
+export type ButtonIcon = { customEmojiId?: string; unicode: string };
 
 /**
  * Button icons for rich Buttons blocks. Telegram rejects a rich custom emoji whose
@@ -109,8 +109,8 @@ export async function resolveButtonIconDetails(keys: string[]): Promise<Record<s
   const icons: Record<string, ButtonIcon> = {};
   for (const key of new Set(keys)) {
     const resolved = await resolveEmoji(key);
-    if (resolved.customEmojiId && resolved.unicode) {
-      icons[key] = { customEmojiId: resolved.customEmojiId, unicode: resolved.unicode };
+    if (resolved.unicode) {
+      icons[key] = { customEmojiId: resolved.customEmojiId || undefined, unicode: resolved.unicode };
     }
   }
   return icons;

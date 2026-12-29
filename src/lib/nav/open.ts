@@ -20,6 +20,7 @@ export async function openScreen(bot: Bot, ctx: Context, screenId: string, extra
     locale: extra.locale ?? "en",
     owner: extra.owner ?? await isOwnerAsync(ctx.from.id),
     timeframe: extra.timeframe,
+    chartWhy: extra.chartWhy,
     indicators: extra.indicators,
     levels: extra.levels,
     period: extra.period,
@@ -94,8 +95,10 @@ export async function handleNavCallback(
     if (!(CHART_TIMEFRAMES as readonly string[]).includes(timeframe)) timeframe = "H1";
     if (data === "cht:ind") indicators = !indicators;
     if (data === "cht:lvl") levels = !levels;
-    await saveChartPrefs(ctx.chat?.id, { timeframe, indicators, levels });
-    await openScreen(bot, ctx, "market.chart", { ...base, timeframe, indicators, levels });
+    let chartWhy = chatPrefs.why;
+    if (data === "cht:why") chartWhy = !chartWhy;
+    await saveChartPrefs(ctx.chat?.id, { timeframe, indicators, levels, why: chartWhy });
+    await openScreen(bot, ctx, "market.chart", { ...base, timeframe, indicators, levels, chartWhy });
     return true;
   }
   if (data.startsWith("perf:")) {
@@ -121,10 +124,10 @@ export async function handleNavCallback(
   return true;
 }
 
-async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Timeframe; indicators: boolean; levels: boolean }> {
-  if (!chatId) return { timeframe: "H1", indicators: true, levels: true };
+async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Timeframe; indicators: boolean; levels: boolean; why: boolean }> {
+  if (!chatId) return { timeframe: "H1", indicators: true, levels: true, why: false };
   const { sqlOne } = await import("@/lib/db");
-  const row = await sqlOne<{ prefs: { timeframe?: Timeframe; indicators?: boolean; levels?: boolean } }>(
+  const row = await sqlOne<{ prefs: { timeframe?: Timeframe; indicators?: boolean; levels?: boolean; why?: boolean } }>(
     "select prefs from chat_nav_state where chat_id = $1",
     [chatId],
   ).catch(() => null);
@@ -132,10 +135,11 @@ async function chartPrefs(chatId: number | undefined): Promise<{ timeframe: Time
     timeframe: row?.prefs?.timeframe && (CHART_TIMEFRAMES as readonly string[]).includes(row.prefs.timeframe) ? row.prefs.timeframe : "H1",
     indicators: row?.prefs?.indicators !== false,
     levels: row?.prefs?.levels !== false,
+    why: row?.prefs?.why === true,
   };
 }
 
-async function saveChartPrefs(chatId: number | undefined, prefs: { timeframe: Timeframe; indicators: boolean; levels: boolean }): Promise<void> {
+async function saveChartPrefs(chatId: number | undefined, prefs: { timeframe: Timeframe; indicators: boolean; levels: boolean; why?: boolean }): Promise<void> {
   if (!chatId) return;
   await sql(
     `insert into chat_nav_state (chat_id, prefs, updated_at) values ($1, $2::jsonb, now())

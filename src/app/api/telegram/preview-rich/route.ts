@@ -5,6 +5,9 @@ import { presentChat } from "@/lib/nav/present";
 import { buildScreen } from "@/lib/nav/screens";
 import { sqlOne } from "@/lib/db";
 import { formatDeskTime } from "@/lib/time/display";
+import { loadMarketSnapshotView } from "@/lib/market/views";
+import { loadCommercialSettings } from "@/lib/membership/settings";
+import { displayPlanName } from "@/lib/bot/membership";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -28,30 +31,35 @@ export async function POST(request: Request) {
     owner: true,
   });
   await presentChat(bot, ownerId, home);
+  const snapshot = await loadMarketSnapshotView().catch(() => null);
+  const mid = snapshot?.raw.mid ?? null;
+  const level = (delta: number) => (mid == null ? "level updating" : (mid + delta).toFixed(2));
+  const settings = await loadCommercialSettings().catch(() => null);
+  const plan = settings?.plans[0];
   await sendCopyToChat(bot, ownerId, "vip.plans", {
-    membership_status: "preview",
-    plan_rows: "Prices stay unset until the owner configures them.",
-    plan_name: "VIP",
-    stars_price: "not stored",
-    plan_days: "not stored",
+    membership_status: "Preview",
+    plan_rows: plan ? `${displayPlanName(plan.name)}: ${plan.starsPrice} Stars` : "Plans are being set up",
+    plan_name: displayPlanName(plan?.name ?? "VIP"),
+    stars_price: String(plan?.starsPrice ?? "coming soon"),
+    plan_days: String(plan?.durationDays ?? 30),
   });
   await sendCopyToChat(bot, ownerId, "signal.new", {
     signal_id: "PREVIEW",
     direction: "BUY",
-    entry_low: "live level unavailable",
-    entry_high: "live level unavailable",
-    sl: "not stored",
-    tp1: "not stored",
-    tp2: "not stored",
-    tp3: "not stored",
+    entry_low: level(-1),
+    entry_high: level(1),
+    sl: level(-8),
+    tp1: level(6),
+    tp2: level(12),
+    tp3: level(18),
   });
   await sendCopyToChat(bot, ownerId, "signal.tp1_hit", {
     signal_id: "PREVIEW",
     direction: "BUY",
-    tp1: "not stored",
-    tp2: "not stored",
-    tp3: "not stored",
-    pips_moved: "not stored",
+    tp1: level(6),
+    tp2: level(12),
+    tp3: level(18),
+    pips_moved: "60.0",
     hit_at: formatDeskTime(new Date()),
   });
   await sendCopyToChat(bot, ownerId, "summary.daily", {

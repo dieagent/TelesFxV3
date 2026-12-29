@@ -1,5 +1,9 @@
 import { InlineKeyboard, InputFile, type Bot, type Context } from "grammy";
 import { renderRich, stripCustomEmojiBlocks } from "@/copy/renderRich";
+import { richButtonsHtml } from "@/lib/copy/rich";
+import { resolveButtonIcons } from "@/lib/emoji/resolve";
+import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
+import { enqueueOwnerLog } from "@/lib/owner-log";
 import { situationForScreen } from "@/copy/situations";
 import type { CopyButton } from "@/lib/copy/types";
 import { sql, sqlOne } from "@/lib/db";
@@ -101,18 +105,43 @@ export async function presentPreviewChat(bot: Bot, chatId: number, screen: DeskS
 }
 
 async function prepare(screen: DeskScreen, chatId: number): Promise<Prepared> {
+  const buttons = styleButtons(screen.buttons, await loadButtonStyleConfig());
   const rendered = await renderRich(screen.situation ?? situationForScreen(screen.id), {
     chatId,
     values: screen.values,
     lists: screen.lists,
-    buttons: screen.buttons,
+    buttons,
     photo: screen.photo,
     fallbackHtml: screen.html,
     highlight: screen.id === "home",
+    appendHtml: screen.appendHtml,
   });
-  return { html: rendered.html, blocks: rendered.blocks, buttons: screen.buttons, photo: screen.photo };
+  return { html: rendered.html, blocks: rendered.blocks, buttons, photo: screen.photo };
 }
 
+async function logFallback(stage: string, chatId: number, error: unknown): Promise<void> {
+  const message = safeErrorMessage(error);
+  console.error(stage, message);
+  await enqueueOwnerLog("errors", `Rich delivery problem (${stage}) in chat ${chatId}: ${message}`).catch(() => undefined);
+}
+
+async function richHtmlPayload(prepared: Prepared): Promise<Record<string, unknown>> {
+  const iconKeys = prepared.buttons.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
+  const icons = await resolveButtonIcons(iconKeys).catch(() => ({} as Record<string, string>));
+  const buttonsHtml = richButtonsHtml(prepared.buttons, icons);
+  if (prepared.photo) {
+    return {
+      html: `<img src="tg://photo?id=screen"/>${prepared.html}${buttonsHtml}`,
+      media: [{ id: "screen", media: { type: "photo", media: new InputFile(prepared.photo.buffer, prepared.photo.filename) } }],
+    };
+  }
+  return { html: `${prepared.html}${buttonsHtml}` };
+}
+
+/**
+ * Every desk screen goes out as a rich message: Photo block (when there is a card or chart),
+ * text blocks and Buttons blocks inside the message. No legacy reply_markup keyboard.
+ */
 async function sendScreen(
   bot: Bot,
   chatId: number,
@@ -123,32 +152,44 @@ async function sendScreen(
     const message = await bot.api.sendRichMessage(chatId, { blocks: prepared.blocks as never }, thread);
     return message.message_id;
   } catch (error) {
-    console.error("rich blocks send failed", safeErrorMessage(error));
+    await logFallback("send blocks", chatId, error);
     if (isCustomEmojiError(error)) {
       try {
         const message = await bot.api.sendRichMessage(chatId, { blocks: stripCustomEmojiBlocks(prepared.blocks as never) as never }, thread);
         return message.message_id;
       } catch (retryError) {
-        console.error("rich blocks retry failed", safeErrorMessage(retryError));
+        await logFallback("send blocks without custom emoji", chatId, retryError);
       }
     }
   }
-  const reply_markup = buildFallbackKeyboard(prepared.buttons);
   try {
+    const message = await bot.api.sendRichMessage(chatId, (await richHtmlPayload(prepared)) as never, thread);
+    return message.message_id;
+  } catch (error) {
+    await logFallback("send rich html", chatId, error);
+  }
+  // Last resort so the user is never left without a reply. Still rich, buttons inline in the html.
+  try {
+    const reply_markup = buildFallbackKeyboard(prepared.buttons);
+    await logFallback("legacy fallback used", chatId, new Error("rich send failed twice"));
     if (prepared.photo) {
       const message = await bot.api.sendPhoto(
         chatId,
         new InputFile(prepared.photo.buffer, prepared.photo.filename),
-        { caption: toPlainCaption(prepared.html), parse_mode: "HTML", reply_markup, ...thread },
+        { caption: legacyCaption(prepared.html), reply_markup, ...thread },
       );
       return message.message_id;
     }
-    const message = await bot.api.sendRichMessage(chatId, { html: prepared.html }, { ...thread, ...(reply_markup ? { reply_markup } : {}) } as never);
+    const message = await bot.api.sendMessage(chatId, legacyCaption(prepared.html), { reply_markup, ...thread });
     return message.message_id;
   } catch (error) {
-    console.error("rich html send failed", safeErrorMessage(error));
+    await logFallback("legacy fallback", chatId, error);
     return null;
   }
+}
+
+function legacyCaption(html: string): string {
+  return toPlainCaption(html).replace(/<[^>]+>/g, "").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
 async function editInPlace(
@@ -163,16 +204,29 @@ async function editInPlace(
   } catch (error) {
     const message = safeErrorMessage(error).toLowerCase();
     if (message.includes("not modified")) return true;
-    console.error("edit rich blocks failed", safeErrorMessage(error));
-    if (prepared.photo) return false;
-    try {
-      const reply_markup = buildFallbackKeyboard(prepared.buttons);
-      await bot.api.editMessageText(chatId, messageId, { html: prepared.html }, reply_markup ? ({ reply_markup } as never) : undefined);
-      return true;
-    } catch (retryError) {
-      console.error("edit rich html failed", safeErrorMessage(retryError));
-      return false;
+    // A legacy photo message (old fallback) cannot be edited into rich content; it is replaced below.
+    if (!message.includes("no text") && !message.includes("message can't be edited")) {
+      await logFallback("edit blocks", chatId, error);
     }
+    if (isCustomEmojiError(error)) {
+      try {
+        await bot.api.editMessageText(chatId, messageId, { blocks: stripCustomEmojiBlocks(prepared.blocks as never) as never });
+        return true;
+      } catch (retryError) {
+        await logFallback("edit blocks without custom emoji", chatId, retryError);
+      }
+    }
+  }
+  try {
+    await bot.api.editMessageText(chatId, messageId, (await richHtmlPayload(prepared)) as never);
+    return true;
+  } catch (error) {
+    const message = safeErrorMessage(error).toLowerCase();
+    if (message.includes("not modified")) return true;
+    if (!message.includes("no text") && !message.includes("message can't be edited")) {
+      await logFallback("edit rich html", chatId, error);
+    }
+    return false;
   }
 }
 
