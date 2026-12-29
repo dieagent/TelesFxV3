@@ -6,7 +6,7 @@ const cache = globalThis as unknown as { telesCardCache?: Map<string, { at: numb
 
 export async function renderV5Card(
   kind: V5Kind,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; template?: Record<string, unknown>; sample?: boolean } = {},
+  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; template?: Record<string, unknown>; sample?: boolean } = {},
 ): Promise<Buffer> {
   const built = context.sample ? sampleBuilt(kind, context.template) : await buildV5Data(kind, context);
   const key = createHash("sha256").update(JSON.stringify({ kind, variant: built.variant, data: built.data, sample: Boolean(context.sample) })).digest("hex");

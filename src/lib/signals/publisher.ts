@@ -67,7 +67,7 @@ export async function publishSignal(
   if (candles.length < 2) return { published: false, reason: "stored candles unavailable for chart" };
   const targets = await loadTargets(signal.id);
   const html = formatSignalPost({ signal, targets });
-  const png = await renderLiveCard("signal_new");
+  const png = await renderLiveCard("signal_new", { signalId: signal.public_id });
   await saveChartArtifact({
     signalId: signal.id,
     timeframe,
@@ -141,7 +141,7 @@ export async function publishSignalUpdate(
       const { refreshOwnerIds } = await import("@/lib/owner-ids");
       const { getBotAsync } = await import("@/lib/bot/bot");
       const { InputFile } = await import("grammy");
-      const png = await renderLiveCard(status === "STOP_LOSS_HIT" ? "signal_sl" : "signal_tp");
+      const png = await renderLiveCard(status === "STOP_LOSS_HIT" ? "signal_sl" : "signal_tp", { signalId: signal.public_id });
       const bot = await getBotAsync();
       for (const owner of await refreshOwnerIds()) {
         await bot.api.sendPhoto(owner, new InputFile(png, `${signal.public_id}-${status}.png`), { caption: html, parse_mode: "HTML" });

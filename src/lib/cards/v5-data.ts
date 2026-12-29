@@ -1,13 +1,17 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { loadCandles, loadQuote } from "@/lib/market/service";
-import { liveLeaderboardCard, livePerformanceCard, liveProfileCard, liveRecapCard, liveResultCard } from "@/lib/cards/live";
-import { cleanCardText, formatCardPrice } from "@/lib/cards/v5-assets";
-import { sqlOne } from "@/lib/db";
+import { liveProfileCard, liveRecapCard } from "@/lib/cards/live";
+import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
+import { loadCommercialSettings } from "@/lib/membership/settings";
+import { loadStoredCandles } from "@/lib/market/store";
+import type { Timeframe } from "@/lib/config";
+import { safeCardName } from "@/lib/cards/v5-assets";
+import { sql, sqlOne } from "@/lib/db";
 import { sessionLabel } from "@/lib/sessions";
 import { formatAbsoluteTime } from "@/lib/format/time";
 import { loadDisplayTimeZone } from "@/lib/settings/display";
-import { verifiedStats } from "@/lib/signals/stats";
+import { loadClosedSignalStats, summarizeClosedSignals } from "@/lib/signals/stats";
 
 export const V5_KINDS = [
   "signal_tp",
@@ -62,204 +66,197 @@ export function applyTemplate(card: Record<string, unknown>, template: Record<st
 
 export async function buildV5Data(
   kind: V5Kind,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; template?: Record<string, unknown> } = {},
+  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; template?: Record<string, unknown> } = {},
 ): Promise<{ data: CardData; variant: string; width: number; height: number }> {
   const data = loadV5Catalog();
   data.brand.sample = false;
+  data.brand.disclaimer = "Trading involves risk. Signals do not guarantee profit.";
   const card = data.cards.find((item) => item.id === kind);
   if (!card) throw new Error(`v5 card ${kind} is missing`);
   if (context.template) applyTemplate(card, context.template);
   await overlayLive(card, kind, context);
   const ratio = data.ratios[card.ratio];
+  // A short leaderboard should not occupy a giant empty template.
+  const rows = Array.isArray(card.members) ? card.members.length : 0;
+  const height = kind === "leaderboard" ? Math.max(410, 320 + rows * 100) : ratio.height;
   return {
     data,
     variant: data.locks[kind] || "A",
     width: ratio.width,
-    height: ratio.height,
+    height,
   };
 }
 
-async function overlayLive(
-  card: Record<string, unknown>,
-  kind: V5Kind,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D" },
-): Promise<void> {
+type CardContext = { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string };
+
+function unavailable(kind: string): never {
+  throw new Error("No verified data for " + kind);
+}
+
+function numeric(value: unknown): number | null {
+  if (value == null || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function candleRows(candles: Awaited<ReturnType<typeof loadStoredCandles>>) {
+  return candles.filter(c => [c.open,c.high,c.low,c.close].every(x => Number.isFinite(x) && x > 0) && c.high >= Math.max(c.open,c.close) && c.low <= Math.min(c.open,c.close))
+    .map(c => ({ o:c.open, h:c.high, l:c.low, c:c.close, t:c.openTime }));
+}
+
+async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context: CardContext): Promise<void> {
+  const timeZone = await loadDisplayTimeZone();
   if (kind === "live_price") {
     const loaded = await loadQuote();
     const { quote } = loaded;
-    const { loadSessionDayStats } = await import("@/lib/market/views");
-    const stats = await loadSessionDayStats(quote.mid);
     const { candles } = await loadCandles("H1", 24);
-    const closes = candles.filter((candle) => candle.complete).map((candle) => candle.close);
-    card.price = quote.mid;
-    card.previousClose = stats.dayOpen ?? closes[0] ?? quote.mid;
-    card.high = stats.dayHigh ?? (closes.length ? Math.max(...closes) : quote.mid);
-    card.low = stats.dayLow ?? (closes.length ? Math.min(...closes) : quote.mid);
-    card.series = closes.length ? closes : [quote.mid];
+    const bars = candleRows(candles);
+    if (bars.length < 2 || !Number.isFinite(quote.mid) || quote.mid <= 0) unavailable(kind);
+    card.price = Number(quote.mid.toFixed(2));
+    card.previousClose = bars[0].o;
+    card.high = Math.max(quote.mid, ...bars.map(c => c.h));
+    card.low = Math.min(quote.mid, ...bars.map(c => c.l));
+    card.series = bars.map(c => c.c);
+    card.candles = bars;
     card.session = sessionLabel();
     card.status = loaded.statusLabel.toUpperCase();
-    card.price = Number(quote.mid.toFixed(2));
     card.symbol = "XAUUSD";
-    card.timestamp = formatAbsoluteTime(quote.sourceTimestamp, await loadDisplayTimeZone()) ?? sessionLabel();
-    card.candles = candles.map((candle) => ({ o: candle.open, h: candle.high, l: candle.low, c: candle.close }));
+    card.timestamp = formatAbsoluteTime(quote.sourceTimestamp, timeZone) ?? sessionLabel();
     return;
   }
   if (kind === "performance" || kind === "summary" || kind === "milestone") {
-    const perf = await livePerformanceCard(context.period ?? "30D");
-    const recap = await liveRecapCard(context.userId ?? "0");
-    const stats = await verifiedStats();
+    const period = context.period ?? (kind === "summary" ? "24H" : "30D");
+    const hours = period === "24H" ? 24 : period === "7D" ? 168 : 720;
+    const cutoff = new Date(Date.now() - hours * 3600_000);
+    const closed = await loadClosedSignalStats(cutoff.toISOString());
+    const stats = summarizeClosedSignals(closed);
+    const verified = closed.filter(row => row.pips !== null && ["CLOSED","STOP_LOSS_HIT","TP3_HIT","BREAK_EVEN"].includes(row.status));
+    if (!stats.decided || stats.winRate === null || stats.totalPips === null || !verified.length) unavailable(kind);
+    let sum = 0;
+    card.series = verified.map(row => sum += row.pips!);
+    card.period = period;
     if (kind === "performance") {
-      card.series = perf.points.length ? perf.points : [0, 0];
       card.headline = "Win rate";
-      card.headlineAccent = stats.winRate === null ? "Waiting" : `${stats.winRate}%`;
-      card.caption = stats.decided
-        ? `${stats.decided} signals closed · ${stats.totalPips ?? 0} pips`
-        : "No decided closed signals yet";
+      card.headlineAccent = stats.winRate + "%";
+      card.caption = stats.decided + " decided signals";
       card.stats = [
-        { label: "SIGNALS", value: String(stats.decided) },
+        { label: "CLOSED", value: String(stats.decided) },
         { label: "WINS", value: String(stats.wins) },
-        { label: "BEST R", value: stats.averageR == null ? "0.0" : String(stats.averageR) },
+        { label: "NET PIPS", value: String(stats.totalPips) },
       ];
-      card.markerIndex = Math.max(0, (card.series as number[]).length - 1);
-      card.markerLabel = card.caption;
-      card.art = "characters_v4/bruno_win.png";
+      if (stats.averageR != null) card.stats = [...card.stats as unknown[], { label: "AVG R", value: String(stats.averageR) }];
     }
     if (kind === "summary") {
       card.stats = [
         { label: "SIGNALS CLOSED", value: String(stats.decided) },
-        { label: "WIN RATE", value: stats.winRate === null ? "Waiting" : `${stats.winRate}%` },
-        { label: "TOTAL PIPS", value: stats.totalPips == null ? "0" : String(stats.totalPips) },
-        { label: "ALERTS", value: String(recap.alerts) },
-        { label: "LESSONS", value: String(recap.lessons) },
-        { label: "REFERRALS", value: String(recap.referrals) },
+        { label: "WIN RATE", value: stats.winRate + "%" },
+        { label: "TOTAL PIPS", value: String(stats.totalPips) },
+        { label: "WINS", value: String(stats.wins) },
+        { label: "LOSSES", value: String(stats.losses) },
       ];
-      card.name = context.name ?? "Member";
-      card.period = new Date().toLocaleString("en-GB", { month: "long", year: "numeric", timeZone: "Asia/Kolkata" });
+      card.name = safeCardName(context.name, "Trading desk");
+      if (context.userId) {
+        const recap = await liveRecapCard(context.userId);
+        card.stats = [...card.stats as unknown[], { label: "YOUR LESSONS", value: String(recap.lessons) }];
+      }
     }
     if (kind === "milestone") {
-      card.value = stats.totalPips == null ? "0" : `${stats.totalPips > 0 ? "+" : ""}${stats.totalPips}`;
-      card.caption = stats.decided ? `Community pips from ${stats.decided} decided signals` : "Waiting for the first decided close";
-      card.sub = "Wins use decided closed signals only.";
-      card.weeklyBreakdown = [
-        { label: "W1", pips: Math.round((stats.totalPips ?? 0) * 0.2) },
-        { label: "W2", pips: Math.round((stats.totalPips ?? 0) * 0.25) },
-        { label: "W3", pips: Math.round((stats.totalPips ?? 0) * 0.25) },
-        { label: "W4", pips: Math.round((stats.totalPips ?? 0) * 0.3) },
-      ];
+      card.value = (stats.totalPips > 0 ? "+" : "") + stats.totalPips;
+      card.caption = "Net pips from " + stats.decided + " decided signals";
+      card.sub = period + " verified history";
+      // Actual time buckets, never fabricated percentage shares of total pips.
+      const weeks = new Map<string, number>();
+      for (const row of verified) if (row.closedAt) {
+        const week = new Date(row.closedAt).toISOString().slice(0,10);
+        weeks.set(week, (weeks.get(week) ?? 0) + row.pips!);
+      }
+      card.weeklyBreakdown = [...weeks].map(([label,pips]) => ({label,pips}));
     }
     return;
   }
-  if (kind === "profile" || kind === "character" || kind === "vip_member") {
-    const profile = await liveProfileCard(context.userId ?? "0", context.name ?? "Member", context.telegramUserId ?? 0);
-    card.name = profile.name;
+  if (kind === "character") {
+    // The mascot is editorial artwork, not a user's statistical profile.
+    card.meters = [];
+    return;
+  }
+  if (kind === "profile" || kind === "vip_member") {
+    if (!context.userId) unavailable(kind);
+    const profile = await liveProfileCard(context.userId, context.name ?? "Member", context.telegramUserId ?? 0);
+    card.name = safeCardName(profile.name, "Member");
     card.level = profile.level;
-    card.handle = context.telegramUserId ? String(context.telegramUserId) : "desk";
+    card.handle = context.telegramUserId ? String(context.telegramUserId) : "Member";
     card.rows = [
       { label: "REFERRALS", value: String(profile.referrals) },
       { label: "LESSONS", value: String(profile.lessons) },
       { label: "BADGE", value: profile.badge },
     ];
-    card.art = kind === "vip_member" ? "characters_v4/aurel_vip.png" : "characters_v4/aurel_think.png";
     if (kind === "vip_member") {
-      card.plan = "VIP";
-      card.since = "Active VIP on this desk";
+      const membership = await currentMembership(context.userId);
+      if (!membershipIsActive(membership) || !membership) unavailable(kind);
+      const settings = await loadCommercialSettings();
+      const plan = settings.plans.find(p => p.id === membership.plan_id);
+      card.plan = plan?.name ?? "VIP";
+      card.tier = "ACTIVE";
+      card.memberCode = context.telegramUserId ? "ID " + context.telegramUserId : "VIP";
+      card.since = membership.expires_at ? "Until " + (formatAbsoluteTime(membership.expires_at,timeZone) ?? "expiry") : "Active membership";
       card.perks = [
-        { label: "PRIORITY SIGNALS", value: "On" },
+        { label: "MEMBERSHIP", value: "Active" },
         { label: "REFERRALS", value: String(profile.referrals) },
         { label: "LESSONS", value: String(profile.lessons) },
       ];
     }
-    if (kind === "character") {
-      card.name = "AUREL";
-      card.role = "The Teles Fx lynx";
-      card.quote = "Reads the chart. Calls the shot.";
-      card.art = "characters_v4/aurel_win.png";
-    }
     return;
   }
   if (kind === "leaderboard") {
-    const board = await liveLeaderboardCard();
-    const avatars = [
-      "characters_v4/aurel_vip.png",
-      "characters_v4/bruno_win.png",
-      "characters_v4/bram_loss.png",
-      "characters_v4/pip_wave.png",
-      "characters_v4/kairo_proud.png",
-    ];
-    card.title = board.title.toUpperCase();
-    card.members = (board.rows.length ? board.rows : [{ rank: 1, name: "Desk", value: "0 joins" }]).map((row, index) => ({
-      rank: row.rank,
-      name: row.name,
-      level: row.rank,
-      referrals: Number(String(row.value).replace(/[^\d.-]/g, "")) || 0,
-      avatar: avatars[index] ?? avatars[0],
-      value: row.value,
-    }));
+    const rows = await sql<{name:string; n:string}>(
+      "select coalesce(p.display_name,p.code) as name, count(a.id)::text as n from referral_partners p join referral_attributions a on a.partner_id=p.id group by p.id having count(a.id)>0 order by count(a.id) desc, p.id limit 5"
+    );
+    if (!rows.length) unavailable(kind);
+    const settings = await loadCommercialSettings();
+    card.title = "REFERRAL LEADERS";
+    card.members = rows.map((row,index) => ({ rank:index+1, name:safeCardName(row.name,"Member"), referrals:Number(row.n), avatar:["characters_v4/aurel_vip.png","characters_v4/bruno_win.png","characters_v4/bram_loss.png","characters_v4/pip_wave.png","characters_v4/kairo_proud.png"][index] }));
+    card.tiers = settings.commission.kind === "percent" && settings.commission.percent != null ? [{label:"DIRECT",value:settings.commission.percent}] : [];
     return;
   }
-  if (kind === "signal_new" || kind === "signal_tp" || kind === "signal_sl") {
-    const { candles } = await loadCandles("M15", 40);
-    const series = candles.map((candle) => ({ o: candle.open, h: candle.high, l: candle.low, c: candle.close }));
-    const signal = await sqlOne<{
-      public_id: string;
-      direction: string;
-      entry: string;
-      stop_loss: string;
-      status: string;
-      entry_zone_low: string | null;
-      entry_zone_high: string | null;
-    }>("select public_id, direction, entry::text, stop_loss::text, status, entry_zone_low::text, entry_zone_high::text from signals order by id desc limit 1");
-    if (kind === "signal_new") {
-      card.candles = series;
-      card.symbol = "XAUUSD";
-      card.session = sessionLabel();
-      if (!signal) {
-        const last = series.at(-1)?.c ?? 0;
-        card.signalId = "TFX-WAIT";
-        card.status = "WAITING";
-        card.side = "BUY";
-        card.entryLow = last;
-        card.entryHigh = last;
-        card.stopLoss = last;
-        card.targets = [];
-        card.confidence = 0;
-        card.timestamp = formatAbsoluteTime(new Date(), await loadDisplayTimeZone()) ?? sessionLabel();
-        return;
-      }
-      const targets = await sqlOne<{ prices: string }>(
-        "select string_agg(price::text, ',' order by target_index) as prices from signal_targets where signal_id = (select id from signals where public_id = $1)",
-        [signal.public_id],
-      );
-      card.signalId = signal.public_id;
-      card.side = signal.direction === "SHORT" || signal.direction === "SELL" ? "SELL" : "BUY";
-      card.status = signal.status;
-      card.entryLow = Number(signal.entry_zone_low ?? signal.entry);
-      card.entryHigh = Number(signal.entry_zone_high ?? signal.entry);
-      card.stopLoss = Number(signal.stop_loss);
-      card.targets = (targets?.prices ?? "").split(",").filter(Boolean).map(Number);
-      return;
-    }
-    const result = await liveResultCard();
-    card.signalId = result.signalId;
-    card.side = result.direction;
-    card.entry = Number(result.entry) || 0;
-    card.exit = Number(result.exit) || 0;
-    card.pips = result.moveLabel;
-    card.series = series.map((candle) => candle.c);
-    card.timestamp = cleanCardText(result.timestamp, formatAbsoluteTime(new Date(), await loadDisplayTimeZone()) ?? sessionLabel());
-    card.eyebrow = kind === "signal_sl" ? "SL HIT" : "TP HIT";
-    card.pips = Number(String(result.moveLabel).replace(/[^\d.-]/g, "")) || 0;
-    card.art = kind === "signal_sl" ? "characters_v4/bram_loss.png" : "characters_v4/aurel_win.png";
-    if (result.outcome === "NONE") {
-      const last = series.at(-1)?.c ?? 0;
-      card.entry = last;
-      card.exit = last;
-      card.signalId = "TFX-WAIT";
-      card.side = "BUY";
-    } else {
-      card.entry = Number(formatCardPrice(result.entry, "0.00"));
-      card.exit = Number(formatCardPrice(result.exit, formatCardPrice(result.entry, "0.00")));
-      card.side = cleanCardText(result.direction, "BUY");
-    }
+  if (kind === "signal_new") {
+    const signal = await sqlOne<{ public_id:string; direction:string; entry:string; stop_loss:string; status:string; entry_zone_low:string|null; entry_zone_high:string|null; confidence:string|null; timeframe:string; published_at:string|null }>(
+      "select public_id,direction,entry::text,stop_loss::text,status,entry_zone_low::text,entry_zone_high::text,confidence::text,timeframe,published_at from signals where ($1::text is null and status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT') or $1::text is not null and public_id=$1) order by id desc limit 1",
+      [context.signalId ?? null]
+    );
+    if (!signal) unavailable(kind);
+    const bars = candleRows(await loadStoredCandles((signal.timeframe || "M15") as Timeframe, 40));
+    const entryLow = numeric(signal.entry_zone_low ?? signal.entry), entryHigh = numeric(signal.entry_zone_high ?? signal.entry), stop = numeric(signal.stop_loss);
+    const targets = await sql<{price:string}>("select price::text from signal_targets where signal_id=(select id from signals where public_id=$1) order by target_index",[signal.public_id]);
+    const targetPrices = targets.map(r => numeric(r.price)).filter((p):p is number=>p!==null && p>0);
+    if (bars.length<2 || entryLow === null || entryHigh === null || stop === null || Math.min(entryLow,entryHigh,stop)<=0 || !targetPrices.length) unavailable(kind);
+    card.candles = bars;
+    card.symbol = "XAUUSD";
+    card.session = sessionLabel();
+    card.signalId = signal.public_id;
+    card.side = signal.direction === "SHORT" || signal.direction === "SELL" ? "SELL" : "BUY";
+    card.status = signal.status;
+    card.entryLow = entryLow;
+    card.entryHigh = entryHigh;
+    card.stopLoss = stop;
+    card.targets = targetPrices;
+    card.confidence = numeric(signal.confidence);
+    card.labels = { ...card.labels as object, chart:"XAUUSD " + signal.timeframe };
+    return;
+  }
+  if (kind === "signal_tp" || kind === "signal_sl") {
+    const closed = await loadClosedSignalStats();
+    const result = [...closed].reverse().find(row => (!context.signalId || row.publicId===context.signalId) && row.status !== "AMBIGUOUS" && row.pips !== null && row.exitPrice !== null && row.entry>0 && row.exitPrice>0 && row.entry!==row.exitPrice && (kind==="signal_sl" ? row.pips<0 : row.pips>0));
+    if (!result || result.exitPrice === null || result.pips === null || !result.closedAt) unavailable(kind);
+    card.signalId = result.publicId;
+    card.side = result.direction==="SHORT" ? "SELL" : "BUY";
+    card.entry = result.entry;
+    card.exit = result.exitPrice;
+    card.pips = Math.abs(result.pips);
+    card.timestamp = formatAbsoluteTime(result.closedAt,timeZone) ?? "Recorded close";
+    card.eyebrow = kind==="signal_sl" ? "SL HIT" : "TARGET HIT";
+    card.targetLabel = result.status.replaceAll("_"," ");
+    card.riskR = result.rMultiple == null ? "Closed" : result.rMultiple + "R";
+    card.series = [];
+    return;
   }
 }

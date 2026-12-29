@@ -84,3 +84,11 @@ export function collectCardStrings(value: unknown, into: string[] = []): string[
   }
   return into;
 }
+
+
+/** Satori cannot render every script or emoji. A readable fallback is better than tofu or a made-up name. */
+export function safeCardName(value: unknown, fallback = "Member"): string {
+  const text = String(value ?? "").normalize("NFKC").replace(/[\p{Cc}\p{Cf}]/gu,"").trim();
+  const supported = text.replace(/[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Arabic}\p{Script=Devanagari}\p{M}\p{N}\s.'_-]/gu,"").replace(/\s+/g," ").trim();
+  return supported ? [...supported].slice(0,22).join("") : fallback;
+}

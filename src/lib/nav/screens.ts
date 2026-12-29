@@ -225,7 +225,7 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
 async function signalsHub(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx, {
     signal_count: String((await sqlOne<{ n: string }>(
-      "select count(*)::text as n from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL')",
+      "select count(*)::text as n from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN')",
     ).catch(() => ({ n: "0" })))?.n ?? "0"),
   });
   return screen("hub.signals", fallbackHub("Signals", values), hubButtons([
@@ -255,7 +255,7 @@ async function vipHub(ctx: ScreenContext): Promise<DeskScreen> {
     { label: "My status", callback: "vip:status", emoji: "premium" },
     { label: "Renew", callback: "vip:renew", emoji: "vip" },
     { label: "Benefits", callback: "vip:benefits", emoji: "gift" },
-  ]), await loadCardPhoto("vip_member"), values);
+  ]), await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
 }
 
 async function meHub(ctx: ScreenContext): Promise<DeskScreen> {
@@ -281,7 +281,7 @@ async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
   if (!rows.length) {
     return screen("signals.today", `<h3>{e:info} Quiet signal desk</h3><p>{e:info} No active signal is on the desk right now.</p><p>{e:stats} Last result: ${escapeText(String(values.last_result))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [
       [iconButton("Recent results", "sig:results", "stats"), iconButton("Daily summary", "sig:sum", "report")],
-    ], await loadCardPhoto("signal_new"), values, { situation: "signals.empty" });
+    ], undefined, values, { situation: "signals.empty" });
   }
   const buttons = rows.map((row) => [iconButton(`${row.public_id} · ${row.direction}`, `sig:open:${row.public_id}`, "new_signal")]);
   const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(row.direction)}</td><td>${formatPrice(Number(row.entry))}</td><td>${escapeText(row.status)}</td></tr>`).join("");
@@ -323,7 +323,7 @@ async function dailySummaryScreen(ctx: ScreenContext): Promise<DeskScreen> {
   });
   return screen("signals.summary", `<h1>{e:stats} Daily summary</h1><p>{e:stats} ${escapeText(String(values.stats_line))}</p><p>{e:info} Last result: ${escapeText(String(values.last_result))}</p>`, [
     [iconButton("Results", "sig:results", "stats"), iconButton("Performance", "sig:perf", "report")],
-  ], await loadCardPhoto("summary"), values, { situation: "summary.daily" });
+  ], await loadCardPhoto("summary", { userId: ctx.userId, name: ctx.firstName, period: "24H" }), values, { situation: "summary.daily" });
 }
 
 async function alertsScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -344,7 +344,7 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx);
   if (!publicId) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} That signal id is missing. Open Today and pick a signal.</p>`, [], undefined, values);
   const signal = await loadSignalByPublicId(publicId);
-  if (!signal) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} No signal matches ${escapeText(publicId)}.</p>`, [], undefined, values);
+  if (!signal || (!ctx.owner && ["DRAFT","VALIDATING","PENDING_APPROVAL","REJECTED"].includes(signal.status))) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} No signal matches ${escapeText(publicId)}.</p>`, [], undefined, values);
   await sql(
     "insert into signal_views (user_id, signal_id) values ($1,$2) on conflict (user_id, signal_id) do update set viewed_at = now()",
     [ctx.userId, signal.id],
@@ -583,7 +583,7 @@ async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
   const settings = await loadCommercialSettings();
   const values = await deskValues(ctx);
   if (!planConfigured(settings)) {
-    return screen(id, `<h3>{e:vip} VIP plans</h3><p>{e:info} No subscription price is configured yet. Plan prices appear here once they are configured.</p>`, [[{ ...iconButton("See benefits", "vip:benefits", "gift") }]], await loadCardPhoto("vip_member"), {
+    return screen(id, `<h3>{e:vip} VIP plans</h3><p>{e:info} No subscription price is configured yet. Plan prices appear here once they are configured.</p>`, [[{ ...iconButton("See benefits", "vip:benefits", "gift") }]], await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), {
       ...values,
       plan_rows: "Plan prices are shown in Stars on this screen.",
       plan_name: "VIP",
@@ -594,7 +594,7 @@ async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
   const plans = settings.plans.map((plan) => ({ ...plan, name: displayPlanName(plan.name) }));
   const table = plans.map((plan) => `<tr><td>${escapeText(plan.name)}</td><td>${plan.starsPrice} Stars</td><td>${plan.durationDays ?? "open"} days</td></tr>`).join("");
   const buttons = plans.map((plan) => [iconButton(`Buy ${plan.name}`, `mem:pay:${plan.code}`, "vip", "primary")]);
-  return screen(id, `<h3>{e:vip} ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>{e:premium} Status: <b>${escapeText(String(values.membership_status))}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, await loadCardPhoto("vip_member"), {
+  return screen(id, `<h3>{e:vip} ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>{e:premium} Status: <b>${escapeText(String(values.membership_status))}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), {
     ...values,
     plan_rows: plans.map((plan) => `${plan.name}: ${plan.starsPrice} Stars`).join(" · "),
     plan_name: plans[0]?.name ?? "VIP",
@@ -608,14 +608,14 @@ async function vipStatus(ctx: ScreenContext): Promise<DeskScreen> {
   const prefs = await loadDeskPrefs(ctx.userId);
   const values = await deskValues(ctx);
   if (!membershipIsActive(membership)) {
-    return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:info} VIP is not active on this account.</p><p>{e:gold} Free desk still shows the live quote ${escapeText(String(values.price))}.</p>`, [[iconButton("See plans", "vip:plans", "vip", "primary")]], await loadCardPhoto("vip_member"), {
+    return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:info} VIP is not active on this account.</p><p>{e:gold} Free desk still shows the live quote ${escapeText(String(values.price))}.</p>`, [[iconButton("See plans", "vip:plans", "vip", "primary")]], await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), {
       ...values,
       expires_at: "no active expiry",
       auto_renew: "off",
     });
   }
   const until = membership?.expires_at ? formatDeskTime(membership.expires_at, prefs.timezone) : "open membership";
-  return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:ok} VIP is active until <b>${escapeText(until)}</b>.</p>`, [[iconButton("Renew", "vip:renew", "vip", "primary")]], await loadCardPhoto("vip_member"), {
+  return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:ok} VIP is active until <b>${escapeText(until)}</b>.</p>`, [[iconButton("Renew", "vip:renew", "vip", "primary")]], await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), {
     ...values,
     expires_at: until,
     auto_renew: (membership as { auto_renew?: boolean | null } | null)?.auto_renew === false ? "Off" : "On",
@@ -624,7 +624,7 @@ async function vipStatus(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function vipBenefits(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx);
-  return screen("vip.benefits", `<h3>{e:gift} VIP benefits</h3><ul><li>{e:vip} Signal channel access while membership is active</li><li>{e:gold} The same desk screens, with VIP status on Home</li><li>{e:referral} Referral rewards follow the published commission rule</li></ul><details><summary>{e:risk} What VIP does not do</summary><p>VIP does not change a signal outcome and does not promise profit.</p></details>`, [], await loadCardPhoto("vip_member"), values);
+  return screen("vip.benefits", `<h3>{e:gift} VIP benefits</h3><ul><li>{e:vip} Signal channel access while membership is active</li><li>{e:gold} The same desk screens, with VIP status on Home</li><li>{e:referral} Referral rewards follow the published commission rule</li></ul><details><summary>{e:risk} What VIP does not do</summary><p>VIP does not change a signal outcome and does not promise profit.</p></details>`, [], await loadCardPhoto("vip_member", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
 }
 
 async function profileScreen(ctx: ScreenContext): Promise<DeskScreen> {

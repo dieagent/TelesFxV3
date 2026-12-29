@@ -58,7 +58,7 @@ export async function loadBiasSafe(): Promise<string> {
 
 export async function loadCardPhoto(
   kind: string,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D" } = {},
+  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string } = {},
 ): Promise<DeskScreen["photo"]> {
   try {
     return { buffer: await renderLiveCard(kind, context), filename: `${kind}.png` };
