@@ -16,6 +16,7 @@ export function walkMenuTree(): MenuWalkItem[] {
     { screen: "hub.signals", callback: "sig:results" },
     { screen: "hub.signals", callback: "sig:perf" },
     { screen: "hub.signals", callback: "sig:alerts" },
+    { screen: "hub.signals", callback: "sig:sum" },
     { screen: "hub.market", callback: "mkt:price" },
     { screen: "hub.market", callback: "mkt:charts" },
     { screen: "hub.market", callback: "mkt:mood" },

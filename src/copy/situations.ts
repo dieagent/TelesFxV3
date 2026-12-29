@@ -23,6 +23,7 @@ export const SCREEN_SITUATION: Record<string, string> = {
   "signals.results": "signals.results",
   "signals.performance": "summary.performance",
   "signals.alerts": "signals.alerts",
+  "signals.summary": "summary.daily",
   "signals.detail": "signal.detail",
   "market.price": "market.price",
   "market.charts": "market.charts",

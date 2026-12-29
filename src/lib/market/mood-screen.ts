@@ -192,7 +192,8 @@ export function moodFallbackHtml(view: MarketMoodView, explanation: string): str
   const cell = (value: string) => escapeHtml(value);
   return [
     `<h3>{e:analysis} Market mood</h3>`,
-    `<p>${values.mood_meter}</p>`,
+    `<p>{e:analysis} ${values.mood_meter}</p>`,
+    `<p>{e:session} ${cell(values.session)} · {e:gold} ${cell(values.market_status)}</p>`,
     `<table bordered compact>`,
     `<tr><th>Session</th><td>${cell(values.session)}</td></tr>`,
     `<tr><th>Status</th><td>${cell(values.market_status)}</td></tr>`,
@@ -203,7 +204,10 @@ export function moodFallbackHtml(view: MarketMoodView, explanation: string): str
     `<tr><th>Support</th><td>${cell(values.support)}</td></tr>`,
     `<tr><th>Resistance</th><td>${cell(values.resistance)}</td></tr>`,
     `</table>`,
-    `<details><summary>Desk note</summary><p>${cell(values.mood_explain)}</p><p>${cell(values.events)}</p></details>`,
+    `<blockquote>{e:analysis} Mood is context, not a signal.</blockquote>`,
+    `<hr/>`,
+    `<details><summary>{e:info} Desk note</summary><p>${cell(values.mood_explain)}</p><p>${cell(values.events)}</p></details>`,
+    `<footer>{e:time} Times in IST · TELES FX V3</footer>`,
   ].join("");
 }
 

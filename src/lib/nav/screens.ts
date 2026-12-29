@@ -1,16 +1,16 @@
 import { formatPrice } from "@/lib/bot/format";
 import { renderCandleChart } from "@/lib/charts/render";
-import { renderLiveCard } from "@/lib/cards/renderLive";
-import type { CopyButton } from "@/lib/copy/types";
+import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
 import { env, isOwnerAsync, type Timeframe } from "@/lib/config";
 import { sql, sqlOne } from "@/lib/db";
 import { fetchNews } from "@/lib/market/biquote";
 import { loadCalendarWeekView } from "@/lib/market/calendar";
 import { buildMoodScreenModel } from "@/lib/market/mood-screen";
-import { CHART_TIMEFRAMES, loadChartCaptionValues, loadMarketSnapshotView, type MarketSnapshotView } from "@/lib/market/views";
+import { CHART_TIMEFRAMES, loadChartCaptionValues } from "@/lib/market/views";
 import { loadPersonalStats, personalStatsCopyValues, personalStatsFallbackHtml } from "@/lib/me/personal-stats";
 import { notificationSettingsScreen } from "@/owner-panel/notifications";
 import { confirmedSwings, lastSwing, rangeBounds, structureBias } from "@/lib/analysis/structure";
+import { displayPlanName } from "@/lib/bot/membership";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { referralDashboard } from "@/lib/membership/reports";
@@ -23,10 +23,21 @@ import { computeLiveProgress, liveProgressCopyValues, liveProgressFallbackHtml }
 import { rememberSignalScreen } from "@/lib/signals/live-refresh";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
 import { loadSignalSettings } from "@/lib/signals/settings";
-import { verifiedStats } from "@/lib/signals/stats";
 import { formatDeskTime } from "@/lib/time/display";
 import { formatGoldPrice } from "@/lib/format/price";
-import { displayPlanName } from "@/lib/bot/membership";
+import {
+  deskStatsLine,
+  iconButton,
+  istNow,
+  lastClosedResult,
+  loadBiasSafe,
+  loadCardPhoto,
+  loadSnapshotSafe,
+  nextSessionLabel,
+  shown,
+  snapshotValues,
+  styledNav,
+} from "@/lib/nav/premium";
 
 export type ScreenContext = {
   userId: string;
@@ -43,69 +54,46 @@ export type ScreenContext = {
   chartWhy?: boolean;
 };
 
-function navRow(parent: string | null): CopyButton[] {
-  const row: CopyButton[] = [];
-  if (parent) row.push({ text: "Back", callback_data: "nav:back" });
-  row.push({ text: "Home", callback_data: "nav:home" });
-  return row;
-}
-
-function screen(id: string, html: string, buttons: CopyButton[][], photo?: DeskScreen["photo"], values?: DeskScreen["values"]): DeskScreen {
+function screen(
+  id: string,
+  html: string,
+  buttons: CopyButton[][],
+  photo?: DeskScreen["photo"],
+  values?: DeskScreen["values"],
+  extra?: { situation?: string; lists?: CopyLists },
+): DeskScreen {
   const parent = PARENT[id] ?? null;
   const rows = [...buttons];
-  if (id !== "home") rows.push(navRow(parent));
-  return { id, parent, html, buttons: rows, photo, values };
+  if (id !== "home") rows.push(styledNav(parent));
+  return { id, parent, html, buttons: rows, photo, values, situation: extra?.situation, lists: extra?.lists };
 }
 
-function hubButtons(items: Array<{ label: string; callback: string; emoji?: string }>): CopyButton[][] {
+function hubButtons(items: Array<{ label: string; callback: string; emoji?: string; style?: CopyButton["style"] }>): CopyButton[][] {
   const rows: CopyButton[][] = [];
   for (let i = 0; i < items.length; i += 2) {
-    rows.push(items.slice(i, i + 2).map((item) => ({ text: item.label, callback_data: item.callback, icon_key: item.emoji })));
+    rows.push(items.slice(i, i + 2).map((item) => iconButton(item.label, item.callback, item.emoji ?? "menu", item.style)));
   }
   return rows;
 }
 
 export async function buildScreen(id: string, ctx: ScreenContext): Promise<DeskScreen> {
-  let built: DeskScreen;
   try {
-    built = await buildScreenInner(id, ctx);
+    return await buildScreenInner(id, ctx);
   } catch {
-    built = screen(id === "home" ? "home" : id, friendlyError(id), id === "home" ? homeFallbackButtons() : []);
+    return screen(id === "home" ? "home" : id, friendlyError(id), id === "home" ? homeFallbackButtons() : []);
   }
-  return built;
 }
 
 async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScreen> {
   if (id === "home") return homeScreen(ctx);
-  if (id === "hub.signals") return hubScreen("hub.signals", "Signals", "Today, results, performance and alerts.", [
-    { label: "Today", callback: "sig:today", emoji: "new_signal" },
-    { label: "Results", callback: "sig:results", emoji: "stats" },
-    { label: "Performance", callback: "sig:perf", emoji: "report" },
-    { label: "Alerts", callback: "sig:alerts", emoji: "time" },
-  ]);
-  if (id === "hub.market") return hubScreen("hub.market", "Market", "Price, charts, mood, calendar and news.", [
-    { label: "Live price", callback: "mkt:price", emoji: "gold" },
-    { label: "Charts", callback: "mkt:charts", emoji: "chart_up" },
-    { label: "Market mood", callback: "mkt:mood", emoji: "analysis" },
-    { label: "Calendar", callback: "mkt:cal", emoji: "calendar" },
-    { label: "News", callback: "mkt:news", emoji: "news" },
-  ]);
-  if (id === "hub.vip") return hubScreen("hub.vip", "VIP", "Plans, membership, renew and benefits.", [
-    { label: "Plans", callback: "vip:plans", emoji: "vip" },
-    { label: "My status", callback: "vip:status", emoji: "premium" },
-    { label: "Renew", callback: "vip:renew", emoji: "vip" },
-    { label: "Benefits", callback: "vip:benefits", emoji: "gift" },
-  ]);
-  if (id === "hub.me") return hubScreen("hub.me", "Me", "Profile, stats, referrals, board and settings.", [
-    { label: "Profile", callback: "me:profile", emoji: "welcome" },
-    { label: "My stats", callback: "me:stats", emoji: "stats" },
-    { label: "Referrals", callback: "me:ref", emoji: "referral" },
-    { label: "Leaderboard", callback: "me:board", emoji: "leaderboard" },
-    { label: "Settings", callback: "me:set", emoji: "settings" },
-  ]);
+  if (id === "hub.signals") return signalsHub(ctx);
+  if (id === "hub.market") return marketHub(ctx);
+  if (id === "hub.vip") return vipHub(ctx);
+  if (id === "hub.me") return meHub(ctx);
   if (id === "signals.today") return signalsToday(ctx);
   if (id === "signals.results") return signalsResults(ctx);
   if (id === "signals.performance") return performanceScreen(ctx);
+  if (id === "signals.summary") return dailySummaryScreen(ctx);
   if (id === "signals.alerts") return alertsScreen(ctx);
   if (id === "signals.detail") return signalDetail(ctx);
   if (id === "market.price") return priceScreen(ctx);
@@ -116,7 +104,7 @@ async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScr
   if (id === "market.news") return newsScreen(ctx);
   if (id === "vip.plans" || id === "vip.renew") return vipPlans(ctx, id);
   if (id === "vip.status") return vipStatus(ctx);
-  if (id === "vip.benefits") return vipBenefits();
+  if (id === "vip.benefits") return vipBenefits(ctx);
   if (id === "me.profile") return profileScreen(ctx);
   if (id === "me.stats") return statsScreen(ctx);
   if (id === "me.referrals") return referralsScreen(ctx);
@@ -125,7 +113,7 @@ async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScr
   if (id === "settings.language") return languageScreen(ctx);
   if (id === "settings.notify") return notifyScreen(ctx);
   if (id === "settings.timezone") return timezoneScreen(ctx);
-  if (id === "academy") return academyScreen();
+  if (id === "academy") return academyScreen(ctx);
   if (id === "academy.lesson") return lessonScreen(ctx);
   if (id === "support") return supportScreen(ctx);
   if (id.startsWith("owner") || id === "owner") return ownerLinkScreen(ctx);
@@ -133,34 +121,51 @@ async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScr
 }
 
 function homeFallbackButtons(): CopyButton[][] {
-  return [[{ text: "Home", callback_data: "nav:home" }]];
+  return [[iconButton("Home", "nav:home", "gold", "primary")]];
 }
 
 function friendlyError(id: string): string {
-  return `<h3>This screen could not load</h3><p>The desk hit a temporary problem opening <b>${escapeText(id)}</b>. Nothing was invented. Try Home and open it again.</p>`;
+  return `<h3>{e:warning} This screen could not load</h3><p>{e:info} The desk hit a temporary problem opening <b>${escapeText(id)}</b>. Nothing was made up. Try Home and open it again.</p><footer>{e:time} ${escapeText(istNow())} · TELES FX V3</footer>`;
 }
 
 function escapeText(value: string): string {
   return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
 }
 
-async function loadSnapshot(): Promise<MarketSnapshotView | null> {
-  try {
-    return await loadMarketSnapshotView();
-  } catch {
-    return null;
-  }
+async function membershipBadge(userId: string): Promise<string> {
+  const membership = await currentMembership(userId);
+  const active = membershipIsActive(membership);
+  const expiring = active && membership?.expires_at
+    ? new Date(membership.expires_at).getTime() - Date.now() < 3 * 24 * 3600_000
+    : false;
+  if (active) return expiring ? "VIP ending soon" : "VIP active";
+  return "Free desk";
 }
 
-function snapshotDirection(snapshot: MarketSnapshotView | null): string {
-  if (!snapshot || snapshot.raw.change == null) return "flat";
-  if (snapshot.raw.change > 0) return "up";
-  if (snapshot.raw.change < 0) return "down";
-  return "flat";
+async function viewedCount(userId: string): Promise<string> {
+  const viewed = await sqlOne<{ n: string }>("select count(*)::text as n from signal_views where user_id = $1", [userId]).catch(() => ({ n: "0" }));
+  return viewed?.n ?? "0";
+}
+
+async function deskValues(ctx: ScreenContext, extra: CopyValues = {}): Promise<CopyValues> {
+  const snapshot = await loadSnapshotSafe();
+  const stats = await deskStatsLine();
+  const dash = await referralDashboard(ctx.userId).catch(() => null);
+  return snapshotValues(snapshot, {
+    first_name: ctx.firstName,
+    membership_status: await membershipBadge(ctx.userId),
+    tf_bias: await loadBiasSafe(),
+    last_result: await lastClosedResult(),
+    viewed_count: await viewedCount(ctx.userId),
+    referral_earnings: String(dash?.balances?.available ?? dash?.balances?.released ?? "0"),
+    lesson_number: ctx.lesson ?? "1",
+    ...stats,
+    ...extra,
+  });
 }
 
 async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const snapshot = await loadSnapshot();
+  const snapshot = await loadSnapshotSafe();
   const membership = await currentMembership(ctx.userId);
   const active = membershipIsActive(membership);
   const expiring = active && membership?.expires_at
@@ -183,92 +188,140 @@ async function homeScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const closed = snapshot?.status === "market_closed";
   if (closed && !openSignal) ctaKey = closed && !active ? "closed" : ctaKey;
   const cta = menu.home.cta[ctaKey] ?? menu.home.cta.free;
-  const badge = active
-    ? expiring ? "VIP ending soon" : "VIP active"
-    : "Free desk";
   const hubs = enabledButtons(menu.home.hubs);
   const footer = enabledButtons(menu.home.footer);
   const buttons: CopyButton[][] = [
-    [{ text: cta.label, callback_data: cta.callback, style: "primary" as const }],
-    ...chunk(hubs.map((item) => ({ text: item.label, callback_data: item.callback, icon_key: item.emoji })), 2),
-    footer.length ? footer.map((item) => ({ text: item.label, callback_data: item.callback, icon_key: item.emoji })) : [],
+    [iconButton(cta.label, cta.callback, "gold", "primary")],
+    ...chunk(hubs.map((item) => iconButton(item.label, item.callback, item.emoji)), 2),
+    footer.length ? footer.map((item) => iconButton(item.label, item.callback, item.emoji)) : [],
   ].filter((row) => row.length);
-  if (ctx.owner) buttons.push([{ text: "Owner panel", callback_data: "own:home" }]);
+  if (ctx.owner) buttons.push([iconButton("Owner panel", "own:home", "settings")]);
+  const values = await deskValues(ctx, {
+    signal_count: openSignal ? "1+" : "0",
+  });
   const html = [
-    `<h3>{e:gold} TELES FX V3</h3>`,
-    `<p>Hey <b>${escapeText(ctx.firstName)}</b>. ${escapeText(snapshot?.session ?? "session unavailable")} session.</p>`,
-    `<blockquote><b>XAUUSD</b> <code>${snapshot?.price ?? "unavailable"}</code> · ${escapeText(snapshotDirection(snapshot))}<br>${escapeText(snapshot?.statusLabel ?? "Price unavailable")}<br>${escapeText(badge)}</blockquote>`,
-    `<details><summary>How to read this desk</summary><p>Price is the latest stored quote, shown to 2 decimals. When gold is shut, the desk says market closed and keeps the last real price. Signals stay research records, not orders.</p></details>`,
-    `<footer>TELES FX V3 · trading intelligence</footer>`,
+    `<h1>{e:gold} TELES FX V3</h1>`,
+    `<p>{e:welcome} Hey <b>${escapeText(ctx.firstName)}</b>. ${escapeText(String(values.session))} session.</p>`,
+    `<p>{e:gold} XAUUSD ${escapeText(String(values.price))} · ${escapeText(String(values.market_status))}</p>`,
+    `<table bordered compact><tr><th>{e:gold} Field</th><th>{e:stats} Value</th></tr><tr><td>{e:gold} Price</td><td>${escapeText(String(values.price))}</td></tr><tr><td>{e:up} Change</td><td>${escapeText(String(values.change))}</td></tr><tr><td>{e:chart_up} Day high</td><td>${escapeText(String(values.day_high))}</td></tr><tr><td>{e:chart_down} Day low</td><td>${escapeText(String(values.day_low))}</td></tr><tr><td>{e:session} Session</td><td>${escapeText(String(values.session))}</td></tr><tr><td>{e:analysis} Bias</td><td>${escapeText(String(values.tf_bias))}</td></tr></table>`,
+    `<blockquote>{e:analysis} Wait for the close, not the wick.</blockquote>`,
+    `<hr/>`,
+    `<details><summary>{e:info} How to read this desk</summary><p>Price is the latest quote, shown to 2 decimals. When gold is shut, the desk says market closed and keeps the last real price.</p></details>`,
+    `<footer>{e:time} ${escapeText(String(values.ist_time))} · TELES FX V3</footer>`,
   ].join("");
   return {
     id: "home",
     parent: null,
     html,
     buttons,
+    photo: await loadCardPhoto("live_price"),
     situation: "home",
-    values: {
-      first_name: ctx.firstName,
-      price: snapshot?.price ?? "unavailable",
-      market_status: snapshot?.statusLabel ?? "Price unavailable",
-      membership_status: badge,
-      session: snapshot?.session ?? "session unavailable",
-    },
+    values,
   };
 }
 
-function hubScreen(id: string, title: string, line: string, items: Array<{ label: string; callback: string; emoji?: string }>): DeskScreen {
-  return screen(id, `<h3>{e:menu} ${title}</h3><p>${line}</p><blockquote><b>One screen at a time</b><br>Open a row. Back returns here.</blockquote>`, hubButtons(items));
+async function signalsHub(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx, {
+    signal_count: String((await sqlOne<{ n: string }>(
+      "select count(*)::text as n from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL')",
+    ).catch(() => ({ n: "0" })))?.n ?? "0"),
+  });
+  return screen("hub.signals", fallbackHub("Signals", values), hubButtons([
+    { label: "Today", callback: "sig:today", emoji: "new_signal" },
+    { label: "Results", callback: "sig:results", emoji: "stats" },
+    { label: "Performance", callback: "sig:perf", emoji: "report" },
+    { label: "Daily summary", callback: "sig:sum", emoji: "stats" },
+    { label: "Alerts", callback: "sig:alerts", emoji: "alert" },
+  ]), await loadCardPhoto("performance"), values);
+}
+
+async function marketHub(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("hub.market", fallbackHub("Market", values), hubButtons([
+    { label: "Live price", callback: "mkt:price", emoji: "gold" },
+    { label: "Charts", callback: "mkt:charts", emoji: "chart_up" },
+    { label: "Market mood", callback: "mkt:mood", emoji: "analysis" },
+    { label: "Calendar", callback: "mkt:cal", emoji: "calendar" },
+    { label: "News", callback: "mkt:news", emoji: "news" },
+  ]), await loadCardPhoto("live_price"), values);
+}
+
+async function vipHub(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("hub.vip", fallbackHub("VIP", values), hubButtons([
+    { label: "Plans", callback: "vip:plans", emoji: "vip", style: "primary" },
+    { label: "My status", callback: "vip:status", emoji: "premium" },
+    { label: "Renew", callback: "vip:renew", emoji: "vip" },
+    { label: "Benefits", callback: "vip:benefits", emoji: "gift" },
+  ]), await loadCardPhoto("vip_member"), values);
+}
+
+async function meHub(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("hub.me", fallbackHub("Me", values), hubButtons([
+    { label: "Profile", callback: "me:profile", emoji: "profile" },
+    { label: "My stats", callback: "me:stats", emoji: "stats" },
+    { label: "Referrals", callback: "me:ref", emoji: "referral" },
+    { label: "Leaderboard", callback: "me:board", emoji: "leaderboard" },
+    { label: "Settings", callback: "me:set", emoji: "settings" },
+  ]), await loadCardPhoto("profile", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
+}
+
+function fallbackHub(title: string, values: CopyValues): string {
+  return `<h3>{e:menu} ${title}</h3><p>{e:gold} XAUUSD ${escapeText(String(values.price))} · ${escapeText(String(values.session))}</p><p>{e:stats} ${escapeText(String(values.stats_line))}</p><footer>{e:time} ${escapeText(String(values.ist_time))} · TELES FX V3</footer>`;
 }
 
 async function signalsToday(ctx: ScreenContext): Promise<DeskScreen> {
   const rows = await sql<{ public_id: string; status: string; direction: string; entry: string }>(
     "select public_id, status, direction, entry::text from signals where status in ('ACTIVE','TP1_HIT','TP2_HIT','PENDING_ENTRY','BREAK_EVEN','PENDING_APPROVAL') order by id desc limit 8",
   ).catch(() => []);
+  const values = await deskValues(ctx, { signal_count: String(rows.length) });
   if (!rows.length) {
-    return screen("signals.today", `<h3>Signals › Today</h3><p>No active signal is stored right now. The desk does not invent a setup.</p><details><summary>What happens next</summary><p>When a setup passes the gate, it appears here with entry, stop and targets.</p></details>`, [
-      [{ text: "Recent results", callback_data: "sig:results" }],
-    ], undefined, { signal_count: "0" });
+    return screen("signals.today", `<h3>{e:info} Quiet signal desk</h3><p>{e:info} No active signal is on the desk right now.</p><p>{e:stats} Last result: ${escapeText(String(values.last_result))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [
+      [iconButton("Recent results", "sig:results", "stats"), iconButton("Daily summary", "sig:sum", "report")],
+    ], await loadCardPhoto("signal_new"), values, { situation: "signals.empty" });
   }
-  const buttons = rows.map((row) => [{ text: `${row.public_id} · ${row.direction}`, callback_data: `sig:open:${row.public_id}` }]);
+  const buttons = rows.map((row) => [iconButton(`${row.public_id} · ${row.direction}`, `sig:open:${row.public_id}`, "new_signal")]);
   const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(row.direction)}</td><td>${formatPrice(Number(row.entry))}</td><td>${escapeText(row.status)}</td></tr>`).join("");
-  return screen("signals.today", `<h3>Signals › Today</h3><table bordered><tr><th>Id</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons, undefined, { signal_count: String(rows.length) });
+  return screen("signals.today", `<h3>{e:new_signal} Signals today</h3><table bordered><tr><th>Id</th><th>Side</th><th>Entry</th><th>Status</th></tr>${table}</table>`, buttons, await loadCardPhoto("signal_new"), values);
 }
 
 async function signalsResults(ctx: ScreenContext): Promise<DeskScreen> {
   const rows = await sql<{ public_id: string; status: string; outcome: string | null; pips: string | null }>(
     "select public_id, status, outcome, pips::text from signals where closed_at is not null order by closed_at desc limit 8",
   ).catch(() => []);
+  const values = await deskValues(ctx, { signal_count: String(rows.length) });
   if (!rows.length) {
-    return screen("signals.results", `<h3>Signals › Results</h3><p>No closed signal is stored yet. Win rate stays blank until a decided result exists.</p>`, []);
+    return screen("signals.results", `<h3>{e:stats} Results</h3><p>{e:info} No closed signal is on the desk yet.</p><p>{e:time} ${escapeText(String(values.next_session))}</p><p>{e:gold} Last price ${escapeText(String(values.price))}</p>`, [
+      [iconButton("Today", "sig:today", "new_signal")],
+    ], await loadCardPhoto("performance"), values);
   }
-  const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(row.outcome ?? row.status)}</td><td>${row.pips ? escapeText(row.pips) : "pips pending"}</td></tr>`).join("");
-  const buttons = rows.map((row) => [{ text: row.public_id, callback_data: `sig:open:${row.public_id}` }]);
-  return screen("signals.results", `<h3>Signals › Results</h3><table bordered><tr><th>Id</th><th>Outcome</th><th>Pips</th></tr>${table}</table>`, buttons);
+  const table = rows.map((row) => `<tr><td>${escapeText(row.public_id)}</td><td>${escapeText(shown(row.outcome ?? row.status, "closed"))}</td><td>${row.pips ? escapeText(row.pips) : "pips pending"}</td></tr>`).join("");
+  const buttons = rows.map((row) => [iconButton(row.public_id, `sig:open:${row.public_id}`, "stats")]);
+  return screen("signals.results", `<h3>{e:stats} Results</h3><table bordered><tr><th>Id</th><th>Outcome</th><th>Pips</th></tr>${table}</table>`, buttons, await loadCardPhoto("performance"), values);
 }
 
 async function performanceScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const period = ctx.period ?? "24H";
-  const stats = await verifiedStats().catch(() => null);
-  let photo: DeskScreen["photo"];
-  try {
-    photo = { buffer: await renderLiveCard("performance", { period }), filename: "performance.png" };
-  } catch {
-    photo = undefined;
-  }
-  const win = stats?.winRate === null || stats?.winRate === undefined ? "Win rate waits for decided closes" : `${stats.winRate}%`;
-  const html = `<h3>Signals › Performance · ${period}</h3><p>Decided ${stats?.decided ?? 0} · wins ${stats?.wins ?? 0} · losses ${stats?.losses ?? 0}</p><p>${win}</p><details><summary>How win rate is counted</summary><p>${escapeText(stats?.winRateDefinition ?? "Only decided closed signals count. Ambiguous candles stay out.")}</p></details>`;
-  return screen("signals.performance", html, [[
-    { text: period === "24H" ? "· 24H" : "24H", callback_data: "perf:24H" },
-    { text: period === "7D" ? "· 7D" : "7D", callback_data: "perf:7D" },
-    { text: period === "30D" ? "· 30D" : "30D", callback_data: "perf:30D" },
-  ]], photo, {
-    decided: String(stats?.decided ?? 0),
-    wins: String(stats?.wins ?? 0),
-    losses: String(stats?.losses ?? 0),
-    win_rate: win,
+  const values = await deskValues(ctx, {
     period_label: period,
+    win_rate_definition: "Only decided closed signals count. Ambiguous candles stay out.",
   });
+  return screen("signals.performance", `<h3>{e:stats} Performance · ${period}</h3><p>{e:stats} ${escapeText(String(values.stats_line))}</p>`, [[
+    iconButton(period === "24H" ? "· 24H" : "24H", "perf:24H", "stats", period === "24H" ? "primary" : undefined),
+    iconButton(period === "7D" ? "· 7D" : "7D", "perf:7D", "report", period === "7D" ? "primary" : undefined),
+    iconButton(period === "30D" ? "· 30D" : "30D", "perf:30D", "report", period === "30D" ? "primary" : undefined),
+  ]], await loadCardPhoto("performance", { period }), values);
+}
+
+async function dailySummaryScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx, {
+    summary_date: formatDeskTime(new Date(), "Asia/Kolkata"),
+    period_label: "Today",
+  });
+  return screen("signals.summary", `<h1>{e:stats} Daily summary</h1><p>{e:stats} ${escapeText(String(values.stats_line))}</p><p>{e:info} Last result: ${escapeText(String(values.last_result))}</p>`, [
+    [iconButton("Results", "sig:results", "stats"), iconButton("Performance", "sig:perf", "report")],
+  ], await loadCardPhoto("summary"), values, { situation: "summary.daily" });
 }
 
 async function alertsScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -276,25 +329,27 @@ async function alertsScreen(ctx: ScreenContext): Promise<DeskScreen> {
     "select id::text as id, direction, price::text, is_active from price_alerts where user_id = $1 order by id desc limit 8",
     [ctx.userId],
   ).catch(() => []);
+  const values = await deskValues(ctx);
   if (!alerts.length) {
-    return screen("signals.alerts", `<h3>Signals › Alerts</h3><p>No price alert is stored. Send <code>/alert above 3600</code> to add one.</p><details><summary>How alerts work</summary><p>The desk stores the level you type. It does not guess a price.</p></details>`, []);
+    return screen("signals.alerts", `<h3>{e:alert} Alerts</h3><p>{e:info} No price alert is saved yet. Send <code>/alert above 3600</code> to add one.</p><p>{e:gold} Live price ${escapeText(String(values.price))}</p><details><summary>{e:info} How alerts work</summary><p>The desk saves the level you type. It does not guess a price.</p></details>`, [], await loadCardPhoto("live_price"), values);
   }
   const table = alerts.map((alert) => `<tr><td>${escapeText(alert.direction)}</td><td>${formatPrice(Number(alert.price))}</td><td>${alert.is_active ? "active" : "done"}</td></tr>`).join("");
-  return screen("signals.alerts", `<h3>Signals › Alerts</h3><table bordered><tr><th>Side</th><th>Price</th><th>Status</th></tr>${table}</table>`, []);
+  return screen("signals.alerts", `<h3>{e:alert} Alerts</h3><table bordered><tr><th>Side</th><th>Price</th><th>Status</th></tr>${table}</table>`, [], await loadCardPhoto("live_price"), values);
 }
 
 async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   const publicId = ctx.signalId;
-  if (!publicId) return screen("signals.detail", `<h3>Signals › Detail</h3><p>That signal id is missing. Open Today and pick a stored signal.</p>`, []);
+  const values = await deskValues(ctx);
+  if (!publicId) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} That signal id is missing. Open Today and pick a signal.</p>`, [], undefined, values);
   const signal = await loadSignalByPublicId(publicId);
-  if (!signal) return screen("signals.detail", `<h3>Signals › Detail</h3><p>No stored signal matches ${escapeText(publicId)}.</p>`, []);
+  if (!signal) return screen("signals.detail", `<h3>{e:new_signal} Signal detail</h3><p>{e:info} No signal matches ${escapeText(publicId)}.</p>`, [], undefined, values);
   await sql(
     "insert into signal_views (user_id, signal_id) values ($1,$2) on conflict (user_id, signal_id) do update set viewed_at = now()",
     [ctx.userId, signal.id],
   ).catch(() => undefined);
   await rememberSignalScreen(ctx.telegramUserId, signal.public_id);
   const targets = await loadTargets(signal.id);
-  const snapshot = await loadSnapshot();
+  const snapshot = await loadSnapshotSafe();
   const settings = await loadSignalSettings().catch(() => null);
   const entry = Number(signal.entry);
   const stop = Number(signal.stop_loss);
@@ -315,27 +370,21 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     pipSize: settings?.pipSize,
   });
   const progressValues = liveProgressCopyValues(progress);
-  let photo: DeskScreen["photo"];
-  try {
-    photo = { buffer: await renderLiveCard("signal_new"), filename: "signal.png" };
-  } catch {
-    photo = undefined;
-  }
   const reward = signal.reward_risk && Number.isFinite(Number(signal.reward_risk))
     ? `${Number(signal.reward_risk).toFixed(2)} R`
     : "Reward to risk waits on these levels";
   const html = [
-    `<h3>Signals › ${escapeText(signal.public_id)}</h3>`,
+    `<h3>{e:new_signal} ${escapeText(signal.public_id)}</h3>`,
     `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${formatPrice(tp1)}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
     liveProgressFallbackHtml(progress),
-    `<details><summary>1. Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes land with the signal when the engine records them.")}</p></details>`,
-    `<details><summary>2. Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${formatPrice(tp1)}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
-    `<details><summary>3. Risk plan</summary><p>Reward to risk on these levels is ${escapeText(reward)}. Size is your decision.</p></details>`,
-    `<details><summary>4. What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stop invalidates the idea.")}</p></details>`,
-    `<footer>Updated from the live quote. Refresh edits this same screen.</footer>`,
+    `<details><summary>{e:analysis} Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes appear with the signal when the engine records them.")}</p></details>`,
+    `<details><summary>{e:chart_up} Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${formatPrice(tp1)}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
+    `<details><summary>{e:risk} Risk plan</summary><p>Reward to risk on these levels is ${escapeText(reward)}. Size is your decision.</p></details>`,
+    `<details><summary>{e:warning} What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stop invalidates the idea.")}</p></details>`,
+    `<footer>{e:time} ${escapeText(istNow())} · Updated from the live quote.</footer>`,
   ].join("");
-  const detail = screen("signals.detail", html, [[{ text: "Refresh", callback_data: `sig:refresh:${signal.public_id}` }]], photo);
-  detail.values = {
+  return screen("signals.detail", html, [[iconButton("Refresh", `sig:refresh:${signal.public_id}`, "time")]], await loadCardPhoto("signal_new"), {
+    ...values,
     signal_id: signal.public_id,
     direction: direction === "SHORT" ? "SELL" : "BUY",
     entry: formatPrice(entry),
@@ -346,46 +395,20 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     price: formatPrice(price),
     updated_at: formatDeskTime(new Date()),
     ...progressValues,
-  };
-  return detail;
-}
-
-async function priceScreen(_ctx: ScreenContext): Promise<DeskScreen> {
-  const snapshot = await loadSnapshot();
-  let photo: DeskScreen["photo"];
-  try {
-    photo = { buffer: await renderLiveCard("live_price"), filename: "price.png" };
-  } catch {
-    photo = undefined;
-  }
-  const rows = [
-    `<tr><th>Mid</th><td>${snapshot?.price ?? "unavailable"}</td></tr>`,
-    snapshot?.bid ? `<tr><th>Bid</th><td>${snapshot.bid}</td></tr>` : "",
-    snapshot?.ask ? `<tr><th>Ask</th><td>${snapshot.ask}</td></tr>` : "",
-    snapshot?.dayHigh ? `<tr><th>Day high</th><td>${snapshot.dayHigh}</td></tr>` : "",
-    snapshot?.dayLow ? `<tr><th>Day low</th><td>${snapshot.dayLow}</td></tr>` : "",
-    snapshot?.change ? `<tr><th>Change</th><td>${snapshot.change}${snapshot.changePct ? ` (${snapshot.changePct})` : ""}</td></tr>` : "",
-    `<tr><th>Session</th><td>${escapeText(snapshot?.session ?? "unavailable")}</td></tr>`,
-    `<tr><th>Updated</th><td>${escapeText(snapshot?.updatedCombined ?? "update time unavailable")}</td></tr>`,
-  ].filter(Boolean).join("");
-  const status = snapshot?.status === "market_closed"
-    ? `Market closed, last price ${snapshot.price ?? "unavailable"}`
-    : snapshot?.statusLabel ?? "Price unavailable";
-  const html = `<h3>Market › Live price</h3><p>${escapeText(status)}</p><table bordered>${rows}</table><details><summary>How to read this</summary><p>Mid is the latest real quote, shown to 2 decimals. Day high, low and change come from stored candles when the feed provides them. Closed markets keep the last real price.</p></details>`;
-  return screen("market.price", html, [[{ text: "Refresh", callback_data: "mkt:price" }, { text: "Charts", callback_data: "mkt:charts" }]], photo, {
-    price: snapshot?.price ?? "unavailable",
-    bid: snapshot?.bid ?? "updating",
-    ask: snapshot?.ask ?? "updating",
-    session: snapshot?.session ?? "session unavailable",
-    updated_at: snapshot?.updatedCombined ?? "update time unavailable",
-    market_status: status,
   });
 }
 
+async function priceScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  const html = `<h3>{e:gold} Live price</h3><p>{e:gold} ${escapeText(String(values.market_status))}</p><table bordered compact><tr><th>Field</th><th>Value</th></tr><tr><td>Mid</td><td>${escapeText(String(values.price))}</td></tr><tr><td>Bid</td><td>${escapeText(String(values.bid))}</td></tr><tr><td>Ask</td><td>${escapeText(String(values.ask))}</td></tr></table><footer>{e:time} ${escapeText(String(values.ist_time))}</footer>`;
+  return screen("market.price", html, [[iconButton("Refresh", "mkt:price", "time"), iconButton("Charts", "mkt:charts", "chart_up")]], await loadCardPhoto("live_price"), values);
+}
+
 async function chartsMenu(ctx: ScreenContext): Promise<DeskScreen> {
-  return screen("market.charts", `<h3>Market › Charts</h3><p>Pick a timeframe. The chart opens with its own tools.</p>`, [
+  const values = await deskValues(ctx);
+  return screen("market.charts", `<h3>{e:chart_up} Charts</h3><p>{e:info} Pick a timeframe. The chart opens with its own tools.</p>`, [
     tfRow([...CHART_TIMEFRAMES], ctx.timeframe),
-  ]);
+  ], await loadCardPhoto("live_price"), values);
 }
 
 const TF_LABELS: Record<string, string> = {
@@ -454,14 +477,27 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
     : `Fresh ${tfLabel} candles are on the way. The chart refreshes as soon as the feed answers.`;
   const indicatorsOn = ctx.indicators !== false;
   const levelsOn = ctx.levels !== false;
+  const values = await deskValues(ctx, {
+    timeframe: tfLabel,
+    bias,
+    support: supportText,
+    resistance: resistanceText,
+    why_view: why,
+    candle_count: String(candleCount),
+    price: shown(captionPrice, "quote pending"),
+    updated_at: shown(captionUpdated, "update time pending"),
+  });
   const html = [
     `<h3>{e:chart_up} Chart · ${escapeText(tfLabel)}</h3>`,
     `<p>{e:analysis} Bias: ${escapeText(bias)}</p>`,
     `<p>{e:chart_down} Support ${escapeText(supportText)} · {e:chart_up} Resistance ${escapeText(resistanceText)}</p>`,
     captionUpdated ? `<p>{e:gold} ${escapeText(captionPrice)} · {e:time} ${escapeText(captionUpdated)}</p>` : "",
-    `<details><summary>Why this view</summary><p>${escapeText(why)}</p></details>`,
-    `<details><summary>Risk note</summary><p>Signals are informational, not financial advice. Gold can move against you.</p></details>`,
-    `<footer>TELES FX V3 · trading intelligence · times in IST</footer>`,
+    `<table bordered compact><tr><th>{e:chart_up} Field</th><th>{e:stats} Value</th></tr><tr><td>{e:time} Timeframe</td><td>${escapeText(tfLabel)}</td></tr><tr><td>{e:gold} Last close</td><td>${escapeText(String(values.price))}</td></tr><tr><td>{e:analysis} Bias</td><td>${escapeText(bias)}</td></tr><tr><td>{e:chart_down} Support</td><td>${escapeText(supportText)}</td></tr><tr><td>{e:chart_up} Resistance</td><td>${escapeText(resistanceText)}</td></tr><tr><td>{e:session} Session</td><td>${escapeText(String(values.session))}</td></tr></table>`,
+    `<blockquote>{e:analysis} Wait for the candle to close.</blockquote>`,
+    `<hr/>`,
+    `<details><summary>{e:analysis} Trend</summary><p>Structure bias on this timeframe is ${escapeText(bias)}.</p></details>`,
+    `<details><summary>{e:chart_up} Key levels</summary><p>Support ${escapeText(supportText)}. Resistance ${escapeText(resistanceText)}.</p></details>`,
+    `<footer>{e:time} ${escapeText(String(values.ist_time))} · TELES FX V3 · times in IST</footer>`,
   ].join("");
   const built = screen("market.chart", html, [
     tfRow([...CHART_TIMEFRAMES], timeframe),
@@ -470,14 +506,7 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
       { text: levelsOn ? "Key levels on" : "Key levels off", callback_data: "cht:lvl", icon_key: "analysis", style: levelsOn ? "success" : undefined },
     ],
     [{ text: "Why this view", callback_data: "cht:why", icon_key: "info" }],
-  ], photo, {
-    timeframe: tfLabel,
-    bias,
-    support: supportText,
-    resistance: resistanceText,
-    price: captionPrice,
-    updated_at: captionUpdated,
-  });
+  ], photo, values);
   built.appendHtml = ctx.chartWhy
     ? `<blockquote>{e:info} ${escapeText(why)}</blockquote>`
     : `<details><summary>{e:info} Why this view</summary><p>${escapeText(why)}</p></details>`;
@@ -488,25 +517,39 @@ function tfRow(frames: string[], active?: string): CopyButton[] {
   return frames.filter((frame) => (CHART_TIMEFRAMES as readonly string[]).includes(frame)).map((frame) => ({
     text: frame,
     callback_data: `cht:tf:${frame}`,
-    ...(frame === active ? { style: "primary" as const, icon_key: "ok" } : {}),
+    icon_key: frame === active ? "ok" : "chart_up",
+    ...(frame === active ? { style: "primary" as const } : {}),
   }));
 }
 
 async function moodScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const model = await buildMoodScreenModel(String(ctx.telegramUserId));
-  return screen("market.mood", model.html, [[{ text: "Refresh", callback_data: "mkt:mood" }]], undefined, model.values);
+  const values = await deskValues(ctx, model.values);
+  return screen("market.mood", model.html, [[iconButton("Refresh", "mkt:mood", "time")]], await loadCardPhoto("live_price"), values);
 }
 
 async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const prefs = await loadDeskPrefs(ctx.userId);
+  const valuesBase = await deskValues(ctx);
   let week;
   try {
     week = await loadCalendarWeekView({ timeZone: prefs.timezone });
   } catch {
-    return screen("market.calendar", `<h3>Market › Calendar</h3><p>The calendar feed is quiet. No event was invented.</p>`, []);
+    return screen("market.calendar", `<h3>{e:calendar} Calendar</h3><p>{e:info} The calendar feed is quiet. No event was added by hand.</p><p>{e:time} ${escapeText(nextSessionLabel())}</p>`, [], await loadCardPhoto("live_price"), {
+      ...valuesBase,
+      range_label: "this week",
+      event_count: "0",
+      timezone_label: "IST",
+    });
   }
+  const values: CopyValues = {
+    ...valuesBase,
+    range_label: week.weekRange.replaceAll("–", " to "),
+    event_count: String(week.eventCount),
+    timezone_label: week.timezone === "Asia/Kolkata" ? "IST" : week.timezone,
+  };
   if (!week.eventCount) {
-    return screen("market.calendar", `<h3>Market › This week</h3><p>No event is listed for ${escapeText(week.weekRange)}.</p>`, []);
+    return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:info} No event is listed for ${escapeText(String(values.range_label))}.</p><p>{e:gold} Last price ${escapeText(String(values.price))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [], await loadCardPhoto("live_price"), values);
   }
   const details = week.days.map((day) => {
     const table = day.events.map((event) => {
@@ -517,127 +560,127 @@ async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
       ].filter(Boolean).join(" · ");
       return `<tr><td>${escapeText(event.timeLabel)}</td><td>${escapeText(event.impactLabel)}</td><td>${escapeText(event.currency)}</td><td>${escapeText(event.name)}${extras ? `<br>${escapeText(extras)}` : ""}</td></tr>`;
     }).join("");
-    return `<details><summary>${escapeText(day.label)}</summary><table bordered><tr><th>Time</th><th>Impact</th><th>Ccy</th><th>Event</th></tr>${table}</table></details>`;
+    return `<details><summary>{e:calendar} ${escapeText(day.label)}</summary><table bordered><tr><th>Time</th><th>Impact</th><th>Ccy</th><th>Event</th></tr>${table}</table></details>`;
   }).join("");
-  return screen("market.calendar", `<h3>Market › This week</h3><p>${escapeText(week.weekRange)} · ${escapeText(week.timezone)}</p>${details}`, []);
+  return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:time} ${escapeText(String(values.range_label))} · ${escapeText(String(values.timezone_label))}</p>${details}`, [], await loadCardPhoto("live_price"), values);
 }
 
 async function newsScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
   try {
     const items = await fetchNews(5);
-    if (!items.length) return screen("market.news", `<h3>Market › News</h3><p>No headline is stored right now.</p>`, []);
+    if (!items.length) return screen("market.news", `<h3>{e:news} News</h3><p>{e:info} No headline is listed right now.</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [], await loadCardPhoto("live_price"), values);
     const list = items.map((item) => `<li><a href="${escapeText(item.url)}">${escapeText(item.title)}</a></li>`).join("");
-    return screen("market.news", `<h3>Market › News</h3><ul>${list}</ul><details><summary>How the desk uses news</summary><p>Headlines are context. A signal still needs stored candles and the risk gate.</p></details>`, []);
+    return screen("market.news", `<h3>{e:news} News</h3><ul>${list}</ul><details><summary>{e:info} How the desk uses news</summary><p>Headlines are context. A signal still needs live candles and the risk gate.</p></details>`, [], await loadCardPhoto("live_price"), values);
   } catch {
-    return screen("market.news", `<h3>Market › News</h3><p>The news feed is quiet. No headline was invented.</p>`, []);
+    return screen("market.news", `<h3>{e:news} News</h3><p>{e:info} The news feed is quiet. No headline was added by hand.</p>`, [], await loadCardPhoto("live_price"), values);
   }
 }
 
 async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
   const settings = await loadCommercialSettings();
-  const membership = await currentMembership(ctx.userId);
+  const values = await deskValues(ctx);
   if (!planConfigured(settings)) {
-    return screen(id, `<h3>VIP › Plans</h3><p>No subscription price is configured yet. The desk will not invent a Stars price.</p>`, []);
+    return screen(id, `<h3>{e:vip} VIP plans</h3><p>{e:info} No subscription price is configured yet. Plan prices appear here once they are configured.</p>`, [[{ ...iconButton("See benefits", "vip:benefits", "gift") }]], await loadCardPhoto("vip_member"), {
+      ...values,
+      plan_rows: "Plan prices are shown in Stars on this screen.",
+      plan_name: "VIP",
+      stars_price: "price pending",
+      plan_days: "length pending",
+    });
   }
-  const table = settings.plans.map((plan) => `<tr><td>${escapeText(displayPlanName(plan.name))}</td><td>${plan.starsPrice} Stars</td><td>${plan.durationDays ?? "open"} days</td></tr>`).join("");
-  const buttons = settings.plans.map((plan) => [{ text: `Buy ${displayPlanName(plan.name)}`, callback_data: `mem:pay:${plan.code}`, style: "primary" as const }]);
-  return screen(id, `<h3>VIP › ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>Status: <b>${membershipIsActive(membership) ? "VIP active" : "Free desk"}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, undefined, {
-    membership_status: membershipIsActive(membership) ? "VIP active" : "Free desk",
-    plan_rows: settings.plans.map((plan) => `${displayPlanName(plan.name)}: ${plan.starsPrice} Stars`).join(" · "),
-    plan_name: displayPlanName(settings.plans[0]?.name ?? "VIP"),
-    stars_price: String(settings.plans[0]?.starsPrice ?? "coming soon"),
-    plan_days: String(settings.plans[0]?.durationDays ?? 30),
+  const plans = settings.plans.map((plan) => ({ ...plan, name: displayPlanName(plan.name) }));
+  const table = plans.map((plan) => `<tr><td>${escapeText(plan.name)}</td><td>${plan.starsPrice} Stars</td><td>${plan.durationDays ?? "open"} days</td></tr>`).join("");
+  const buttons = plans.map((plan) => [iconButton(`Buy ${plan.name}`, `mem:pay:${plan.code}`, "vip", "primary")]);
+  return screen(id, `<h3>{e:vip} ${id === "vip.renew" ? "Renew" : "Plans"}</h3><p>{e:premium} Status: <b>${escapeText(String(values.membership_status))}</b></p><table bordered><tr><th>Plan</th><th>Price</th><th>Length</th></tr>${table}</table>`, buttons, await loadCardPhoto("vip_member"), {
+    ...values,
+    plan_rows: plans.map((plan) => `${plan.name}: ${plan.starsPrice} Stars`).join(" · "),
+    plan_name: plans[0]?.name ?? "VIP",
+    stars_price: String(plans[0]?.starsPrice ?? "price pending"),
+    plan_days: String(plans[0]?.durationDays ?? "open"),
   });
 }
 
 async function vipStatus(ctx: ScreenContext): Promise<DeskScreen> {
   const membership = await currentMembership(ctx.userId);
   const prefs = await loadDeskPrefs(ctx.userId);
+  const values = await deskValues(ctx);
   if (!membershipIsActive(membership)) {
-    const inactive = screen("vip.status", `<h3>VIP › Status</h3><p>VIP is not active on this account.</p>`, [[{ text: "See plans", callback_data: "vip:plans" }]]);
-    inactive.values = { membership_status: "Free desk", expires_at: "No active VIP yet", auto_renew: "Off" };
-    return inactive;
+    return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:info} VIP is not active on this account.</p><p>{e:gold} Free desk still shows the live quote ${escapeText(String(values.price))}.</p>`, [[iconButton("See plans", "vip:plans", "vip", "primary")]], await loadCardPhoto("vip_member"), {
+      ...values,
+      expires_at: "no active expiry",
+      auto_renew: "off",
+    });
   }
-  const until = membership?.expires_at ? formatDeskTime(membership.expires_at, prefs.timezone) : "open";
-  const active = screen("vip.status", `<h3>VIP › Status</h3><p>VIP is active until <b>${escapeText(until)}</b>.</p>`, [[{ text: "Renew", callback_data: "vip:renew" }]]);
-  const renew = (membership as { auto_renew?: boolean | null } | null)?.auto_renew;
-  active.values = { membership_status: "VIP active", expires_at: until, auto_renew: renew === false ? "Off" : "On" };
-  return active;
+  const until = membership?.expires_at ? formatDeskTime(membership.expires_at, prefs.timezone) : "open membership";
+  return screen("vip.status", `<h3>{e:vip} VIP status</h3><p>{e:ok} VIP is active until <b>${escapeText(until)}</b>.</p>`, [[iconButton("Renew", "vip:renew", "vip", "primary")]], await loadCardPhoto("vip_member"), {
+    ...values,
+    expires_at: until,
+    auto_renew: (membership as { auto_renew?: boolean | null } | null)?.auto_renew === false ? "Off" : "On",
+  });
 }
 
-function vipBenefits(): DeskScreen {
-  return screen("vip.benefits", `<h3>VIP › Benefits</h3><ul><li>Signal channel access while membership is active</li><li>The same desk screens, with VIP status on Home</li><li>Referral rewards follow the published commission rule</li></ul><details><summary>What VIP does not do</summary><p>VIP does not change a signal outcome and does not promise profit.</p></details>`, []);
+async function vipBenefits(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("vip.benefits", `<h3>{e:gift} VIP benefits</h3><ul><li>{e:vip} Signal channel access while membership is active</li><li>{e:gold} The same desk screens, with VIP status on Home</li><li>{e:referral} Referral rewards follow the published commission rule</li></ul><details><summary>{e:risk} What VIP does not do</summary><p>VIP does not change a signal outcome and does not promise profit.</p></details>`, [], await loadCardPhoto("vip_member"), values);
 }
 
 async function profileScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  let photo: DeskScreen["photo"];
-  try {
-    photo = { buffer: await renderLiveCard("profile", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), filename: "profile.png" };
-  } catch {
-    photo = undefined;
-  }
-  return screen("me.profile", `<h3>Me › Profile</h3><p>${escapeText(ctx.firstName)}</p><details><summary>What this card uses</summary><p>Name, referrals and lessons come from stored rows only.</p></details>`, [[{ text: "My stats", callback_data: "me:stats" }]], photo);
+  const values = await deskValues(ctx);
+  return screen("me.profile", `<h3>{e:profile} Profile</h3><p>{e:welcome} ${escapeText(ctx.firstName)}</p><details><summary>{e:info} What this card uses</summary><p>Name, referrals and lessons come from your desk activity.</p></details>`, [[iconButton("My stats", "me:stats", "stats")]], await loadCardPhoto("profile", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
 }
 
 async function statsScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const prefs = await loadDeskPrefs(ctx.userId);
   const stats = await loadPersonalStats(ctx.userId, prefs.timezone);
-  const values = personalStatsCopyValues(stats);
-  return screen("me.stats", personalStatsFallbackHtml(stats), [[{ text: "Profile card", callback_data: "me:profile" }]], undefined, {
-    ...values,
-    viewed_count: values.signals_seen,
-    streak_count: values.personal_wins,
+  const personal = personalStatsCopyValues(stats);
+  const values = await deskValues(ctx, {
+    ...personal,
+    viewed_count: personal.signals_seen,
+    streak_count: personal.personal_wins,
   });
+  return screen("me.stats", personalStatsFallbackHtml(stats), [[iconButton("Profile card", "me:profile", "profile")]], await loadCardPhoto("profile", { userId: ctx.userId, name: ctx.firstName, telegramUserId: ctx.telegramUserId }), values);
 }
 
 async function referralsScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const dash = await referralDashboard(ctx.userId);
   const code = dash.code ?? referralCodeFor(ctx.telegramUserId);
   const link = referralDeepLink(env("TELEGRAM_BOT_USERNAME") || "TelesFxV3bot", code);
-  const html = `<h3>Me › Referrals</h3><table bordered><tr><th>Joins</th><td>${dash.joins}</td></tr><tr><th>Paid</th><td>${dash.paidConversions}</td></tr><tr><th>Available</th><td>${dash.balances.available ?? dash.balances.released ?? "0"}</td></tr></table><p><code>${escapeText(link)}</code></p>`;
-  const referrals = screen("me.referrals", html, [
-    [{ text: "Copy link", copy_text: link }],
-    [{ text: "Request payout", callback_data: "ref:payout" }],
-  ]);
-  referrals.values = {
-    referral_count: String(dash.joins ?? 0),
-    qualified_count: String(dash.paidConversions ?? 0),
+  const values = await deskValues(ctx, {
+    referral_count: String(dash.joins),
+    qualified_count: String(dash.paidConversions),
+    commission_available: String(dash.balances.available ?? dash.balances.released ?? "0"),
     referral_link: link,
-    commission_available: `${dash.balances.available ?? dash.balances.released ?? "0"} Stars`,
-  };
-  return referrals;
+  });
+  const html = `<h3>{e:referral} Referrals</h3><table bordered><tr><th>Joins</th><td>${dash.joins}</td></tr><tr><th>Paid</th><td>${dash.paidConversions}</td></tr><tr><th>Available</th><td>${dash.balances.available ?? dash.balances.released ?? "0"}</td></tr></table><p><code>${escapeText(link)}</code></p>`;
+  return screen("me.referrals", html, [
+    [{ text: "🔗 Copy link", copy_text: link, icon_key: "website" }],
+    [iconButton("Request payout", "ref:payout", "money", "primary")],
+  ], undefined, values);
 }
 
 async function boardScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  let photo: DeskScreen["photo"];
-  try {
-    photo = { buffer: await renderLiveCard("leaderboard"), filename: "leaderboard.png" };
-  } catch {
-    photo = undefined;
-  }
-  const stats = await verifiedStats().catch(() => null);
-  const board = screen("me.board", `<h3>Me › Leaderboard</h3><p>Decided closes: ${stats?.decided ?? 0}. The board fills as signals close.</p>`, [], photo);
-  board.values = { decided: String(stats?.decided ?? 0) };
-  return board;
+  const values = await deskValues(ctx);
+  return screen("me.board", `<h3>{e:leaderboard} Leaderboard</h3><p>{e:stats} ${escapeText(String(values.stats_line))}</p>`, [], await loadCardPhoto("leaderboard"), values);
 }
 
 function settingsScreen(): DeskScreen {
-  return screen("me.settings", `<h3>Me › Settings</h3><p>Language, notifications and timezone.</p>`, hubButtons([
-    { label: "Language", callback: "set:lang" },
-    { label: "Notifications", callback: "set:notify" },
-    { label: "Timezone", callback: "set:tz" },
+  return screen("me.settings", `<h3>{e:settings} Settings</h3><p>{e:info} Language, notifications and timezone.</p>`, hubButtons([
+    { label: "Language", callback: "set:lang", emoji: "language" },
+    { label: "Notifications", callback: "set:notify", emoji: "alert" },
+    { label: "Timezone", callback: "set:tz", emoji: "time" },
   ]));
 }
 
 const LANGUAGE_NAMES: Record<string, string> = { en: "English", ar: "العربية", hi: "हिन्दी", ur: "اردو" };
 
 function languageScreen(ctx: ScreenContext): DeskScreen {
-  const language = screen("settings.language", `<h3>Me › Settings › Language</h3><p>Current: <b>${escapeText(ctx.locale)}</b></p>`, [[
-    { text: "English", callback_data: "lang:en" },
-    { text: "العربية", callback_data: "lang:ar" },
+  const language = screen("settings.language", `<h3>{e:language} Language</h3><p>{e:info} Current: <b>${escapeText(ctx.locale)}</b></p>`, [[
+    iconButton("English", "lang:en", "language"),
+    iconButton("العربية", "lang:ar", "language"),
   ], [
-    { text: "हिन्दी", callback_data: "lang:hi" },
-    { text: "اردو", callback_data: "lang:ur" },
+    iconButton("हिन्दी", "lang:hi", "language"),
+    iconButton("اردو", "lang:ur", "language"),
   ]]);
   language.values = { language_name: LANGUAGE_NAMES[ctx.locale] ?? ctx.locale };
   return language;
@@ -650,25 +693,27 @@ async function notifyScreen(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function timezoneScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const prefs = await loadDeskPrefs(ctx.userId);
-  const tz = screen("settings.timezone", `<h3>Me › Settings › Timezone</h3><p>Current: <b>${escapeText(prefs.timezone)}</b></p>`, [[
-    { text: "IST", callback_data: "tz:Asia/Kolkata" },
-    { text: "UTC", callback_data: "tz:UTC" },
-    { text: "London", callback_data: "tz:Europe/London" },
+  const tz = screen("settings.timezone", `<h3>{e:time} Timezone</h3><p>{e:info} Current: <b>${escapeText(prefs.timezone)}</b></p>`, [[
+    iconButton("IST", "tz:Asia/Kolkata", "time", "primary"),
+    iconButton("UTC", "tz:UTC", "time"),
+    iconButton("London", "tz:Europe/London", "time"),
   ]]);
   tz.values = { timezone: prefs.timezone === "Asia/Kolkata" ? "IST (Asia/Kolkata)" : prefs.timezone };
   return tz;
 }
 
-function academyScreen(): DeskScreen {
-  return screen("academy", `<h3>Academy</h3><p>Short lessons on how this desk treats a signal.</p>`, [
-    [{ text: "How a signal is read", callback_data: "aca:lesson:1" }],
-  ]);
+async function academyScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("academy", `<h3>{e:academy} Academy</h3><p>{e:info} Short lessons on how this desk treats a signal.</p>`, [
+    [iconButton("How a signal is read", "aca:lesson:1", "academy", "primary")],
+  ], await loadCardPhoto("character"), values);
 }
 
-function lessonScreen(ctx: ScreenContext): DeskScreen {
-  return screen("academy.lesson", `<h3>Academy › Lesson ${escapeText(ctx.lesson ?? "1")}</h3><p>A signal is a research record, not an order.</p><details><summary>Entry, stop, target</summary><p>Those three levels come from stored candles. If one candle touches both stop and target, the outcome stays ambiguous.</p></details><details><summary>Win rate</summary><p>Win rate uses only decided closed signals.</p></details>`, [
-    [{ text: "Mark done", callback_data: "academy:done" }],
-  ]);
+async function lessonScreen(ctx: ScreenContext): Promise<DeskScreen> {
+  const values = await deskValues(ctx);
+  return screen("academy.lesson", `<h3>{e:academy} Lesson ${escapeText(ctx.lesson ?? "1")}</h3><p>{e:info} A signal is a research record, not an order.</p><details><summary>{e:chart_up} Entry, stop, target</summary><p>Those three levels come from live candles. If one candle touches both stop and target, the outcome stays ambiguous.</p></details><details><summary>{e:stats} Win rate</summary><p>Win rate uses only decided closed signals.</p></details>`, [
+    [iconButton("Mark done", "academy:done", "ok", "success")],
+  ], await loadCardPhoto("character"), values);
 }
 
 async function supportScreen(ctx: ScreenContext): Promise<DeskScreen> {
@@ -676,14 +721,15 @@ async function supportScreen(ctx: ScreenContext): Promise<DeskScreen> {
     "insert into support_threads (user_id, topic) values ($1, 'general') returning id::text as id",
     [ctx.userId],
   ).catch(() => null);
-  return screen("support", `<h3>Support</h3><p>Ticket ${escapeText(thread?.id ?? "pending")} is open. Send the detail in this chat.</p><details><summary>Payments</summary><p>Stars purchases are handled in Telegram. Use /paysupport for the payment note.</p></details>`, []);
+  const values = await deskValues(ctx, { ticket_id: shown(thread?.id, "ticket pending") });
+  return screen("support", `<h3>{e:support} Support</h3><p>{e:support} Ticket ${escapeText(String(values.ticket_id))} is open. Send the detail in this chat.</p><details><summary>{e:money} Payments</summary><p>Stars purchases are handled in Telegram. Use /paysupport for the payment note.</p></details>`, [], await loadCardPhoto("character"), values);
 }
 
 async function ownerLinkScreen(ctx: ScreenContext): Promise<DeskScreen> {
   if (!ctx.owner && !(await isOwnerAsync(ctx.telegramUserId))) {
-    return screen("home", `<h3>{e:lock} Owner panel</h3><p>This panel is limited to the owner.</p>`, homeFallbackButtons());
+    return screen("home", `<h3>{e:lock} Owner panel</h3><p>{e:info} This panel is limited to the owner.</p>`, homeFallbackButtons());
   }
-  return screen("owner", `<h3>{e:settings} Owner panel</h3><p>Open <code>/panel</code> for stats, signals, broadcast, settings and users. The Home button on this desk also opens that panel.</p>`, [[{ text: "Open panel", callback_data: "own:home" }]]);
+  return screen("owner", `<h3>{e:settings} Owner panel</h3><p>{e:info} Open <code>/panel</code> for stats, signals, broadcast, settings and users.</p>`, [[iconButton("Open panel", "own:home", "settings", "primary")]]);
 }
 
 function chunk<T>(items: T[], size: number): T[][] {

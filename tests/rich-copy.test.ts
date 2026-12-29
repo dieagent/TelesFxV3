@@ -39,6 +39,24 @@ describe("rich copy library", () => {
     expect(bySituation.has("signal.tp2_hit")).toBe(true);
     expect(bySituation.has("signal.tp3_hit")).toBe(true);
     expect(bySituation.has("vip.plans")).toBe(true);
+    const premium = ["home", "hub.signals", "hub.market", "hub.vip", "hub.me", "academy", "support", "summary.daily", "market.price", "market.chart", "market.calendar", "market.mood", "vip.plans", "me.stats"];
+    for (const situation of premium) {
+      const rows = file.variants.filter((row) => row.situation === situation);
+      expect(rows.length, situation).toBe(12);
+      for (const row of rows) {
+        expect(row.body, `${situation} ${row.variant_id}`).toContain("{ist_time}");
+        expect(row.body).toContain("<table");
+        expect(row.body).toContain("<details>");
+        expect(row.body).toContain("<blockquote>");
+        expect(row.body).toContain("<hr/>");
+        expect(row.body).toContain("<footer>");
+        expect(row.body.toLowerCase()).not.toContain("not stored");
+        expect(row.body.toLowerCase()).not.toContain("stored");
+        expect(row.body.toLowerCase()).not.toContain("invented");
+        expect(row.body).not.toContain("TEST default");
+        expect(row.body).not.toMatch(/Signals \{signal_count\} · wins \{wins\} · losses \{losses\}/);
+      }
+    }
   });
 
   it("uses big headings only on highlight situations", () => {
