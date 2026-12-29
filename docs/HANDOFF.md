@@ -14,7 +14,7 @@ _Last updated: 29 Dec 2026, 8:20 PM IST · `main` at `43a0065` plus this commit_
 |---|---|
 | Code | TypeScript, Next.js 16 API routes, React 19 |
 | Telegram | grammY 1.48.1 (Bot API 10.5), webhook mode |
-| Hosting | Vercel project `teles-fx-v3`, team `teles-ads`. Deploy with the Vercel CLI or the Vercel API; there is no git integration. |
+| Hosting | Vercel project `teles-fx-v3`, team `teles-ads`. The GitHub repo is connected: a push to `main` goes live, other branches only get a preview build. |
 | Live | https://teles-fx-v3.vercel.app — webhook at `/api/telegram/webhook`, health at `/api/health` |
 | DB | Supabase Postgres project `teles-fx-v3` (ref `bsqnzpuirspavrtfregv`); migrations live in `supabase/migrations/` (all applied up to `20261229010000`) |
 | Scheduler | Supabase pg_cron job `teles-fx-market-tick` calls `/api/jobs/tick` every minute |
@@ -50,6 +50,7 @@ _Last updated: 29 Dec 2026, 8:20 PM IST · `main` at `43a0065` plus this commit_
 
 ## 4. Current business state
 - VIP costs **1 Star / 30 days (TEST)**. Referral is 10% (but see bug 6.4: the leaderboard card shows 25%/10%). Minimum payout is 1 Star. **The owner still has to give real prices.**
+- Premium emoji in channel posts: `/channelemoji test` (owner, private chat) sends one test post to the channel; `/channelemoji on` or `off` switches forwarding from the owner's chat. Default is off.
 - Signal publication is **OFF / manual**. The owner panel Home has a ▶️ Start / ⏸ Pause automation toggle.
 
 ## 5. What exists (on `main`)
