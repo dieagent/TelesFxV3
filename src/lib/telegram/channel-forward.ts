@@ -38,7 +38,12 @@ async function relayChatId(): Promise<number | null> {
  * should post directly. Throws when the forward itself is uncertain (a timeout), because a
  * second attempt could post twice.
  */
-export async function forwardToChannel(bot: Bot, channelId: number, blocks: RichBlock[]): Promise<number | null> {
+export async function forwardToChannel(
+  bot: Bot,
+  channelId: number,
+  blocks: RichBlock[],
+  onSent?: (sent: unknown) => void,
+): Promise<number | null> {
   const relay = await relayChatId();
   if (!relay) return null;
   let copyId: number;
@@ -47,22 +52,23 @@ export async function forwardToChannel(bot: Bot, channelId: number, blocks: Rich
     copyId = copy.message_id;
     if (countCustomEmoji(copy) === 0) {
       await removeCopy(bot, relay, copyId);
-      await enqueueOwnerLog("errors", "Channel post: Telegram kept no premium emoji in the private copy, so it was posted directly.");
+      await enqueueOwnerLog("errors", "Channel post: Telegram kept no premium emoji in the private copy, so the forward was skipped.");
       return null;
     }
   } catch (error) {
-    await enqueueOwnerLog("errors", `Channel post: private copy failed, posted directly. ${safeErrorMessage(error)}`);
+    await enqueueOwnerLog("errors", `Channel post: private copy failed, forward skipped. ${safeErrorMessage(error)}`);
     return null;
   }
   try {
     const sent = await bot.api.forwardMessage(channelId, relay, copyId);
+    onSent?.(sent);
     if (countCustomEmoji(sent) === 0) {
       await enqueueOwnerLog("errors", `Channel post ${sent.message_id}: the forward came back without premium emoji.`);
     }
     return sent.message_id;
   } catch (error) {
     if (!(error instanceof GrammyError)) throw error;
-    await enqueueOwnerLog("errors", `Channel post: forward refused, posted directly. ${safeErrorMessage(error)}`);
+    await enqueueOwnerLog("errors", `Channel post: forward refused. ${safeErrorMessage(error)}`);
     return null;
   } finally {
     await removeCopy(bot, relay, copyId);

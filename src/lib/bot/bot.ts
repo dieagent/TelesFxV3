@@ -30,6 +30,7 @@ import { verifiedStats } from "@/lib/signals/stats";
 import { botTransport } from "@/lib/telegram/transport";
 import { registerMembershipHandlers } from "@/lib/bot/membership";
 import { registerEmojiHandlers } from "@/lib/emoji/commands";
+import { registerChannelEmojiCommand } from "@/lib/telegram/channel-emoji-command";
 import { cachedBotToken, resolveBotToken } from "@/lib/telegram/token";
 import { consumeOwnerPanelText, registerOwnerPanel } from "@/owner-panel";
 import { registerNotificationSettings } from "@/notifications";
@@ -107,6 +108,7 @@ export function getBot(): Bot {
   });
   registerMembershipHandlers(bot);
   registerEmojiHandlers(bot);
+  registerChannelEmojiCommand(bot);
   registerOwnerPanel(bot);
   registerNotificationSettings(bot);
   bot.on("purchased_paid_media", async () => {
