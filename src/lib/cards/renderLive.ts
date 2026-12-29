@@ -13,7 +13,7 @@ export async function renderLiveCard(
     let template: Record<string, unknown> | undefined;
     try {
       template = (await loadTemplate(kind, context.draft ?? false)) as unknown as Record<string, unknown>;
-      if (!template.id) template = undefined;
+      if (!template.id && !template.kind) template = undefined;
     } catch {
       template = undefined;
     }

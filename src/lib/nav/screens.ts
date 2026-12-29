@@ -38,6 +38,7 @@ import {
   snapshotValues,
   styledNav,
 } from "@/lib/nav/premium";
+import { academyLessonSlug, loadDeskPage, supportSlug } from "@/lib/academy/pages";
 
 export type ScreenContext = {
   userId: string;
@@ -116,6 +117,7 @@ async function buildScreenInner(id: string, ctx: ScreenContext): Promise<DeskScr
   if (id === "academy") return academyScreen(ctx);
   if (id === "academy.lesson") return lessonScreen(ctx);
   if (id === "support") return supportScreen(ctx);
+  if (id.startsWith("support.")) return supportPageScreen(ctx, id.slice("support.".length));
   if (id.startsWith("owner") || id === "owner") return ownerLinkScreen(ctx);
   return screen("home", friendlyError(id), homeFallbackButtons());
 }
@@ -703,26 +705,55 @@ async function timezoneScreen(ctx: ScreenContext): Promise<DeskScreen> {
 }
 
 async function academyScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const values = await deskValues(ctx);
-  return screen("academy", `<h3>{e:academy} Academy</h3><p>{e:info} Short lessons on how this desk treats a signal.</p>`, [
-    [iconButton("How a signal is read", "aca:lesson:1", "academy", "primary")],
-  ], await loadCardPhoto("character"), values);
+  const values = await deskValues(ctx, { page_lead: "Gold basics, signals, risk, sessions, glossary, and FAQ.", page_body: "Open a lesson. These pages are education, not financial advice." });
+  return screen("academy", `<h3>{e:academy} Academy</h3><p>{e:info} Gold basics, signals, risk, sessions, glossary, and FAQ.</p><details><summary>{e:risk} Risk note</summary><p>These pages are education, not financial advice. Gold can move against you.</p></details>`, hubButtons([
+    { label: "Gold basics", callback: "aca:lesson:gold", emoji: "gold" },
+    { label: "Read signals", callback: "aca:lesson:signals", emoji: "new_signal" },
+    { label: "Risk", callback: "aca:lesson:risk", emoji: "risk" },
+    { label: "Sessions", callback: "aca:lesson:sessions", emoji: "calendar" },
+    { label: "Glossary", callback: "aca:lesson:glossary", emoji: "info" },
+    { label: "FAQ", callback: "aca:lesson:faq", emoji: "academy" },
+  ]), await loadCardPhoto("character"), values);
 }
 
 async function lessonScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const values = await deskValues(ctx);
-  return screen("academy.lesson", `<h3>{e:academy} Lesson ${escapeText(ctx.lesson ?? "1")}</h3><p>{e:info} A signal is a research record, not an order.</p><details><summary>{e:chart_up} Entry, stop, target</summary><p>Those three levels come from live candles. If one candle touches both stop and target, the outcome stays ambiguous.</p></details><details><summary>{e:stats} Win rate</summary><p>Win rate uses only decided closed signals.</p></details>`, [
+  const slug = academyLessonSlug(ctx.lesson);
+  const page = await loadDeskPage("academy", slug);
+  const values = await deskValues(ctx, { page_lead: page.lead, page_body: page.body_html, lesson_number: slug });
+  return screen("academy.lesson", `<h3>{e:academy} ${escapeText(page.title)}</h3><p>${escapeText(page.lead)}</p>${page.body_html}`, [
     [iconButton("Mark done", "academy:done", "ok", "success")],
-  ], await loadCardPhoto("character"), values);
+  ], await loadCardPhoto("character"), values, { situation: `academy.${slug}` });
 }
 
 async function supportScreen(ctx: ScreenContext): Promise<DeskScreen> {
-  const thread = await sqlOne<{ id: string }>(
-    "insert into support_threads (user_id, topic) values ($1, 'general') returning id::text as id",
-    [ctx.userId],
-  ).catch(() => null);
-  const values = await deskValues(ctx, { ticket_id: shown(thread?.id, "ticket pending") });
-  return screen("support", `<h3>{e:support} Support</h3><p>{e:support} Ticket ${escapeText(String(values.ticket_id))} is open. Send the detail in this chat.</p><details><summary>{e:money} Payments</summary><p>Stars purchases are handled in Telegram. Use /paysupport for the payment note.</p></details>`, [], await loadCardPhoto("character"), values);
+  const values = await deskValues(ctx, { page_lead: "Contact, Stars payments, refunds, terms, and how VIP works.", page_body: "Open a topic. Never share passwords, login codes, or wallet seed phrases." });
+  return screen("support", `<h3>{e:support} Support</h3><p>{e:info} Contact, Stars payments, refunds, terms, and how VIP works.</p><details><summary>{e:lock} Stay safe</summary><p>Never share passwords, login codes, or wallet seed phrases.</p></details>`, hubButtons([
+    { label: "Contact", callback: "sup:contact", emoji: "support" },
+    { label: "Stars help", callback: "sup:stars", emoji: "money" },
+    { label: "Refunds", callback: "sup:refund", emoji: "money" },
+    { label: "Terms", callback: "sup:terms", emoji: "shield" },
+    { label: "How VIP works", callback: "sup:vip", emoji: "vip" },
+  ]), await loadCardPhoto("character"), values);
+}
+
+async function supportPageScreen(ctx: ScreenContext, rawSlug: string): Promise<DeskScreen> {
+  const slug = supportSlug(rawSlug);
+  const page = await loadDeskPage("support", slug);
+  const values = await deskValues(ctx, { page_lead: page.lead, page_body: page.body_html });
+  const buttons = slug === "contact"
+    ? [[iconButton("Open ticket", "sup:ticket", "support", "primary")]]
+    : slug === "vip"
+      ? [[iconButton("VIP hub", "hub:vip", "vip", "primary")]]
+      : [];
+  return {
+    id: `support.${slug}`,
+    parent: "support",
+    html: `<h3>{e:support} ${escapeText(page.title)}</h3><p>${escapeText(page.lead)}</p>${page.body_html}`,
+    buttons: [...buttons, styledNav("support")],
+    photo: await loadCardPhoto("character"),
+    values,
+    situation: `support.${slug}`,
+  };
 }
 
 async function ownerLinkScreen(ctx: ScreenContext): Promise<DeskScreen> {

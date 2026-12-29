@@ -640,10 +640,30 @@ function register(bot: Bot) {
   });
 
   bot.command("cardpreview", async (ctx) => {
-    if (!await isOwnerAsync(ctx.from?.id)) return;
+    if (!await isOwnerAsync(ctx.from?.id) || !ctx.chat?.id) return;
     const kind = ctx.message?.text?.split(/\s+/)[1] ?? "price";
-    const png = await renderLiveCard(kind, { draft: true, userId: (await userFromCtx(ctx)).id, name: ctx.from?.first_name ?? "Owner", telegramUserId: ctx.from?.id });
-    await ctx.replyWithPhoto(new InputFile(png, `${kind}-preview.png`), { caption: `Preview for ${kind}. Not saved until /cardsave ${kind}.` });
+    const user = await userFromCtx(ctx);
+    const context = { draft: true, userId: user.id, name: ctx.from?.first_name ?? "Owner", telegramUserId: ctx.from?.id };
+    if (kind === "all") {
+      const { V5_KINDS } = await import("@/lib/cards/v5-data");
+      for (const cardKind of V5_KINDS) {
+        const png = await renderLiveCard(cardKind, context);
+        await sendRichDesk(bot, ctx.chat.id, {
+          situation: "admin.card_preview",
+          fallbackHtml: `<h3>{e:chart_up} ${cardKind}</h3><p>Owner preview. Drafts stay unpublished until /cardsave ${cardKind}.</p>`,
+          photo: { buffer: png, filename: `${cardKind}-preview.png` },
+          buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
+        });
+      }
+      return;
+    }
+    const png = await renderLiveCard(kind, context);
+    await sendRichDesk(bot, ctx.chat.id, {
+      situation: "admin.card_preview",
+      fallbackHtml: `<h3>{e:chart_up} Preview for ${kind}</h3><p>Not saved until /cardsave ${kind}.</p>`,
+      photo: { buffer: png, filename: `${kind}-preview.png` },
+      buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
+    });
   });
 
   bot.command("cardedit", async (ctx) => {
