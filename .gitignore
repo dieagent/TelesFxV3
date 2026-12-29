@@ -10,3 +10,6 @@ coverage
 .DS_Store
 dist
 out
+
+# Supabase CLI scratch metadata
+supabase/.temp/

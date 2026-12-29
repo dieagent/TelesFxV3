@@ -302,6 +302,9 @@ function collectRows(table: Extract<Node, { kind: "el" }>): unknown[] {
   const visit = (node: Node) => {
     if (node.kind !== "el") return;
     if (node.tag === "tr") {
+      const childCells = node.children.filter((child): child is Extract<Node, { kind: "el" }> => child.kind === "el" && (child.tag === "td" || child.tag === "th"));
+      const labels = childCells.map(cell=>plainFrom(cell.children).replace(/\{e:[a-z0-9_]+\}/g, "").trim().toLowerCase());
+      if (childCells.length === 2 && childCells.every(cell=>cell.tag === "th") && labels[0] === "field" && labels[1] === "value") return;
       const cells = node.children
         .filter((child): child is Extract<Node, { kind: "el" }> => child.kind === "el" && (child.tag === "td" || child.tag === "th"))
         .map((cell) => ({

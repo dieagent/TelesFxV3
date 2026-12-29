@@ -140,11 +140,13 @@ export async function publishSignalUpdate(
       const { renderLiveCard } = await import("@/lib/cards/renderLive");
       const { refreshOwnerIds } = await import("@/lib/owner-ids");
       const { getBotAsync } = await import("@/lib/bot/bot");
-      const { InputFile } = await import("grammy");
+      const { sendRichDesk } = await import("@/copy/sendRich");
+      const { protectChatMessage } = await import("@/lib/nav/present");
       const png = await renderLiveCard(status === "STOP_LOSS_HIT" ? "signal_sl" : "signal_tp", { signalId: signal.public_id });
       const bot = await getBotAsync();
       for (const owner of await refreshOwnerIds()) {
-        await bot.api.sendPhoto(owner, new InputFile(png, `${signal.public_id}-${status}.png`), { caption: html, parse_mode: "HTML" });
+        const messageId=await sendRichDesk(bot,owner,{situation:"owner.signal_result_preview",fallbackHtml:html,photo:{buffer:png,filename:`${signal.public_id}-${status}.png`}});
+        if(messageId)await protectChatMessage(owner,messageId);
       }
     } catch {
       // Owner card delivery must not block the stored signal update.

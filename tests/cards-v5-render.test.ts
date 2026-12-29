@@ -13,8 +13,8 @@ describe("v5 satori cards", () => {
       expect(leaks, kind).toEqual([]);
       const png = await renderV5Card(kind, { sample: true });
       const size = pngSize(png);
-      const ratio = catalog.ratios[catalog.cards.find((item) => item.id === kind)!.ratio];
-      expect(size).toEqual({ width: ratio.width, height: ratio.height });
+      expect(size).toEqual({ width: built.width, height: built.height });
+      expect(size.width).toBe(catalog.ratios[catalog.cards.find((item) => item.id === kind)!.ratio].width);
       expect(png.byteLength).toBeGreaterThan(20_000);
     }
   }, 60_000);

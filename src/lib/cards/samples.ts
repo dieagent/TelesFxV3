@@ -44,7 +44,7 @@ export const sampleCalendar: CalendarCardData = {
   monthIndex: 11,
   highlightDay: 28,
   session: "New York",
-  events: [{ time: "14:45 UTC", title: "Sample calendar row", importance: "high" }],
+  events: [{ time: "20:15 IST", title: "Sample calendar row", importance: "high" }],
 };
 
 export const sampleAnnouncement: AnnouncementCardData = {

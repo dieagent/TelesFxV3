@@ -22,24 +22,30 @@ export async function renderCandleChart(input: {
   levels?: ChartLevels;
   indicators?: boolean;
   generatedAt?: string;
+  currentPrice?: number | null;
+  timeZone?: string;
 }): Promise<Buffer> {
-  const candles = input.candles.filter((candle) => Number.isFinite(candle.close));
+  const candles = input.candles.filter((c) => [c.open,c.high,c.low,c.close].every(Number.isFinite) && c.high >= Math.max(c.open,c.close) && c.low <= Math.min(c.open,c.close));
   if (candles.length < 2) throw new Error("not enough candles to render a chart");
   const width = 1200;
   const height = 680;
   const canvas = createCanvas(width, height);
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#0b0f14";
+  ctx.fillStyle = "#08090c";
   ctx.fillRect(0, 0, width, height);
 
-  const pad = { l: 70, r: 30, t: 70, b: 50 };
+  const pad = { l: 32, r: 125, t: 80, b: 80 };
   const plotW = width - pad.l - pad.r;
   const plotH = height - pad.t - pad.b;
   const highs = candles.map((candle) => candle.high);
   const lows = candles.map((candle) => candle.low);
-  const levelValues = Object.values(input.levels ?? {}).filter((value): value is number => typeof value === "number");
-  const max = Math.max(...highs, ...levelValues);
-  const min = Math.min(...lows, ...levelValues);
+  const current = typeof input.currentPrice === "number" && Number.isFinite(input.currentPrice) ? input.currentPrice : candles.at(-1)!.close;
+  const levelValues = Object.values(input.levels ?? {}).filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  const rawMax = Math.max(...highs, current, ...levelValues);
+  const rawMin = Math.min(...lows, current, ...levelValues);
+  const margin = Math.max(rawMax - rawMin, 0.1) * 0.08;
+  const max = rawMax + margin;
+  const min = rawMin - margin;
   const span = max - min || 1;
   const y = (price: number) => pad.t + ((max - price) / span) * plotH;
   const slot = plotW / candles.length;
@@ -55,8 +61,21 @@ export async function renderCandleChart(input: {
     const price = max - (span * i) / 4;
     ctx.fillStyle = "#8aa0b5";
     ctx.font = "16px sans-serif";
-    ctx.fillText(price.toFixed(2), 8, gy + 4);
+    ctx.fillText(price.toFixed(2), width-pad.r+12, gy + 4);
   }
+
+  const timeFormat = new Intl.DateTimeFormat("en-GB", {timeZone: input.timeZone ?? "Asia/Kolkata", day:"2-digit", month:"short", hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+  for (const index of [...new Set([0, Math.floor((candles.length-1)*0.25), Math.floor((candles.length-1)*0.5), Math.floor((candles.length-1)*0.75), candles.length-1])]) {
+    const date = new Date(candles[index].openTime);
+    if (!Number.isFinite(date.getTime())) continue;
+    const x = pad.l + slot*(index+0.5);
+    ctx.strokeStyle = "#21262d";
+    ctx.beginPath(); ctx.moveTo(x,pad.t); ctx.lineTo(x,height-pad.b); ctx.stroke();
+    ctx.fillStyle="#8aa0b5"; ctx.font="16px sans-serif";
+    ctx.textAlign=index===0?"left":index===candles.length-1?"right":"center";
+    ctx.fillText(timeFormat.format(date),x,height-pad.b+26);
+  }
+  ctx.textAlign="left";
 
   candles.forEach((candle, index) => {
     const x = pad.l + index * slot + slot / 2;
@@ -78,7 +97,7 @@ export async function renderCandleChart(input: {
   }
 
   const drawLevel = (price: number | null | undefined, color: string, label: string) => {
-    if (price === null || price === undefined) return;
+    if (price === null || price === undefined || !Number.isFinite(price)) return;
     ctx.strokeStyle = color;
     ctx.setLineDash([6, 4]);
     ctx.beginPath();
@@ -96,14 +115,20 @@ export async function renderCandleChart(input: {
   drawLevel(input.levels?.tp3, "#3dd68c", "TP3");
   drawLevel(input.levels?.support, "#8aa0b5", "SUP");
   drawLevel(input.levels?.resistance, "#8aa0b5", "RES");
+  drawLevel(current, "#EBC77B", input.currentPrice == null ? "LAST CLOSE" : "CURRENT");
+  const currentY = y(current);
+  ctx.fillStyle = "#EBC77B";
+  ctx.fillRect(width-pad.r+4,currentY-13,pad.r-11,26);
+  ctx.fillStyle = "#15120e"; ctx.font = "bold 16px sans-serif";
+  ctx.fillText(current.toFixed(2),width-pad.r+12,currentY+6);
 
   ctx.fillStyle = "#f4efe4";
   ctx.font = "28px sans-serif";
   ctx.fillText(`${input.symbol}  ${input.timeframe}${input.levels?.direction ? `  ${input.levels.direction}` : ""}`, pad.l, 36);
   ctx.fillStyle = "#8aa0b5";
   ctx.font = "16px sans-serif";
-  const generatedAt = formatAbsoluteTime(input.generatedAt ?? new Date().toISOString()) ?? (input.generatedAt ?? new Date().toISOString());
-  ctx.fillText(`Source: ${input.provider}   Candles: ${candles.length}   Generated: ${generatedAt}`, pad.l, height - 18);
+  const generatedAt = formatAbsoluteTime(input.generatedAt ?? new Date().toISOString(), input.timeZone ?? "Asia/Kolkata") ?? "Current chart";
+  ctx.fillText(`Source: ${input.provider}   Candles: ${candles.length}   Generated: ${generatedAt}`, pad.l, height - 15);
   return canvas.toBuffer("image/png");
 }
 

@@ -1,7 +1,8 @@
 import { sql, sqlOne } from "@/lib/db";
 import type { CardTemplate, CardTheme } from "@/lib/cards/schema";
 
-export async function loadTheme(): Promise<CardTheme> {
+export async function loadTheme(draftKind?:string): Promise<CardTheme> {
+  if(draftKind){const draft=await sqlOne<{theme:CardTheme|null}>("select theme from card_template_drafts where kind=$1",[draftKind]);if(draft?.theme)return draft.theme;}
   const row = await sqlOne<{ theme: CardTheme }>("select theme from card_theme where id = 1");
   if (!row) throw new Error("card theme is not configured");
   return row.theme;

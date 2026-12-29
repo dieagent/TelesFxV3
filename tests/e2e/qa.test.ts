@@ -552,15 +552,23 @@ describe("e2e webhook harness", () => {
     expect(tick.status).toBe(200);
   }, 60_000);
 
-  it("renders all 11 card kinds and exercises card edit commands", async () => {
+  it("renders all card designs, gates missing live data and exercises card edit commands", async () => {
     await persistMarketSnapshot();
     const kinds = await listTemplateKinds();
     for (const kind of CARD_KINDS) {
       expect(kinds).toContain(kind);
-      const png = await renderLiveCard(kind, { userId: "1", name: "Amina", telegramUserId: USER.id, period: "24H" });
+      const {resolveV5Kind}=await import("@/lib/cards/v5-data");
+      const png = await renderLiveCard(kind, { userId: "1", name: "Amina", telegramUserId: USER.id, period: "24H", sample:Boolean(resolveV5Kind(kind)||kind==="calendar") });
       expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
     }
     await onboard(OWNER);
+    const gallery=await sendText(OWNER,"/cardpreview all",["gallery"]);
+    expect(gallery.error).toBeNull();
+    expect(callbackButtons(gallery.calls).map(x=>x.data)).toContain("cardgallery:1");
+    const galleryState=await sqlOne<{id:string}>("select last_bot_message_id::text as id from chat_nav_state where chat_id=$1",[OWNER.id]);
+    const next=await press(OWNER,"cardgallery:1",{messageId:Number(galleryState?.id)});
+    expect(next.error).toBeNull();
+    expect(next.calls.some(c=>c.method==="editMessageText")).toBe(true);
     for (const command of ["/cardpreview recap", "/cardedit price copy.title Gold Desk", "/cardsave price", "/emojipack"]) {
       const result = await sendText(OWNER, command, ["cards", command]);
       expect(result.error, `${command}: ${result.error}`).toBeNull();

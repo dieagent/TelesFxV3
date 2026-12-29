@@ -161,6 +161,11 @@ function register(bot: Bot) {
     if (!chatId || !ctx.from) return;
 
     if (data.startsWith("emoji:")) return;
+    if (data.startsWith("cardgallery:")) {
+      const position=Number(data.slice(12));
+      if (Number.isInteger(position)) await (await import("@/lib/cards/gallery")).showGallery(bot,ctx,position);
+      return;
+    }
 
     if (data.startsWith("vipch:")) {
       if (!await isOwnerAsync(ctx.from.id)) {
@@ -668,30 +673,10 @@ function register(bot: Bot) {
   });
 
   bot.command("cardpreview", async (ctx) => {
-    if (!await isOwnerAsync(ctx.from?.id) || !ctx.chat?.id) return;
-    const kind = ctx.message?.text?.split(/\s+/)[1] ?? "price";
-    const user = await userFromCtx(ctx);
-    const context = { draft: true, userId: user.id, name: ctx.from?.first_name ?? "Owner", telegramUserId: ctx.from?.id };
-    if (kind === "all") {
-      const { V5_KINDS } = await import("@/lib/cards/v5-data");
-      for (const cardKind of V5_KINDS) {
-        const png = await renderLiveCard(cardKind, context);
-        await sendRichDesk(bot, ctx.chat.id, {
-          situation: "admin.card_preview",
-          fallbackHtml: `<h3>{e:chart_up} ${cardKind}</h3><p>Owner preview. Drafts stay unpublished until /cardsave ${cardKind}.</p>`,
-          photo: { buffer: png, filename: `${cardKind}-preview.png` },
-          buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
-        });
-      }
-      return;
-    }
-    const png = await renderLiveCard(kind, context);
-    await sendRichDesk(bot, ctx.chat.id, {
-      situation: "admin.card_preview",
-      fallbackHtml: `<h3>{e:chart_up} Preview for ${kind}</h3><p>Not saved until /cardsave ${kind}.</p>`,
-      photo: { buffer: png, filename: `${kind}-preview.png` },
-      buttons: [[{ text: "Back", callback_data: "nav:back" }, { text: "Home", callback_data: "nav:home" }]],
-    });
+    if (!ctx.from || !await isOwnerAsync(ctx.from.id)) return;
+    const kind = ctx.message?.text?.split(/\s+/)[1] ?? "all";
+    const { showGallery, galleryIndex } = await import("@/lib/cards/gallery");
+    await showGallery(bot,ctx,kind === "all" ? 0 : galleryIndex(kind));
   });
 
   bot.command("cardedit", async (ctx) => {
@@ -709,8 +694,8 @@ function register(bot: Bot) {
     if (path.startsWith("theme.")) setPath(theme as unknown as Record<string, unknown>, path.slice(6), value);
     else setPath(template, path, value);
     await saveDraft(kind, template as never, path.startsWith("theme.") ? theme : null, ctx.from.id);
-    const png = await renderLiveCard(kind, { draft: true });
-    await ctx.replyWithPhoto(new InputFile(png, `${kind}-draft.png`), { caption: `Draft preview. /cardsave ${kind} to publish.` });
+    const { showGallery,galleryIndex } = await import("@/lib/cards/gallery");
+    await showGallery(bot,ctx,galleryIndex(kind));
   });
 
   bot.command("cardsave", async (ctx) => {

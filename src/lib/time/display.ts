@@ -56,3 +56,9 @@ export function relativeAge(value: string | Date | null | undefined, now = Date.
 export function looksLikeIsoTimestamp(text: string): boolean {
   return /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(text);
 }
+
+/** Beginning of the current IST calendar day, independent of the server timezone. */
+export function startOfIstDay(now=new Date()): string {
+  const shifted=new Date(now.getTime()+330*60_000);
+  return new Date(Date.UTC(shifted.getUTCFullYear(),shifted.getUTCMonth(),shifted.getUTCDate())-330*60_000).toISOString();
+}

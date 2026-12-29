@@ -56,6 +56,7 @@ const HANDLER_PREFIXES = [
   "ref:",
   "own:",
   "vipch:",
+  "cardgallery:",
   "emoji:",
   "ns:",
   "notify:",

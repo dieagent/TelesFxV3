@@ -23,7 +23,7 @@ import { computeLiveProgress, liveProgressCopyValues, liveProgressFallbackHtml }
 import { rememberSignalScreen } from "@/lib/signals/live-refresh";
 import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
 import { loadSignalSettings } from "@/lib/signals/settings";
-import { formatDeskTime } from "@/lib/time/display";
+import { formatDeskTime, startOfIstDay } from "@/lib/time/display";
 import { formatGoldPrice } from "@/lib/format/price";
 import {
   deskStatsLine,
@@ -305,7 +305,9 @@ async function signalsResults(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function performanceScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const period = ctx.period ?? "24H";
+  const cutoff = new Date(Date.now()-(period==="24H"?24:period==="7D"?168:720)*3600_000).toISOString();
   const values = await deskValues(ctx, {
+    ...await deskStatsLine(cutoff),
     period_label: period,
     win_rate_definition: "Only decided closed signals count. Ambiguous candles stay out.",
   });
@@ -318,6 +320,7 @@ async function performanceScreen(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function dailySummaryScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx, {
+    ...await deskStatsLine(startOfIstDay()),
     summary_date: formatDeskTime(new Date(), "Asia/Kolkata"),
     period_label: "Today",
   });
@@ -355,12 +358,12 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
   const settings = await loadSignalSettings().catch(() => null);
   const entry = Number(signal.entry);
   const stop = Number(signal.stop_loss);
-  const tp1 = targets.find((target) => target.index === 1)?.price ?? targets[0]?.price ?? entry;
+  const tp1 = targets.find((target) => target.index === 1)?.price ?? targets[0]?.price ?? null;
   const tp2 = targets.find((target) => target.index === 2)?.price ?? null;
   const tp3 = targets.find((target) => target.index === 3)?.price ?? null;
-  const price = snapshot?.raw.mid ?? entry;
+  const price = signal.closed_at ? (signal.exit_price != null ? Number(signal.exit_price) : null) : snapshot?.raw.mid ?? null;
   const direction = signal.direction === "SHORT" ? "SHORT" : "LONG";
-  const progress = computeLiveProgress({
+  const progress = price !== null && tp1 !== null && [price,entry,stop,tp1].every(Number.isFinite) ? computeLiveProgress({
     direction,
     entry,
     stop,
@@ -370,32 +373,33 @@ async function signalDetail(ctx: ScreenContext): Promise<DeskScreen> {
     price,
     status: signal.status,
     pipSize: settings?.pipSize,
-  });
-  const progressValues = liveProgressCopyValues(progress);
+  }) : null;
+  const pending = "awaiting verified quote";
+  const progressValues = progress ? liveProgressCopyValues(progress) : {progress_bar:pending,pct_from_stop:pending,pct_to_next:pending,pips_from_entry:pending,pips_to_next:pending,next_target:"TP1",next_target_price:tp1===null?"target pending":formatPrice(tp1),now_price:price===null?pending:formatPrice(price),progress_zone:pending,tp2:tp2===null?"no second target":formatPrice(tp2),tp3:tp3===null?"no third target":formatPrice(tp3)};
   const reward = signal.reward_risk && Number.isFinite(Number(signal.reward_risk))
     ? `${Number(signal.reward_risk).toFixed(2)} R`
     : "Reward to risk waits on these levels";
   const html = [
     `<h3>{e:new_signal} ${escapeText(signal.public_id)}</h3>`,
-    `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${formatPrice(tp1)}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
-    liveProgressFallbackHtml(progress),
+    `<table bordered compact><tr><th>Side</th><td>${direction}</td></tr><tr><th>Entry</th><td>${formatPrice(entry)}</td></tr><tr><th>Stop</th><td>${formatPrice(stop)}</td></tr><tr><th>TP1</th><td>${(tp1===null?"target pending":formatPrice(tp1))}</td></tr><tr><th>TP2</th><td>${escapeText(progressValues.tp2)}</td></tr><tr><th>TP3</th><td>${escapeText(progressValues.tp3)}</td></tr><tr><th>Now</th><td>${escapeText(progressValues.now_price)}</td></tr><tr><th>Status</th><td>${escapeText(signal.status)}</td></tr></table>`,
+    progress ? liveProgressFallbackHtml(progress) : `<p>{e:info} Live progress is waiting for a verified quote and target.</p>`,
     `<details><summary>{e:analysis} Trend</summary><p>${escapeText(signal.analysis_summary || "Trend notes appear with the signal when the engine records them.")}</p></details>`,
-    `<details><summary>{e:chart_up} Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${formatPrice(tp1)}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
+    `<details><summary>{e:chart_up} Key levels</summary><p>Entry ${formatPrice(entry)}, stop ${formatPrice(stop)}, TP1 ${(tp1===null?"target pending":formatPrice(tp1))}, TP2 ${escapeText(progressValues.tp2)}, TP3 ${escapeText(progressValues.tp3)}.</p></details>`,
     `<details><summary>{e:risk} Risk plan</summary><p>Reward to risk on these levels is ${escapeText(reward)}. Size is your decision.</p></details>`,
     `<details><summary>{e:warning} What invalidates it</summary><p>${escapeText(signal.invalidation || "A close through the stop invalidates the idea.")}</p></details>`,
     `<footer>{e:time} ${escapeText(istNow())} · Updated from the live quote.</footer>`,
   ].join("");
-  return screen("signals.detail", html, [[iconButton("Refresh", `sig:refresh:${signal.public_id}`, "time")]], await loadCardPhoto("signal_new"), {
+  return screen("signals.detail", html, [[iconButton("Refresh", `sig:refresh:${signal.public_id}`, "time")]], await loadCardPhoto("signal_new", {signalId:signal.public_id}), {
     ...values,
     signal_id: signal.public_id,
     direction: direction === "SHORT" ? "SELL" : "BUY",
     entry: formatPrice(entry),
     sl: formatPrice(stop),
-    tp1: formatPrice(tp1),
+    tp1: (tp1===null?"target pending":formatPrice(tp1)),
     signal_status: signal.status.replace(/_/g, " ").toLowerCase(),
     status: signal.status.replace(/_/g, " ").toLowerCase(),
-    price: formatPrice(price),
-    updated_at: formatDeskTime(new Date()),
+    price: (price===null?pending:formatPrice(price)),
+    updated_at: signal.closed_at ? formatDeskTime(signal.closed_at) : shown(snapshot?.updatedCombined,"quote time pending"),
     ...progressValues,
   });
 }
@@ -463,7 +467,9 @@ async function chartScreen(ctx: ScreenContext): Promise<DeskScreen> {
         candles,
         indicators: ctx.indicators !== false,
         levels: ctx.levels === false ? undefined : { support: supportPrice ?? undefined, resistance: resistancePrice ?? undefined },
-        generatedAt: formatDeskTime(new Date(), prefs.timezone),
+        generatedAt: new Date().toISOString(),
+        currentPrice: (await loadSnapshotSafe())?.raw.mid ?? null,
+        timeZone: prefs.timezone,
       });
       photo = { buffer: png, filename: `xauusd-${timeframe}.png` };
     }
@@ -537,7 +543,7 @@ async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
   try {
     week = await loadCalendarWeekView({ timeZone: prefs.timezone });
   } catch {
-    return screen("market.calendar", `<h3>{e:calendar} Calendar</h3><p>{e:info} The calendar feed is quiet. No event was added by hand.</p><p>{e:time} ${escapeText(nextSessionLabel())}</p>`, [], await loadCardPhoto("live_price"), {
+    return screen("market.calendar", `<h3>{e:calendar} Calendar</h3><p>{e:info} The calendar feed is quiet. No event was added by hand.</p><p>{e:time} ${escapeText(nextSessionLabel())}</p>`, [], await loadCardPhoto("calendar"), {
       ...valuesBase,
       range_label: "this week",
       event_count: "0",
@@ -551,7 +557,7 @@ async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
     timezone_label: week.timezone === "Asia/Kolkata" ? "IST" : week.timezone,
   };
   if (!week.eventCount) {
-    return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:info} No event is listed for ${escapeText(String(values.range_label))}.</p><p>{e:gold} Last price ${escapeText(String(values.price))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [], await loadCardPhoto("live_price"), values);
+    return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:info} No event is listed for ${escapeText(String(values.range_label))}.</p><p>{e:gold} Last price ${escapeText(String(values.price))}</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [], await loadCardPhoto("calendar"), values);
   }
   const details = week.days.map((day) => {
     const table = day.events.map((event) => {
@@ -564,7 +570,7 @@ async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
     }).join("");
     return `<details><summary>{e:calendar} ${escapeText(day.label)}</summary><table bordered><tr><th>Time</th><th>Impact</th><th>Ccy</th><th>Event</th></tr>${table}</table></details>`;
   }).join("");
-  return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:time} ${escapeText(String(values.range_label))} · ${escapeText(String(values.timezone_label))}</p>${details}`, [], await loadCardPhoto("live_price"), values);
+  return screen("market.calendar", `<h3>{e:calendar} This week</h3><p>{e:time} ${escapeText(String(values.range_label))} · ${escapeText(String(values.timezone_label))}</p>${details}`, [], await loadCardPhoto("calendar"), values);
 }
 
 async function newsScreen(ctx: ScreenContext): Promise<DeskScreen> {

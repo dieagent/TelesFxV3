@@ -3,6 +3,7 @@ import path from "node:path";
 import { loadCandles, loadQuote } from "@/lib/market/service";
 import { liveProfileCard, liveRecapCard } from "@/lib/cards/live";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
+import { loadSignalSettings } from "@/lib/signals/settings";
 import { loadCommercialSettings } from "@/lib/membership/settings";
 import { loadStoredCandles } from "@/lib/market/store";
 import type { Timeframe } from "@/lib/config";
@@ -10,8 +11,9 @@ import { safeCardName } from "@/lib/cards/v5-assets";
 import { sql, sqlOne } from "@/lib/db";
 import { sessionLabel } from "@/lib/sessions";
 import { formatAbsoluteTime } from "@/lib/format/time";
+import { startOfIstDay } from "@/lib/time/display";
 import { loadDisplayTimeZone } from "@/lib/settings/display";
-import { loadClosedSignalStats, summarizeClosedSignals } from "@/lib/signals/stats";
+import { loadClosedSignalStats, summarizeClosedSignals, pipsFor, rMultipleFor } from "@/lib/signals/stats";
 
 export const V5_KINDS = [
   "signal_tp",
@@ -76,15 +78,19 @@ export async function buildV5Data(
   if (context.template) applyTemplate(card, context.template);
   await overlayLive(card, kind, context);
   const ratio = data.ratios[card.ratio];
-  // A short leaderboard should not occupy a giant empty template.
-  const rows = Array.isArray(card.members) ? card.members.length : 0;
-  const height = kind === "leaderboard" ? Math.max(410, 320 + rows * 100) : ratio.height;
+  const size = cardDimensions(kind,ratio,card);
   return {
     data,
     variant: data.locks[kind] || "A",
-    width: ratio.width,
-    height,
+    width: size.width,
+    height: size.height,
   };
+}
+
+export function cardDimensions(kind: V5Kind, ratio: {width:number;height:number}, card: Record<string,unknown>) {
+  const rows=Array.isArray(card.members)?card.members.length:0;
+  const height=kind==="leaderboard"?Math.max(510,350+Math.min(5,rows)*112):kind==="profile"||kind==="vip_member"?770:kind==="summary"?(Array.isArray(card.series)&&card.series.length>=2?930:770):kind==="milestone"?770:kind==="character"?850:ratio.height;
+  return {width:ratio.width,height};
 }
 
 type CardContext = { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string };
@@ -127,15 +133,16 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
   if (kind === "performance" || kind === "summary" || kind === "milestone") {
     const period = context.period ?? (kind === "summary" ? "24H" : "30D");
     const hours = period === "24H" ? 24 : period === "7D" ? 168 : 720;
-    const cutoff = new Date(Date.now() - hours * 3600_000);
+    const cutoff = kind === "summary" ? new Date(startOfIstDay()) : new Date(Date.now() - hours * 3600_000);
     const closed = await loadClosedSignalStats(cutoff.toISOString());
     const stats = summarizeClosedSignals(closed);
     const verified = closed.filter(row => row.pips !== null && ["CLOSED","STOP_LOSS_HIT","TP3_HIT","BREAK_EVEN"].includes(row.status));
     if (!stats.decided || stats.winRate === null || stats.totalPips === null || !verified.length) unavailable(kind);
     let sum = 0;
     card.series = verified.map(row => sum += row.pips!);
-    card.period = period;
+    card.period = kind === "summary" ? "Today IST" : period;
     if (kind === "performance") {
+      card.eyebrow = "PERFORMANCE • " + period;
       card.headline = "Win rate";
       card.headlineAccent = stats.winRate + "%";
       card.caption = stats.decided + " decided signals";
@@ -195,7 +202,7 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
       if (!membershipIsActive(membership) || !membership) unavailable(kind);
       const settings = await loadCommercialSettings();
       const plan = settings.plans.find(p => p.id === membership.plan_id);
-      card.plan = plan?.name ?? "VIP";
+      card.plan = plan?.name.replace(/\s*\(TEST default\)\s*/gi, " ").trim() || "VIP";
       card.tier = "ACTIVE";
       card.memberCode = context.telegramUserId ? "ID " + context.telegramUserId : "VIP";
       card.since = membership.expires_at ? "Until " + (formatAbsoluteTime(membership.expires_at,timeZone) ?? "expiry") : "Active membership";
@@ -213,6 +220,7 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
     );
     if (!rows.length) unavailable(kind);
     const settings = await loadCommercialSettings();
+    card.eyebrow = "REFERRALS";
     card.title = "REFERRAL LEADERS";
     card.members = rows.map((row,index) => ({ rank:index+1, name:safeCardName(row.name,"Member"), referrals:Number(row.n), avatar:["characters_v4/aurel_vip.png","characters_v4/bruno_win.png","characters_v4/bram_loss.png","characters_v4/pip_wave.png","characters_v4/kairo_proud.png"][index] }));
     card.tiers = settings.commission.kind === "percent" && settings.commission.percent != null ? [{label:"DIRECT",value:settings.commission.percent}] : [];
@@ -244,18 +252,25 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
     return;
   }
   if (kind === "signal_tp" || kind === "signal_sl") {
-    const closed = await loadClosedSignalStats();
-    const result = [...closed].reverse().find(row => (!context.signalId || row.publicId===context.signalId) && row.status !== "AMBIGUOUS" && row.pips !== null && row.exitPrice !== null && row.entry>0 && row.exitPrice>0 && row.entry!==row.exitPrice && (kind==="signal_sl" ? row.pips<0 : row.pips>0));
-    if (!result || result.exitPrice === null || result.pips === null || !result.closedAt) unavailable(kind);
-    card.signalId = result.publicId;
-    card.side = result.direction==="SHORT" ? "SELL" : "BUY";
-    card.entry = result.entry;
-    card.exit = result.exitPrice;
-    card.pips = Math.abs(result.pips);
-    card.timestamp = formatAbsoluteTime(result.closedAt,timeZone) ?? "Recorded close";
-    card.eyebrow = kind==="signal_sl" ? "SL HIT" : "TARGET HIT";
-    card.targetLabel = result.status.replaceAll("_"," ");
-    card.riskR = result.rMultiple == null ? "Closed" : result.rMultiple + "R";
+    // Actual persisted TP/SL event, including intermediate targets before metrics are finalized.
+    const result=await sqlOne<{public_id:string;direction:"LONG"|"SHORT";entry:string;stop:string;price:string;to_status:string;created_at:string}>(
+      "select s.public_id,s.direction,s.entry::text,coalesce(s.original_stop_loss,s.stop_loss)::text as stop,e.price::text,e.to_status,e.created_at from signal_events e join signals s on s.id=e.signal_id where e.price is not null and ($1::text is null or s.public_id=$1) and (case when $2='signal_sl' then e.to_status='STOP_LOSS_HIT' else e.to_status in ('TP1_HIT','TP2_HIT','TP3_HIT') end) order by e.id desc limit 1",
+      [context.signalId??null,kind]
+    );
+    if(!result)unavailable(kind);
+    const entry=numeric(result.entry),exit=numeric(result.price),stop=numeric(result.stop);
+    if(entry===null||exit===null||stop===null||entry<=0||exit<=0||entry===exit)unavailable(kind);
+    const settings=await loadSignalSettings();
+    const pips=pipsFor(result.direction,entry,exit,settings.pipSize);
+    if(!Number.isFinite(pips)||(kind==="signal_sl"?pips>=0:pips<=0))unavailable(kind);
+    card.signalId=result.public_id;
+    card.side=result.direction==="SHORT"?"SELL":"BUY";
+    card.entry=entry; card.exit=exit; card.pips=Math.abs(pips);
+    card.timestamp=formatAbsoluteTime(result.created_at,timeZone)??"Recorded event";
+    card.eyebrow=kind==="signal_sl"?"SL HIT":"TARGET HIT";
+    card.targetLabel=result.to_status.replaceAll("_"," ");
+    const multiple=rMultipleFor(result.direction,entry,stop,exit);
+    card.riskR=multiple===null?"Closed":multiple+"R";
     card.series = [];
     return;
   }

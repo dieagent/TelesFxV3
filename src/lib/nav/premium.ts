@@ -34,37 +34,32 @@ export function nextSessionLabel(now = new Date()): string {
   return `Next session ${formatDeskTime(clock.nextOpenAt, "Asia/Kolkata")}`;
 }
 
+// Desk-only request coalescing; the signal engine always uses its own live feed reads.
+let snapshotRead: { at:number; value:Promise<MarketSnapshotView|null> } | undefined;
+let biasRead: { at:number; value:Promise<string> } | undefined;
+let marketPhoto: { at:number; value:Promise<DeskScreen["photo"]> } | undefined;
+const DESK_TTL=12_000;
 export async function loadSnapshotSafe(): Promise<MarketSnapshotView | null> {
-  try {
-    return await loadMarketSnapshotView();
-  } catch {
-    return null;
-  }
+  if(snapshotRead && Date.now()-snapshotRead.at<DESK_TTL)return snapshotRead.value;
+  const value=loadMarketSnapshotView().catch(()=>null);
+  snapshotRead={at:Date.now(),value};return value;
 }
 
 export async function loadBiasSafe(): Promise<string> {
-  try {
-    const mood = await loadMarketMoodView();
-    const parts = [
-      mood.trend.H1 !== "unavailable" ? `H1 ${mood.trend.H1}` : null,
-      mood.trend.H4 !== "unavailable" ? `H4 ${mood.trend.H4}` : null,
-      mood.trend.D1 !== "unavailable" ? `D1 ${mood.trend.D1}` : null,
-    ].filter(Boolean);
-    return parts.length ? parts.join(" · ") : "Bias is waiting on closed candles";
-  } catch {
-    return "Bias is waiting on closed candles";
-  }
+  if (biasRead && Date.now()-biasRead.at<DESK_TTL) return biasRead.value;
+  const value=(async()=>{try {
+      const mood = await loadMarketMoodView();
+      const parts = [mood.trend.H1 !== "unavailable" ? `H1 ${mood.trend.H1}` : null,mood.trend.H4 !== "unavailable" ? `H4 ${mood.trend.H4}` : null,mood.trend.D1 !== "unavailable" ? `D1 ${mood.trend.D1}` : null].filter(Boolean);
+      return parts.length?parts.join(" · "):"Bias is waiting on closed candles";
+    }catch{return "Bias is waiting on closed candles";}})();
+  biasRead={at:Date.now(),value};return value;
 }
 
-export async function loadCardPhoto(
-  kind: string,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string } = {},
-): Promise<DeskScreen["photo"]> {
-  try {
-    return { buffer: await renderLiveCard(kind, context), filename: `${kind}.png` };
-  } catch {
-    return undefined;
-  }
+export async function loadCardPhoto(kind: string, context: {userId?:string;name?:string;telegramUserId?:number;period?:"24H"|"7D"|"30D";signalId?:string} = {}): Promise<DeskScreen["photo"]> {
+  const render=async()=>{try{return {buffer:await renderLiveCard(kind,context),filename:kind+".png"};}catch{return undefined;}};
+  if(kind!=="live_price")return render();
+  if(marketPhoto && Date.now()-marketPhoto.at<DESK_TTL)return marketPhoto.value;
+  const value=render();marketPhoto={at:Date.now(),value};return value;
 }
 
 export async function lastClosedResult(): Promise<string> {
@@ -77,8 +72,8 @@ export async function lastClosedResult(): Promise<string> {
   return `${row.public_id} · ${outcome}${pips}`;
 }
 
-export async function deskStatsLine(): Promise<{ decided: string; wins: string; losses: string; win_rate: string; stats_line: string }> {
-  const stats = await verifiedStats().catch(() => null);
+export async function deskStatsLine(sinceIso?:string): Promise<{ decided: string; wins: string; losses: string; win_rate: string; stats_line: string }> {
+  const stats = await verifiedStats(sinceIso).catch(() => null);
   const decided = stats?.decided ?? 0;
   const wins = stats?.wins ?? 0;
   const losses = stats?.losses ?? 0;

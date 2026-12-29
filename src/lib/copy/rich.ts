@@ -38,9 +38,10 @@ function buttonHtml(button: CopyButton, icons: Record<string, string>): string {
     ? ` style="${button.style}"`
     : "";
   const iconId = button.icon_key ? icons[button.icon_key] : "";
-  const icon = iconId ? ` icon-custom-emoji-id="${escapeAttr(iconId)}"` : "";
+  const plain = plainButtonLabel(button.text);
+  const icon = iconId && plain ? ` icon-custom-emoji-id="${escapeAttr(iconId)}"` : "";
   const unicode = button.icon_key ? unicodeForKey(button.icon_key) : undefined;
-  const label = escapeAttr(iconId ? (plainButtonLabel(button.text) || button.text) : singleButtonLabel(button.text, unicode));
+  const label = escapeAttr(icon ? plain : singleButtonLabel(button.text, unicode));
   if (button.url) return `<tg-button type="url" url="${escapeAttr(button.url)}"${style}${icon}>${label}</tg-button>`;
   if (button.copy_text) {
     const text = typeof button.copy_text === "string" ? button.copy_text : button.copy_text.text;

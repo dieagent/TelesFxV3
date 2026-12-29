@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 import { setLocale } from "@/lib/users";
 import { PARENT, screenForCallback } from "@/lib/nav/callbacks";
 import { saveDeskPrefs } from "@/lib/nav/prefs";
-import { presentDesk, previousScreen } from "@/lib/nav/present";
+import { presentDesk } from "@/lib/nav/present";
 import { buildScreen, type ScreenContext } from "@/lib/nav/screens";
 
 export async function openScreen(bot: Bot, ctx: Context, screenId: string, extra: Partial<ScreenContext> = {}): Promise<void> {
@@ -61,8 +61,7 @@ export async function handleNavCallback(
       await openScreen(bot, ctx, "support", base);
       return true;
     }
-    const previous = chatId ? await previousScreen(chatId) : null;
-    const currentParent = previous ? PARENT[previous] : "home";
+    const currentParent = last ? PARENT[last] : "home";
     await openScreen(bot, ctx, currentParent ?? "home", base);
     return true;
   }

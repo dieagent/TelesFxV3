@@ -86,11 +86,15 @@ export async function presentDesk(bot: Bot, ctx: Context, screen: DeskScreen): P
 
   if (ctx.chat?.type === "private") {
     await clearReplyKeyboard(bot, chatId, state?.reply_keyboard_cleared ?? false);
-    if (state?.last_bot_message_id) await deleteQuiet(bot, chatId, state.last_bot_message_id);
-    if (ctx.message?.message_id) await deleteQuiet(bot, chatId, ctx.message.message_id);
   }
   const sentId = await sendScreen(bot, chatId, prepared, thread);
-  if (sentId) await remember(chatId, sentId, screen.id, pushHistory(state?.history ?? [], state?.last_screen ?? null));
+  if (sentId) {
+    if (ctx.chat?.type === "private") {
+      if (state?.last_bot_message_id) await deleteQuiet(bot, chatId, state.last_bot_message_id);
+      if (ctx.message?.message_id) await deleteQuiet(bot, chatId, ctx.message.message_id);
+    }
+    await remember(chatId, sentId, screen.id, pushHistory(state?.history ?? [], state?.last_screen ?? null));
+  }
 }
 
 export async function presentChat(bot: Bot, chatId: number, screen: DeskScreen): Promise<number | null> {
@@ -172,22 +176,12 @@ async function sendScreen(
   } catch (error) {
     await logFallback("send rich html", chatId, error);
   }
-  // Last resort so the user is never left without a reply. Still rich, buttons inline in the html.
+  // Last resort: preserve a simple rich message without an unsupported photo, never a legacy keyboard.
   try {
-    const reply_markup = buildFallbackKeyboard(prepared.buttons);
-    await logFallback("legacy fallback used", chatId, new Error("rich send failed twice"));
-    if (prepared.photo) {
-      const message = await bot.api.sendPhoto(
-        chatId,
-        new InputFile(prepared.photo.buffer, prepared.photo.filename),
-        { caption: legacyCaption(prepared.html), reply_markup, ...thread },
-      );
-      return message.message_id;
-    }
-    const message = await bot.api.sendMessage(chatId, legacyCaption(prepared.html), { reply_markup, ...thread });
+    const message=await bot.api.sendRichMessage(chatId,{blocks:[{type:"paragraph",text:legacyCaption(prepared.html)},{type:"paragraph",text:"Use /menu to return to the desk."}] as never},thread);
     return message.message_id;
-  } catch (error) {
-    await logFallback("legacy fallback", chatId, error);
+  } catch(error) {
+    await logFallback("minimal rich send",chatId,error);
     return null;
   }
 }

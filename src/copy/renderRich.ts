@@ -3,6 +3,7 @@ import { pickCopyVariant } from "@/lib/copy/variants";
 import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
 import { replaceEmojiTokensWithUnicode, resolveButtonIconDetails, resolveEmoji, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { buttonsToBlocks, clampHeadingSizes, countBlocks, htmlToBlocks, isOpaqueMedia, maxTableColumns, resolveRichText, type RichBlock } from "@/copy/blocks";
+import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
 import { fillRichTemplate, sanitizeRendered } from "@/copy/fill";
 import { headingSizeFor, isHighlightSituation } from "@/copy/situations";
 
@@ -62,9 +63,10 @@ export async function renderRich(situation: string, data: Omit<RenderRichInput, 
   };
 
   if (data.buttons?.length) {
-    const iconKeys = data.buttons.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
+    const styled = styleButtons(data.buttons, await loadButtonStyleConfig());
+    const iconKeys = styled.flatMap((row) => row.map((button) => button.icon_key).filter((key): key is string => Boolean(key)));
     const icons = await resolveButtonIconDetails(iconKeys);
-    blocks = [...blocks, ...buttonsToBlocks(data.buttons, icons)];
+    blocks = [...blocks, ...buttonsToBlocks(styled, icons)];
     // Button labels may carry {e:key} tokens too.
   }
   blocks = (await resolveRichText(blocks, resolveToken)) as RichBlock[];

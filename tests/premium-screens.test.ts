@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fillRichTemplate, sanitizeRendered } from "@/copy/fill";
 import { upsertTelegramUser } from "@/lib/users";
 import { buildScreen } from "@/lib/nav/screens";
@@ -7,6 +7,16 @@ import { displayPlanName } from "@/lib/bot/membership";
 import { renderRich } from "@/copy/renderRich";
 import { situationForScreen } from "@/copy/situations";
 import { findLeaks } from "@/copy/leaks";
+
+// The screen contract is tested with deterministic market fixtures, not a vendor network call.
+vi.mock("@/lib/market/service",async(importOriginal)=>{
+  const original=await importOriginal<typeof import("@/lib/market/service")>();
+  const {series}=await import("./helpers/candles");
+  const quote=async()=>{const now=new Date().toISOString();return {quote:{provider:"fixture",symbol:"XAUUSD",bid:2651.7,ask:2651.9,mid:2651.8,spread:0.2,sourceTimestamp:now,receivedAt:now,sourceLabel:"fixture",stale:false},crossCheck:null,disagreement:false,stale:false,status:"live" as const,statusLabel:"Live",delayedAfterSeconds:120,usedFallback:false};};
+  const bars=async(tf:import("@/lib/config").Timeframe,limit=80)=>{const minutes:Record<string,number>={M5:5,M15:15,M30:30,H1:60,H4:240,D1:1440};const intervalMs=(minutes[tf]??15)*60000;return {candles:series({timeframe:tf,count:limit,start:2600,step:0.5,startTime:new Date(Date.now()-limit*intervalMs).toISOString(),intervalMs}),issues:[]};};
+  return {...original,loadQuote:quote,loadCandles:bars,loadChartCandles:async(tf:import("@/lib/config").Timeframe,limit=80)=>({...await bars(tf,limit),timeframe:tf,available:true})};
+});
+vi.mock("@/lib/market/biquote",async(importOriginal)=>({...await importOriginal<typeof import("@/lib/market/biquote")>(),fetchCalendarRange:async()=>[],fetchCalendar:async()=>[],fetchNews:async()=>[]}));
 
 const FORBIDDEN = [/not stored/i, /\bstale\b/i, /\bundefined\b/i, /\bnull\b/i, /—/, /TEST default/i, /\{e:/, /\bstored\b/i, /\binvented\b/i];
 
@@ -88,10 +98,15 @@ describe("premium fuller screens", () => {
         expect(screen.buttons.flat().some((button) => button.callback_data === "nav:back"), id).toBe(true);
         expect(screen.buttons.flat().some((button) => button.callback_data === "nav:home"), id).toBe(true);
       }
-      if (["home", "hub.signals", "hub.market", "market.price", "market.calendar", "market.mood", "hub.vip", "vip.plans", "hub.me", "me.stats", "academy", "support", "signals.summary"].includes(id)) {
-        expect(screen.photo?.buffer.length, `${id} photo`).toBeGreaterThan(100);
+      // Photo is conditional on verified market/membership/signal data. An empty desk must never fake a chart or member card.
+      if (screen.photo) {
+        expect(screen.photo.buffer.length, `${id} photo`).toBeGreaterThan(100);
         expect(rendered.blocks[0]?.type, `${id} photo block`).toBe("photo");
+      } else {
+        expect(rendered.blocks.some(block=>block.type==="photo"),id).toBe(false);
       }
+      if (["me.profile","me.stats","academy","support","market.calendar"].includes(id)) expect(screen.photo?.buffer.length??0,id).toBeGreaterThan(100);
+      if (["hub.vip","vip.plans","signals.summary"].includes(id)) expect(screen.photo,id).toBeUndefined();
       expect(screen.buttons.flat().every((button) => Boolean(button.icon_key) || Boolean(button.copy_text)), id).toBe(true);
       expect(screen.buttons.flat().every((button) => !/\{e:/.test(button.text)), id).toBe(true);
     }

@@ -12,13 +12,15 @@ async function fonts() {
   fontsPromise ??= Promise.all(
     (
       [
-        ["Inter-Regular.ttf", 400],
-        ["Inter-Medium.ttf", 500],
-        ["Inter-SemiBold.ttf", 600],
-        ["Inter-Bold.ttf", 700],
+        ["Inter-Regular.ttf", 400, "Inter"],
+        ["Inter-Medium.ttf", 500, "Inter"],
+        ["Inter-SemiBold.ttf", 600, "Inter"],
+        ["Inter-Bold.ttf", 700, "Inter"],
+        ["NotoSansArabic-Regular.ttf", 400, "Noto Sans Arabic"],
+        ["NotoSansDevanagari-Regular.ttf", 400, "Noto Sans Devanagari"],
       ] as const
-    ).map(async ([file, weight]) => ({
-      name: "Inter",
+    ).map(async ([file, weight, name]) => ({
+      name,
       data: await readFile(path.join(fontDir, file)),
       weight,
       style: "normal" as const,

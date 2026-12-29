@@ -42,7 +42,7 @@ const FEATURE_SITUATIONS = new Set([
   "owner.vip.channel",
 ]);
 
-async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {
+async function upsertVariants(rows: VariantFile["variants"], refresh = false): Promise<void> {
   const chunkSize = 40;
   for (let i = 0; i < rows.length; i += chunkSize) {
     const chunk = rows.slice(i, i + chunkSize);
@@ -55,7 +55,7 @@ async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {
     await sql(
       `insert into copy_variants (situation, variant_id, body, enabled, updated_at)
        values ${values.join(",")}
-       on conflict (situation, variant_id) do update set body = excluded.body, enabled = true, updated_at = now()`,
+       on conflict (situation, variant_id) do ${refresh ? "update set body = excluded.body, enabled = true, updated_at = now()" : "nothing"}`,
       params,
     );
   }
@@ -64,25 +64,13 @@ async function upsertVariants(rows: VariantFile["variants"]): Promise<void> {
 async function seedCopyVariants(): Promise<void> {
   const file = JSON.parse(readFileSync(path.join(process.cwd(), "content/copy/variants.en.json"), "utf8")) as VariantFile;
   const existing = await sqlOne<{ n: string }>(
-    "select count(*)::text as n from copy_variants where variant_id like 'r%'",
+    "select count(*)::text as n from copy_variants where variant_id like 'r%' and enabled = true",
   ).catch(() => null);
-  const home = await sqlOne<{ body: string }>(
-    "select body from copy_variants where situation = 'home' and variant_id = 'r01' and enabled = true",
-  ).catch(() => null);
-  const stats = await sqlOne<{ body: string }>(
-    "select body from copy_variants where situation = 'me.stats' and variant_id = 'r01' and enabled = true",
-  ).catch(() => null);
-  const mood = await sqlOne<{ body: string }>(
-    "select body from copy_variants where situation = 'market.mood' and variant_id = 'r01' and enabled = true",
-  ).catch(() => null);
-  const libraryIsCurrent = Boolean(
-    home?.body?.includes("{ist_time}") && home.body.includes("{e:") && !/\bstored\b/i.test(home.body) && !/\binvented\b/i.test(home.body)
-    && stats?.body?.includes("{ist_time}") && mood?.body?.includes("{mood_meter}") && mood.body.includes("{ist_time}"),
-  );
-  if (Number(existing?.n ?? 0) >= 200 && libraryIsCurrent) {
-    await upsertVariants(file.variants.filter((row) => FEATURE_SITUATIONS.has(row.situation)));
+  if (Number(existing?.n ?? 0) >= 200) {
+    // Bootstrap missing variants only. Never overwrite an owner's edited or disabled DB copy on a cold start.
+    await upsertVariants(file.variants);
     return;
   }
   await sql("update copy_variants set enabled = false, updated_at = now() where variant_id ~ '^[vwt][0-9]{2}$'").catch(() => undefined);
-  await upsertVariants(file.variants);
+  await upsertVariants(file.variants,true);
 }
