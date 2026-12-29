@@ -1,3 +1,4 @@
+import { GrammyError, HttpError } from "grammy";
 import { sql, sqlOne } from "@/lib/db";
 import { emitDeskEvent } from "@/lib/events";
 import type { DeliveryOptions } from "@/lib/telegram/channel-ui";
@@ -26,6 +27,14 @@ export type TelegramTransport = {
 };
 
 const MIN_SPACING_MS = 40;
+
+/** No answer from Telegram: a channel post may already be live, so it must not be sent again. */
+function deliveryUncertain(error: unknown): boolean {
+  return error instanceof HttpError;
+}
+function floodWait(error: unknown): boolean {
+  return error instanceof GrammyError && error.error_code === 429;
+}
 
 export async function enqueueBroadcast(payload: BroadcastPayload, chatIds: number[]): Promise<string> {
   const unique = [...new Set(chatIds.filter((id) => Number.isFinite(id)))];
@@ -134,11 +143,14 @@ export async function drainBroadcastQueue(
           payload: { chatId, jobId: job.id },
         });
       } catch (error) {
+        // Telegram asked us to slow down: leave this and the rest queued for the next tick.
+        if (floodWait(error)) break;
+        const uncertain = chatId < 0 && deliveryUncertain(error);
         const attempts = recipient.attempts + 1;
-        const status = attempts >= 5 ? "failed" : "retry";
+        const status = uncertain || attempts >= 5 ? "failed" : "retry";
         await sql(
           "update broadcast_recipients set status = $2, attempts = $3, last_error = $4 where id = $1",
-          [recipient.id, status, attempts, error instanceof Error ? error.message : "error"],
+          [recipient.id, status, attempts, `${uncertain ? "unconfirmed, not retried: " : ""}${error instanceof Error ? error.message : "error"}`],
         );
         failed += 1;
       }

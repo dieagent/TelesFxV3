@@ -263,15 +263,17 @@ export async function validateCheckout(input: {
   currency: string;
   totalAmount: number;
   payload: string;
+  /** Telegram already took the money: a price or plan change since then must not void it. */
+  settled?: boolean;
 }): Promise<{ ok: true; plan: MembershipPlan } | { ok: false; error: string }> {
   if (input.currency !== STARS_CURRENCY) return { ok: false, error: "VIP checkout accepts Telegram Stars only." };
   const decoded = decodeInvoicePayload(input.payload);
   if (!decoded) return { ok: false, error: "This invoice payload is not recognised." };
-  const plan = await resolveCheckoutPlan(decoded.planCode);
-  if (!plan || plan.starsPrice === null) {
+  const plan = (await resolveCheckoutPlan(decoded.planCode)) ?? (input.settled ? await loadPlanByCode(decoded.planCode) : null);
+  if (!plan || (plan.starsPrice === null && !input.settled)) {
     return { ok: false, error: "No subscription price is configured yet." };
   }
-  if (input.totalAmount !== plan.starsPrice) {
+  if (!input.settled && input.totalAmount !== plan.starsPrice) {
     return { ok: false, error: "The invoice amount does not match the configured plan price." };
   }
   const account = await sqlOne<{ user_id: string; is_blocked: boolean }>(
@@ -368,6 +370,7 @@ export async function applySuccessfulPayment(input: {
     currency: input.currency,
     totalAmount: input.totalAmount,
     payload: input.payload,
+    settled: true,
   });
   if (!check.ok) throw new Error(check.error);
   const plan = check.plan;
@@ -441,6 +444,10 @@ export async function applySuccessfulPayment(input: {
          auto_renew = true,
          canceled_at = null,
          reminder_sent_at = null,
+         reminder_3d_sent_at = null,
+         reminder_1d_sent_at = null,
+         expiry_notice_sent_at = null,
+         channel_removed_at = null,
          access_state = 'pending_invite',
          source = 'stars_payment',
          billing_mode = excluded.billing_mode,
@@ -531,6 +538,13 @@ export async function applyRefund(input: {
       payload: { chargeId: input.chargeId, userId: payment.user_id },
     });
   });
+  const after = await currentMembership(payment.user_id);
+  const refundedUser = Number(payment.telegram_user_id);
+  if (input.api && after?.status === "refunded" && refundedUser) {
+    // The refund stands even if the bot lacks the right to remove the member.
+    const { removeVipAccess } = await import("@/lib/membership/vip");
+    await removeVipAccess({ api: input.api, telegramUserId: refundedUser }).catch(() => undefined);
+  }
   return { refunded: true, paymentId: payment.id };
 }
 
@@ -625,6 +639,10 @@ export async function grantVip(input: {
        source = 'owner_grant',
        billing_mode = 'grant',
        reminder_sent_at = null,
+         reminder_3d_sent_at = null,
+         reminder_1d_sent_at = null,
+         expiry_notice_sent_at = null,
+         channel_removed_at = null,
        updated_at = now()
      returning id::text`,
     [input.userId, settings.plan.id, expiresAt, telegramUserId],

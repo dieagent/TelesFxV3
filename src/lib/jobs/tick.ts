@@ -9,10 +9,10 @@ import { claimJobLease, releaseJobLease } from "@/lib/jobs/lease";
 import { drainBroadcastQueue } from "@/lib/broadcast/queue";
 import { runSignalEngine } from "@/lib/signals/engine";
 import { monitorOpenSignals } from "@/lib/signals/monitor";
-import { formatApprovalCard } from "@/lib/signals/format";
-import { loadTargets } from "@/lib/signals/store";
+import { sendApprovalCard } from "@/lib/signals/approval-card";
+import { loadSignalByPublicId, loadTargets } from "@/lib/signals/store";
+import { triggerPriceAlerts } from "@/lib/market/price-alerts";
 import { optionalBotTransport } from "@/lib/telegram/transport";
-import { InlineKeyboard } from "grammy";
 import { runMembershipJobs } from "@/lib/membership/jobs";
 import { grammyTelegram } from "@/lib/membership/telegram";
 
@@ -20,36 +20,11 @@ async function notifyOwners(publicId: string): Promise<void> {
   const token = await resolveBotToken();
   if (!token) return;
   const bot = getBot();
-  const signal = await sqlOne<{
-    public_id: string;
-    direction: string;
-    status: string;
-    entry: string;
-    stop_loss: string;
-    timeframe: string;
-    strategy_code: string;
-    reward_risk: string | null;
-    analysis_summary: string | null;
-    invalidation: string | null;
-    provider_code: string;
-    data_timestamp: string;
-    entry_zone_low: string | null;
-    entry_zone_high: string | null;
-    confidence: string | null;
-    id: string;
-  }>("select * from signals where public_id = $1", [publicId]);
+  const signal = await loadSignalByPublicId(publicId);
   if (!signal) return;
   const targets = await loadTargets(signal.id);
-  const html = formatApprovalCard({ signal: signal as never, targets });
-  const keyboard = new InlineKeyboard()
-    .text("Approve", `sig:approve:${publicId}`)
-    .text("Reject", `sig:reject:${publicId}`);
   for (const owner of await refreshOwnerIds()) {
-    try {
-      await bot.api.sendMessage(owner, html, { parse_mode: "HTML", reply_markup: keyboard });
-    } catch {
-      // Owner delivery failure is recorded by the next health tick; the signal stays pending.
-    }
+    await sendApprovalCard(bot, owner, { signal, targets });
   }
 }
 
@@ -87,20 +62,8 @@ export async function runTick(): Promise<Record<string, unknown>> {
   try {
     const stored = await persistMarketSnapshot();
     const { quote } = await loadQuote();
-    const alerts = await sql<{ id: string; direction: string; price: string; user_id: string }>(
-      "select id, direction, price, user_id from price_alerts where is_active = true",
-    );
-    let triggered = 0;
-    for (const alert of alerts) {
-      const price = Number(alert.price);
-      const hit = alert.direction === "above" ? quote.mid >= price : quote.mid <= price;
-      if (!hit) continue;
-      const updated = await sql<{ id: string }>(
-        "update price_alerts set is_active = false, triggered_at = now() where id = $1 and is_active = true returning id",
-        [alert.id],
-      );
-      if (updated.length) triggered += 1;
-    }
+    const alertBot = (await resolveBotToken()) ? getBot() : null;
+    const { triggered } = await triggerPriceAlerts(alertBot, quote.mid);
     await maybeDraftDailyBrief();
     await resolveBotToken();
     const transport = optionalBotTransport();

@@ -185,4 +185,23 @@ describe("vip channel automation", () => {
     expect(retry).toBe(0);
     await removeVipAccess({ api, telegramUserId: 88002 });
   });
+
+  it("reminds and removes again after a member renews and lapses a second time", async () => {
+    await sql("insert into system_settings (key, value, updated_at) values ('vip_channel_id', '\"-100777\"'::jsonb, now()) on conflict (key) do update set value = excluded.value");
+    const user = await upsertTelegramUser({ telegramUserId: 880011, firstName: "Renewer" });
+    const api = createMockTelegram();
+    const lapse = async () => {
+      await sql("update memberships set expires_at = now() - interval '1 minute' where user_id = $1", [user.id]);
+      await sql("update vip_channel_events set created_at = now() - interval '10 days' where telegram_user_id = 880011");
+      await expireMemberships(api);
+    };
+    await grantVip({ userId: user.id, actorTelegramId: 42 });
+    await lapse();
+    await grantVip({ userId: user.id, actorTelegramId: 42 });
+    const row = await sqlOne<{ channel_removed_at: string | null; expiry_notice_sent_at: string | null }>(
+      "select channel_removed_at, expiry_notice_sent_at from memberships where user_id = $1", [user.id]);
+    expect(row).toEqual({ channel_removed_at: null, expiry_notice_sent_at: null });
+    await lapse();
+    expect(api.calls.filter((call) => call.method === "banChatMember")).toHaveLength(2);
+  });
 });

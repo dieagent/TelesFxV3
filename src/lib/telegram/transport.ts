@@ -5,6 +5,7 @@ import { htmlToBlocks, resolveRichText, type RichBlock } from "@/copy/blocks";
 import { sanitizeCustomEmojiAlternatives, stripCustomEmojiBlocks } from "@/copy/renderRich";
 import { replaceEmojiTokensWithUnicode, resolveEmoji, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { prepareChannelPost, type ChannelPostKind, type ChannelPhoto } from "@/lib/telegram/channel-ui";
+import { channelEmojiMode, forwardToChannel } from "@/lib/telegram/channel-forward";
 
 let boundBot: Bot | null = null;
 export function bindTransportBot(bot: Bot): void { boundBot = bot; }
@@ -22,7 +23,11 @@ async function resolvedHtml(html: string): Promise<string> {
 function mayFallback(error:unknown):boolean {
   return error instanceof GrammyError && error.error_code===400 && /rich|emoji|block|media|parse|entity|button/i.test(error.description);
 }
-async function sendChannel(bot:Bot,chatId:number,html:string,kind:ChannelPostKind,photo?:ChannelPhoto) {
+async function sendChannel(bot:Bot,chatId:number,html:string,kind:ChannelPostKind,photo?:ChannelPhoto): Promise<{message_id:number}> {
+  if (await channelEmojiMode()==="forward") {
+    const forwarded=await forwardToChannel(bot,chatId,(await prepareChannelPost(html,kind,photo)).blocks);
+    if(forwarded!==null) return {message_id:forwarded};
+  }
   const rich=await prepareChannelPost(html,kind,photo);
   try {
     return await bot.api.sendRichMessage(chatId,{blocks:rich.blocks as never});

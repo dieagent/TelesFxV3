@@ -181,6 +181,17 @@ describe("stars payments and membership", () => {
     expect(revenue.verified[0]?.total).toBeTruthy();
   });
 
+  it("keeps a paid renewal valid after the owner changes the price", async () => {
+    const buyer = await makeUser();
+    const planCode = await activePlanCode();
+    const payload = encodeInvoicePayload({ planCode, userId: String(buyer.user.id), nonce: "oldprice1" });
+    await sql("update subscription_plans set stars_price = 5 where code = $1", [planCode]);
+    const paid = { telegramUserId: buyer.telegramUserId, currency: "XTR", totalAmount: 1, payload };
+    expect((await validateCheckout(paid)).ok).toBe(false);
+    await applySuccessfulPayment({ ...paid, chargeId: `old-${buyer.telegramUserId}`, isRecurring: true });
+    expect(membershipIsActive(await currentMembership(buyer.user.id))).toBe(true);
+  });
+
   it("renews from a later recurring payment and records cancel or failed subscription updates", async () => {
     const buyer = await makeUser();
     const payload = encodeInvoicePayload({ planCode: await activePlanCode(), userId: String(buyer.user.id), nonce: "renew001" });

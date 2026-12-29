@@ -1,7 +1,7 @@
 import { sendRichDesk } from "@/copy/sendRich";
 import { Bot, InlineKeyboard, InputFile, type Context } from "grammy";
-import { env, isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
-import { claimOwner, rememberChatId } from "@/lib/owner-ids";
+import { isOwnerAsync, TIMEFRAMES, type Timeframe } from "@/lib/config";
+import { claimOwner, refreshOwnerIds, rememberChatId } from "@/lib/owner-ids";
 import { sql, sqlOne } from "@/lib/db";
 import { renderCandleChart } from "@/lib/charts/render";
 import { loadCandles, loadQuote, persistMarketSnapshot } from "@/lib/market/service";
@@ -23,7 +23,7 @@ import { copyCaption, sendCopy } from "@/lib/copy/send";
 import { discardCopyDraft, publishCopyDraft, renderCopy, saveCopyDraft } from "@/lib/copy/store";
 import { sessionLabel } from "@/lib/sessions";
 import { approveSignal, editSignalLevels, pendingApprovalCards, rejectSignal } from "@/lib/signals/approval";
-import { formatApprovalCard } from "@/lib/signals/format";
+import { sendApprovalCard } from "@/lib/signals/approval-card";
 import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
 import { changePublicationSetting } from "@/lib/signals/automation";
 import { verifiedStats } from "@/lib/signals/stats";
@@ -567,8 +567,8 @@ function register(bot: Bot) {
         return;
       }
       if (data === "menu:owner") {
-        const pending = await sqlOne<{ n: string }>("select count(*)::text as n from signals where status = 'pending'");
-        const payouts = await sqlOne<{ n: string }>("select count(*)::text as n from payout_records where lower(status) = 'pending'");
+        const pending = await sqlOne<{ n: string }>("select count(*)::text as n from signals where status = 'PENDING_APPROVAL'");
+        const payouts = await sqlOne<{ n: string }>("select count(*)::text as n from payout_records where status = 'requested'");
         const tickets = await sqlOne<{ n: string }>("select count(*)::text as n from support_threads where status = 'open'");
         await sendCopy(bot, ctx, "menu.main_owner", {
           first_name: ctx.from.first_name ?? "Owner",
@@ -641,10 +641,7 @@ function register(bot: Bot) {
           return;
         }
         for (const card of cards) {
-          await ctx.reply(formatApprovalCard({ signal: card.signal, targets: card.targets }), {
-            parse_mode: "HTML",
-            reply_markup: approvalKeyboard(card.signal.public_id),
-          });
+          await sendApprovalCard(bot, chatId, card);
         }
         if (ctx.chat?.id && tapped) await bot.api.deleteMessage(ctx.chat.id, tapped).catch(() => undefined);
         return;
@@ -956,9 +953,9 @@ function register(bot: Bot) {
     if (!thread) return;
     await sql("update support_threads set updated_at = now() where id = $1", [thread.id]);
     const triage = await triageSupport(ctx.message.text);
-    const owners = env("OWNER_TELEGRAM_IDS").split(",").map((value) => value.trim()).filter(Boolean);
-    for (const owner of owners) {
-      await bot.api.sendMessage(owner, `Support from ${ctx.from.id}: ${ctx.message.text}\n${triage.text}`);
+    for (const owner of await refreshOwnerIds()) {
+      // One unreachable owner must not stop the member's confirmation.
+      await bot.api.sendMessage(owner, `Support from ${ctx.from.id}: ${ctx.message.text}\n${triage.text}`.slice(0, 4000)).catch(() => undefined);
     }
     await sendCopy(bot, ctx, "support.ticket_received", { ticket_id: thread.id }, {}, user.locale);
   });
