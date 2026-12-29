@@ -534,7 +534,7 @@ export async function settingsExtrasScreen(notice = ""): Promise<PanelScreen> {
       ]),
       signals.publicationEnabled ? "" : "<p>{e:info} Publication is off, so none of these posts go out yet.</p>",
       missing.length ? `<p>{e:warning} The teaser still needs ${escapeHtml(missing.join(" and "))}.</p>` : "",
-      "<details><summary>What each post does</summary><p><b>Early close post:</b> when you close a signal in this panel, the channel gets the close price and pips.</p><p><b>Weekly results card:</b> every Sunday from 10 AM IST, with all wins and losses of the week.</p><p><b>VIP teaser:</b> the signal channel gets a locked preview. Side, entry, stop and targets go to VIP only, and free users cannot open them in the bot until the signal ends.</p><p><b>Session open cards:</b> one card when Sydney, Tokyo, London and New York open, with live prices.</p><p><b>News alerts:</b> up to 30 minutes before big scheduled news, with the charts that may move.</p></details>",
+      "<details><summary>What each post does</summary><p><b>Early close post:</b> when you close a signal in this panel, the channel gets the close price and pips.</p><p><b>Weekly results card:</b> every Sunday from 10 AM IST, with all wins and losses of the week.</p><p><b>VIP teaser:</b> for markets that only VIP gets, the public channel shows a locked preview and later the result. Signals of the public markets keep their full levels there.</p><p><b>Session open cards:</b> one card when Sydney, Tokyo, London and New York open, with live prices.</p><p><b>News alerts:</b> up to 30 minutes before big scheduled news, with the charts that may move.</p></details>",
     ].join(""),
     keyboard,
   );

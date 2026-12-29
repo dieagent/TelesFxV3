@@ -192,6 +192,21 @@ export function scoreOf(closed: LedgerRow[], open: number): Score {
   };
 }
 
+/** All five strategies of the engine, in plain names. */
+export const STRATEGY_NAMES: Record<string, string> = {
+  trend_continuation: "Trend",
+  pullback_entry: "Pullback",
+  breakout_retest: "Breakout",
+  liquidity_sweep: "Liquidity sweep",
+  range_bound: "Range",
+};
+const FEW = 20;
+/** A percentage never stands alone: it carries the number of decided signals behind it. */
+export function countedRate(score: Score): string {
+  const decided = score.wins + score.losses;
+  return decided ? `${score.rate} (${decided}${decided < FEW ? ", too few" : ""})` : "no closes yet";
+}
+
 export async function accuracyScreen(): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   const ids = { Public: Number(await storedChatId("signal_channel_id")), VIP: Number(await storedVipChannelId()) };
@@ -201,19 +216,29 @@ export async function accuracyScreen(): Promise<PanelScreen> {
     return { name, closed, open, score: scoreOf(closed, open.length) };
   }));
   const [open, vip] = data.map((row) => row.score);
+  const split = (closed: LedgerRow[], running: LedgerRow[], first: string, groups: Array<{ name: string; match: (row: LedgerRow) => boolean }>) =>
+    table([first, "Sent", "W / L", "Accuracy", "P/L"], groups.map(({ name, match }) => {
+      const score = scoreOf(closed.filter(match), running.filter(match).length);
+      return [name, String(score.sent), `${score.wins} / ${score.losses}`, countedRate(score), money(score.net)];
+    }));
   const detail = data.map(({ name, closed, open: running }) => {
-    const symbols = DEFAULT_VIP.filter((symbol) => [...closed, ...running].some((row) => row.symbol === symbol));
-    if (!symbols.length) return `<details><summary>${name}, market by market</summary><p>No signal has been posted here yet.</p></details>`;
-    return `<details><summary>${name}, market by market</summary>${table(["Market", "Sent", "W / L", "Accuracy", "P/L"], symbols.map((symbol) => {
-      const score = scoreOf(closed.filter((row) => row.symbol === symbol), running.filter((row) => row.symbol === symbol).length);
-      return [symbol, String(score.sent), `${score.wins} / ${score.losses}`, score.rate, money(score.net)];
-    }))}</details>`;
+    const rows = [...closed, ...running];
+    const symbols = DEFAULT_VIP.filter((symbol) => rows.some((row) => row.symbol === symbol));
+    const byHand = rows.some((row) => !STRATEGY_NAMES[row.strategyCode]);
+    const strategies = [
+      ...Object.entries(STRATEGY_NAMES).map(([code, label]) => ({ name: label, match: (row: LedgerRow) => row.strategyCode === code })),
+      ...(byHand ? [{ name: "Made by you", match: (row: LedgerRow) => !STRATEGY_NAMES[row.strategyCode] }] : []),
+    ];
+    return `<details><summary>${name}, by strategy</summary>${split(closed, running, "Strategy", strategies)}</details>`
+      + `<details><summary>${name}, by chart</summary>${symbols.length
+        ? split(closed, running, "Chart", symbols.map((symbol) => ({ name: symbol, match: (row) => row.symbol === symbol })))
+        : "<p>No signal has been posted here yet.</p>"}</details>`;
   }).join("");
   const keyboard = new InlineKeyboard().text("Profit and loss", "op:mk:pl:0").text("Accuracy", "op:mk:acc").row();
   return screen([
     "<h3>{e:stats} Accuracy: public and VIP</h3>",
     table(["", "Public", "VIP"], [
-      ["Accuracy", open.rate, vip.rate],
+      ["Accuracy", countedRate(open), countedRate(vip)],
       ["Signals sent", String(open.sent), String(vip.sent)],
       ["Running", String(open.open), String(vip.open)],
       ["Wins", String(open.wins), String(vip.wins)],
@@ -224,7 +249,7 @@ export async function accuracyScreen(): Promise<PanelScreen> {
       ["Calculated P/L", money(open.net), money(vip.net)],
     ]),
     detail,
-    "<details><summary>How it is counted</summary><p>Only signals that were really posted in that channel count. Accuracy is wins divided by wins and losses. Break-even and unclear results stay out of it. VIP also gets every public market, so a public signal counts in both columns.</p></details>",
+    "<details><summary>How it is counted</summary><p>Only signals that were really posted in that channel count. Accuracy is wins divided by wins and losses. Break-even and unclear results stay out of it. The number in brackets is how many signals the figure rests on: under 20 it can still change a lot. VIP also gets every public market, so a public signal counts in both columns.</p></details>",
   ].join(""), withNav(keyboard, copy, "op:mk"));
 }
 

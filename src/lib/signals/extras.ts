@@ -1,3 +1,5 @@
+import { sqlOne } from "@/lib/db";
+import { enqueueOwnerLog } from "@/lib/owner-log";
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { storedVipChannelId } from "@/lib/membership/channel";
@@ -39,14 +41,39 @@ export async function toggleExtra(extra: ChannelExtra, actor: number): Promise<{
   return { on, missing: [] };
 }
 
-/**
- * Tells which open signals a user may not open yet: with the teaser on all of them, and always
- * the markets that only the VIP channel gets.
- */
+/** Tells which open signals a user may not open yet: those of the markets that only VIP gets. */
 export async function openLevelsLock(user: { userId: string; owner: boolean }): Promise<(symbol?: string | null) => boolean> {
   if (user.owner) return () => false;
-  const [teaser, lists] = await Promise.all([extraEnabled("teaser"), loadMarketLists()]);
-  if (!teaser && lists.vip.every((symbol) => lists.public.includes(symbol))) return () => false;
+  const lists = await loadMarketLists();
+  if (lists.vip.every((symbol) => lists.public.includes(symbol))) return () => false;
   if (membershipIsActive(await currentMembership(user.userId))) return () => false;
-  return (symbol) => teaser || !lists.public.includes(symbol ?? "XAUUSD");
+  return (symbol) => !lists.public.includes(symbol ?? "XAUUSD");
+}
+
+const ASKED_ON: ChannelExtra[] = ["early", "weekly", "teaser"];
+
+/** The owner asked for every strategy. Done a single time, so his later choice in the panel stands. */
+export async function switchOnAskedStrategies(): Promise<boolean> {
+  const claim = await sqlOne("insert into system_settings (key, value, updated_at) values ('all_strategies_asked_on', 'true'::jsonb, now()) on conflict (key) do nothing returning key");
+  if (!claim || (await readSetting<unknown>("reward_check_target")) === "tp2") return false;
+  await setSetting("reward_check_target", "tp2");
+  await enqueueOwnerLog("admin", "All five strategies can send signals now, as asked: reward is checked on TP2. Change back: /panel, Markets, Signal rule.");
+  return true;
+}
+
+/**
+ * The owner asked for these three to be on. Each one is switched on a single time, so a later
+ * "Turn off" in the panel stays off. The teaser waits until VIP has a channel and a price.
+ */
+export async function switchOnAskedExtras(): Promise<ChannelExtra[]> {
+  const switched: ChannelExtra[] = [];
+  for (const extra of ASKED_ON) {
+    if (extra === "teaser" && (await teaserMissing()).length) continue;
+    const claim = await sqlOne("insert into system_settings (key, value, updated_at) values ($1, 'true'::jsonb, now()) on conflict (key) do nothing returning key", [`extra_asked_on:${extra}`]);
+    if (!claim || await extraEnabled(extra)) continue;
+    await setSetting(CHANNEL_EXTRAS[extra].key, true);
+    switched.push(extra);
+  }
+  if (switched.length) await enqueueOwnerLog("admin", `Channel posts switched on as asked: ${switched.map((extra) => CHANNEL_EXTRAS[extra].label).join(", ")}. Turn off: /panel, Settings, Channel posts.`);
+  return switched;
 }

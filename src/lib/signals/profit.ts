@@ -69,21 +69,21 @@ export async function recordTradeResult(signalId: string, direction: "LONG" | "S
 }
 
 export type LedgerRow = {
-  publicId: string; symbol: string; direction: "LONG" | "SHORT"; status: string; outcome: string | null;
+  publicId: string; symbol: string; strategyCode: string; direction: "LONG" | "SHORT"; status: string; outcome: string | null;
   entry: number; exit: number | null; pips: number | null; rMultiple: number | null; closedAt: string | null; result: TradeResult | null;
 };
 
-/** Signals that were really posted. `chatId` keeps only what that channel received. */
+/** Signals that were really posted. `chatId` keeps only the full signals of that channel, not VIP previews. */
 export async function loadLedger(options: { chatId?: number; open?: boolean; limit?: number; offset?: number; since?: string } = {}): Promise<LedgerRow[]> {
   const rows = await sql<{
-    public_id: string; symbol: string; direction: "LONG" | "SHORT"; status: string; outcome: string | null; entry: string;
+    public_id: string; symbol: string; strategy_code: string | null; direction: "LONG" | "SHORT"; status: string; outcome: string | null; entry: string;
     exit_price: string | null; pips: string | null; r_multiple: string | null; closed_at: string | Date | null; source_evidence: unknown;
   }>(
-    `select s.public_id, i.symbol, s.direction, s.status, s.outcome, s.entry::text, s.exit_price::text, s.pips::text, s.r_multiple::text, s.closed_at, s.source_evidence
+    `select s.public_id, i.symbol, s.strategy_code, s.direction, s.status, s.outcome, s.entry::text, s.exit_price::text, s.pips::text, s.r_multiple::text, s.closed_at, s.source_evidence
      from signals s join instruments i on i.id = s.instrument_id
      where s.published_at is not null and (s.closed_at is null) = $1
        and ($1 or s.status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN','AMBIGUOUS'))
-       and ($2::bigint is null or exists (select 1 from telegram_messages m where m.signal_id = s.id and m.chat_id = $2::bigint and m.kind in ('signal','signal_teaser')))
+       and ($2::bigint is null or exists (select 1 from telegram_messages m where m.signal_id = s.id and m.chat_id = $2::bigint and m.kind = 'signal'))
        and ($3::timestamptz is null or s.closed_at >= $3::timestamptz)
      order by coalesce(s.closed_at, s.published_at) desc, s.id desc limit $4 offset $5`,
     [options.open === true, options.chatId ?? null, options.since ?? null, options.limit ?? 5000, options.offset ?? 0],
@@ -95,7 +95,7 @@ export async function loadLedger(options: { chatId?: number; open?: boolean; lim
     const market = marketSpec(row.symbol);
     const stored = (row.source_evidence as { result?: TradeResult } | null)?.result ?? null;
     return {
-      publicId: row.public_id, symbol: row.symbol, direction: row.direction, status: row.status, outcome: row.outcome,
+      publicId: row.public_id, symbol: row.symbol, strategyCode: row.strategy_code ?? "", direction: row.direction, status: row.status, outcome: row.outcome,
       entry, exit, pips: value(row.pips), rMultiple: value(row.r_multiple),
       closedAt: row.closed_at ? new Date(row.closed_at).toISOString() : null,
       result: stored ?? (exit === null || market.quote !== "USD" ? null : tradeResult({ market, direction: row.direction, entry, exit, plan: readPlan(row.source_evidence, row.symbol), rate: 1 })),

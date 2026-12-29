@@ -138,7 +138,7 @@ beforeEach(async () => {
 describe("market lists", () => {
   it("stays gold only until the owner starts", async () => {
     expect(await loadMarketLists()).toEqual({ started: false, public: ["XAUUSD"], vip: ["XAUUSD"] });
-    expect(await destinationChats("XAUUSD")).toEqual({ all: [PUBLIC, VIP], free: PUBLIC });
+    expect(await destinationChats("XAUUSD")).toEqual({ all: [PUBLIC, VIP], teaser: null });
     expect((await destinationChats("BTCUSD")).all).toEqual([]);
   });
   it("creates every instrument once and gives 8 public and 15 VIP markets", async () => {
@@ -159,8 +159,8 @@ describe("market lists", () => {
 describe("where a signal goes", () => {
   beforeEach(start);
   it("sends public markets to both channels and VIP markets to the VIP channel only", async () => {
-    expect(await destinationChats("BTCUSD")).toEqual({ all: [PUBLIC, VIP], free: PUBLIC });
-    expect(await destinationChats("GBPJPY")).toEqual({ all: [VIP], free: null });
+    expect(await destinationChats("BTCUSD")).toEqual({ all: [PUBLIC, VIP], teaser: null });
+    expect(await destinationChats("GBPJPY")).toEqual({ all: [VIP], teaser: PUBLIC });
   });
   it("posts a GBPJPY signal once, to VIP, with its own name and decimals", async () => {
     await storeCandles("GBPJPY", m15("GBPJPY", 213));
@@ -382,13 +382,14 @@ describe("owner panel", () => {
     await close(loss, 0.619, "STOP_LOSS_HIT");
     await post(await makeSignal("EURUSD", EUR, "ACTIVE"), PUBLIC, VIP);
     const { html } = await accuracyScreen();
-    expect(cells(html, "Accuracy")).toEqual(["100%", "50%"]);
+    expect(cells(html, "Accuracy")).toEqual(["100% (1, too few)", "50% (2, too few)"]);
     expect(cells(html, "Signals sent")).toEqual(["2", "3"]);
     expect(cells(html, "Running")).toEqual(["1", "1"]);
     expect(cells(html, "Wins")).toEqual(["1", "1"]);
     expect(cells(html, "Losses")).toEqual(["0", "1"]);
     expect(cells(html, "Calculated P/L")).toEqual(["+$200.00", "+$100.00"]);
-    expect(html.split("market by market")[1]).not.toContain("AUDUSD");
+    expect(html.split("Public, by chart")[1].split("VIP, by strategy")[0]).not.toContain("AUDUSD");
+    for (const name of ["Trend", "Pullback", "Breakout", "Liquidity sweep", "Range"]) expect(html.split("VIP, by strategy")[1]).toContain(`<td>${name}</td>`);
   });
   it("shows closed and running signals in the profit screen", async () => {
     await start();

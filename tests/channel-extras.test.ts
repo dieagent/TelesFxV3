@@ -3,10 +3,10 @@ import { drainBroadcastQueue, type TelegramTransport } from "@/lib/broadcast/que
 import { sql, sqlOne } from "@/lib/db";
 import { savePriceAlert, alertChoices, parseAlertChoice, removePriceAlert, MAX_ACTIVE_ALERTS } from "@/lib/market/alert-buttons";
 import { buildScreen, type ScreenContext } from "@/lib/nav/screens";
-import { extraEnabled, toggleExtra } from "@/lib/signals/extras";
+import { extraEnabled, switchOnAskedExtras, switchOnAskedStrategies, teaserMissing, toggleExtra } from "@/lib/signals/extras";
 import { monitorOpenSignals } from "@/lib/signals/monitor";
 import { publishSignal } from "@/lib/signals/publisher";
-import { setSetting } from "@/lib/signals/settings";
+import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
 import { loadClosedSignalStats } from "@/lib/signals/stats";
 import { createSignalFromProposal, loadSignalByPublicId, loadSignalMessages, saveTelegramMessage, type SignalRow } from "@/lib/signals/store";
 import { formatTeaserPost, renderTeaserCard } from "@/lib/signals/teaser";
@@ -38,7 +38,7 @@ const isPng = (png: Buffer) => png.subarray(0, 4).toString("hex") === "89504e47"
 beforeAll(installMarketMock);
 afterAll(restoreMarketMock);
 beforeEach(async () => {
-  await sql("delete from system_settings where key in ('early_close_post_enabled','weekly_results_enabled','vip_teaser_enabled','vip_channel_id') or key like 'weekly_results:%'");
+  await sql("delete from system_settings where key in ('early_close_post_enabled','weekly_results_enabled','vip_teaser_enabled','vip_channel_id','signal_markets_public','signal_markets_vip') or key like 'weekly_results:%' or key like 'extra_asked_on:%'");
   await setSetting("publication_enabled", true);
   await setSetting("kill_switch", false);
   await setSetting("signal_channel_id", String(FREE));
@@ -111,6 +111,8 @@ describe("VIP teaser", () => {
   it("gives the free channel a preview, the VIP channel the levels, and the free channel only the ending", async () => {
     await setSetting("vip_channel_id", String(VIP));
     await setSetting("vip_teaser_enabled", true);
+    await setSetting("signal_markets_public", ["BTCUSD"]);
+    await setSetting("signal_markets_vip", ["XAUUSD", "BTCUSD"]);
     const signal = await fixture("PENDING_APPROVAL");
     const { persistCandlesForTest } = await import("./helpers/store-candles");
     await persistCandlesForTest();
@@ -136,6 +138,36 @@ describe("VIP teaser", () => {
     expect(jobs.map((job) => job.chats)).toEqual([String(VIP), `${VIP},${FREE}`]);
     expect(jobs[1].html).toContain("Stop loss reached");
   });
+  it("leaves the public markets with their full signal in both channels", async () => {
+    await setSetting("vip_channel_id", String(VIP));
+    await setSetting("vip_teaser_enabled", true);
+    await setSetting("signal_markets_public", ["XAUUSD"]);
+    const signal = await fixture("PENDING_APPROVAL");
+    const { persistCandlesForTest } = await import("./helpers/store-candles");
+    await persistCandlesForTest();
+    const kinds: string[] = [];
+    await publishSignal(signal, { sendMessage: async (_chat, _html, options) => { kinds.push(String(options?.channelPost)); return { messageId: 950 + kinds.length }; } });
+    expect(kinds).toEqual(["signal", "signal"]);
+  });
+  it("switches the three asked posts on once, and a later turn off stays off", async () => {
+    expect(await switchOnAskedExtras()).toEqual(["early", "weekly"]);
+    await toggleExtra("weekly", 42);
+    await setSetting("vip_channel_id", String(VIP));
+    await sql("update subscription_plans set stars_price = 5000, duration_days = 30 where code = 'vip_30d'");
+    const later = await switchOnAskedExtras();
+    if ((await teaserMissing()).length === 0) expect(later).toEqual(["teaser"]);
+    expect(await extraEnabled("weekly")).toBe(false);
+    expect(await extraEnabled("early")).toBe(true);
+    expect(await switchOnAskedExtras()).toEqual([]);
+  });
+  it("lets all strategies signal once, and keeps the owner's later choice", async () => {
+    await sql("delete from system_settings where key in ('reward_check_target','all_strategies_asked_on')");
+    expect(await switchOnAskedStrategies()).toBe(true);
+    expect((await loadSignalSettings()).rewardTarget).toBe("tp2");
+    await setSetting("reward_check_target", "tp1");
+    expect(await switchOnAskedStrategies()).toBe(false);
+    expect((await loadSignalSettings()).rewardTarget).toBe("tp1");
+  });
   it("locks open levels in the bot for free users only", async () => {
     await setSetting("vip_channel_id", String(VIP));
     const signal = await fixture("ACTIVE");
@@ -146,6 +178,8 @@ describe("VIP teaser", () => {
     const text = async (screen: string, ctx: ScreenContext) => JSON.stringify({ ...(await buildScreen(screen, ctx)), photo: null });
     expect(await text("signals.detail", as(freeUser.id, 779001))).toContain("2640.00");
     await setSetting("vip_teaser_enabled", true);
+    await setSetting("signal_markets_public", ["BTCUSD"]);
+    await setSetting("signal_markets_vip", ["XAUUSD", "BTCUSD"]);
     for (const screen of ["signals.detail", "signals.today"]) expect(await text(screen, as(freeUser.id, 779001))).not.toMatch(/2640\.00|2660\.00|2670\.00|LONG/);
     expect(await text("signals.detail", as(vipUser.id, 779002))).toContain("2640.00");
     expect(await text("signals.detail", as(freeUser.id, 779001, true))).toContain("2640.00");

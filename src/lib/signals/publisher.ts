@@ -36,9 +36,9 @@ export type PublishResult = {
   jobId?: string;
 };
 
-type Destinations = { all: number[]; free: number | null };
+type Destinations = { all: number[]; teaser: number | null };
 
-/** `free` is the public signal channel when it is a different chat from the VIP channel. */
+/** `all` gets the full signal. `teaser` is the public channel for a market that only VIP members get. */
 export async function destinationChats(symbol = "XAUUSD"): Promise<Destinations> {
   const { storedChatId } = await import("@/lib/owner-ids");
   const signalChannel = (await storedChatId("signal_channel_id")) ?? env("SIGNAL_CHANNEL_ID");
@@ -49,10 +49,11 @@ export async function destinationChats(symbol = "XAUUSD"): Promise<Destinations>
     return Number.isSafeInteger(id) && id < 0 ? id : null;
   };
   const lists = await loadMarketLists();
-  const signals = lists.public.includes(symbol) ? valid(signalChannel) : null;
+  const open = valid(signalChannel);
+  const signals = lists.public.includes(symbol) ? open : null;
   const vip = lists.vip.includes(symbol) ? valid(await storedVipChannelId()) : null;
   const all = [...new Set([signals, vip].filter((id): id is number => id !== null))];
-  return { all, free: signals !== null && signals !== vip ? signals : null };
+  return { all, teaser: signals === null && vip !== null && open !== vip ? open : null };
 }
 
 async function publicationBlock(signal: SignalRow, automatic: boolean): Promise<PublishResult | null> {
@@ -80,7 +81,7 @@ export async function publishSignal(
   const automatic = options?.automatic === true;
   const blocked = await publicationBlock(signal, automatic);
   if (blocked) return blocked;
-  const { all: channels, free } = await destinationChats(signal.symbol);
+  const { all: channels, teaser: preview } = await destinationChats(signal.symbol);
   if (!channels.length) {
     await emitDeskEvent({ type: "signal.publication_blocked", entity: "signal", entityId: signal.public_id, payload: { reason: "channel_unconfigured" } });
     return { published: false, reason: "signal channel is not configured" };
@@ -108,12 +109,14 @@ export async function publishSignal(
   if (changed) return changed;
 
   const previous = await loadSignalMessages(signal.id);
-  const teaserFor = (await extraEnabled("teaser")) ? free : null;
+  const teaserFor = (await extraEnabled("teaser")) ? preview : null;
   const delivered = new Set(previous.filter(row => (row.kind === "signal" || row.kind === "signal_teaser") && Number(row.chat_id) < 0).map(row => Number(row.chat_id)));
   let sentAny = delivered.size > 0;
   let uncertain = false;
   if (transport) {
-    for (const chatId of channels) {
+    // The preview goes last, and only when VIP really has the signal it announces.
+    for (const chatId of teaserFor === null ? channels : [...channels, teaserFor]) {
+      if (chatId === teaserFor && !sentAny) break;
       if (delivered.has(chatId)) continue;
       if (sentAny) {
         const stopped = await publicationBlock(signal, automatic);

@@ -51,7 +51,7 @@ _Last updated: 29 Dec 2026, 8:20 PM IST · `main` at `43a0065` plus this commit_
 ## 4. Current business state
 - VIP costs **1 Star / 30 days (TEST)**. Referral is 10% (but see bug 6.4: the leaderboard card shows 25%/10%). Minimum payout is 1 Star. **The owner still has to give real prices.**
 - Premium emoji in channel posts: `/channelemoji test` (owner, private chat) sends one test post to the channel; `/channelemoji on` or `off` switches forwarding from the owner's chat. Default is off.
-- Channel posts (owner panel, Settings, Channel posts): early close post, weekly results card and VIP teaser. All three are off until the owner turns them on, and none goes out while publication is off. The teaser needs a confirmed VIP channel and a VIP price; while it is on, free users cannot open the levels of a running signal in the bot. No migration was needed.
+- Channel posts (owner panel, Settings, Channel posts): early close post, weekly results card and VIP teaser. The owner asked for all three to be on (30 Dec); the tick switches each one on a single time, and a later turn off in the panel stays off. None goes out while publication is off. The teaser needs a confirmed VIP channel and a VIP price, and is posted in the public channel only for markets that VIP alone gets. No migration was needed.
 - Closing a running signal in the panel records the live gold price as its result, so it counts in the stats.
 - Signal publication is **OFF / manual**. The owner panel Home has a ▶️ Start / ⏸ Pause automation toggle.
 
@@ -124,3 +124,4 @@ The automated tests pass, but **the real Telegram rendering is bad**. Verify vis
 - Profit per signal (`src/lib/signals/profit.ts`) is calculated from recorded levels and is not a real account.
 - Session cards and news alerts: `src/notifications/channel-alerts.ts`. The Pause button stops them too.
 - No test or sample text goes to a channel (`assertRealPost`). The only exception is the owner's single VIP test round.
+- The owner asked for every strategy (30 Dec): the tick set `reward_check_target` to tp2 a single time. Accuracy in /panel is split by channel, strategy and chart, with the number of decided signals beside each figure.
