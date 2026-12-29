@@ -556,14 +556,23 @@ async function calendarScreen(ctx: ScreenContext): Promise<DeskScreen> {
 
 async function newsScreen(ctx: ScreenContext): Promise<DeskScreen> {
   const values = await deskValues(ctx);
+  const buttons = [[iconButton("Refresh", "mkt:news", "loading")]];
+  const built = screen("market.news", "<h3>{e:news} Market news</h3><p>Market headlines are context, not trading instructions.</p>", buttons, undefined, values);
+  // Rich copy variants replace the fallback HTML. Always append the actual provider
+  // headlines so they remain visible on every one of the rotating variants.
   try {
     const items = await fetchNews(5);
-    if (!items.length) return screen("market.news", `<h3>{e:news} News</h3><p>{e:info} No headline is listed right now.</p><p>{e:time} ${escapeText(String(values.next_session))}</p>`, [], await loadCardPhoto("live_price"), values);
-    const list = items.map((item) => `<li><a href="${escapeText(item.url)}">${escapeText(item.title)}</a></li>`).join("");
-    return screen("market.news", `<h3>{e:news} News</h3><ul>${list}</ul><details><summary>{e:info} How the desk uses news</summary><p>Headlines are context. A signal still needs live candles and the risk gate.</p></details>`, [], await loadCardPhoto("live_price"), values);
+    built.values = { ...values, news_sources: items.length ? [...new Set(items.map(item => item.publisher ?? item.source))].join(", ") : "No current headlines" };
+    built.appendHtml = items.length ? "<h3>Latest sourced headlines</h3>" + items.map(item => {
+      const when = item.publishedAt ? formatDeskTime(item.publishedAt) : "Time unavailable";
+      const label = item.source === "biquote" ? "Gold market" : "Official macro context";
+      return `<p><b><a href="${escapeText(item.url)}">${escapeText(item.title)}</a></b><br>${escapeText(item.publisher ?? item.source)} · ${escapeText(String(when))} · ${label}</p>`;
+    }).join("") : "<p>No current headline was returned by the verified feeds. Tap Refresh to try again.</p>";
   } catch {
-    return screen("market.news", `<h3>{e:news} News</h3><p>{e:info} The news feed is quiet. No headline was added by hand.</p>`, [], await loadCardPhoto("live_price"), values);
+    built.values = { ...values, news_sources: "Feed temporarily unavailable" };
+    built.appendHtml = "<p>{e:info} News feeds are temporarily unavailable. No headline was added by hand. Tap Refresh to retry.</p>";
   }
+  return built;
 }
 
 async function vipPlans(ctx: ScreenContext, id: string): Promise<DeskScreen> {
@@ -726,7 +735,14 @@ async function supportScreen(ctx: ScreenContext): Promise<DeskScreen> {
 async function supportPageScreen(ctx: ScreenContext, rawSlug: string): Promise<DeskScreen> {
   const slug = supportSlug(rawSlug);
   const page = await loadDeskPage("support", slug);
-  const values = await deskValues(ctx, { page_lead: page.lead, page_body: page.body_html });
+  let body = page.body_html;
+  if (slug === "terms") {
+    const row = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'terms_text'").catch(() => null);
+    if (typeof row?.value === "string" && row.value.trim()) {
+      body = row.value.split(/\n{2,}/).map(part => `<p>${escapeText(part).replace(/\n/g, "<br>")}</p>`).join("");
+    }
+  }
+  const values = await deskValues(ctx, { page_lead: page.lead, page_body: body });
   const buttons = slug === "contact"
     ? [[iconButton("Open ticket", "sup:ticket", "support", "primary")]]
     : slug === "vip"
@@ -735,7 +751,7 @@ async function supportPageScreen(ctx: ScreenContext, rawSlug: string): Promise<D
   return {
     id: `support.${slug}`,
     parent: "support",
-    html: `<h3>{e:support} ${escapeText(page.title)}</h3><p>${escapeText(page.lead)}</p>${page.body_html}`,
+    html: `<h3>{e:support} ${escapeText(page.title)}</h3><p>${escapeText(page.lead)}</p>${body}`,
     buttons: [...buttons, styledNav("support")],
     photo: await loadCardPhoto("character"),
     values,

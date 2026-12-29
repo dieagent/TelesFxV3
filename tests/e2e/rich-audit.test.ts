@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { findLeaks } from "@/copy/leaks";
 import { sqlOne } from "@/lib/db";
+import { EMOJI_KEYS } from "@/lib/emoji/dictionary";
+import { importEmojiPack } from "@/lib/emoji/import";
+import { clearEmojiCache } from "@/lib/emoji/resolve";
 import { bootHarness, callbackButtons, onboard, OWNER, press, seedCommercialDefaults, sendText, shutdownHarness, USER } from "./harness";
 import type { TelegramCall } from "./telegram-mock";
 
@@ -17,6 +20,7 @@ const COMMANDS = ["/start", "/menu", "/price", "/vip", "/plans", "/referrals", "
 
 const findings: string[] = [];
 const visited = new Set<string>();
+let premiumButtonsVerified = 0;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -64,7 +68,12 @@ function audit(calls: TelegramCall[], step: string, chatId: number): void {
       const item = asRecord(block);
       if (item?.type !== "buttons" || !Array.isArray(item.buttons)) continue;
       for (const button of item.buttons) {
-        const label = textOf(asRecord(button)?.text);
+        const record = asRecord(button);
+        const label = textOf(record?.text);
+        const parts = Array.isArray(record?.text) ? record.text : [record?.text];
+        const icons = parts.filter(part=>asRecord(part)?.type==="custom_emoji");
+        if (icons.length !== 1) findings.push(`${step}: button missing exactly one premium icon (${label})`);
+        else premiumButtonsVerified++;
         if (/^·\s/.test(label.trim())) findings.push(`${step}: button uses the dot marker '${label}'`);
       }
     }
@@ -90,6 +99,9 @@ async function walk(user: typeof USER, queue: string[], label: string, limit: nu
 beforeAll(async () => {
   await bootHarness();
   await seedCommercialDefaults();
+  const emoji = [...new Set([...EMOJI_KEYS.map(x=>x.unicode),"🪙","⬅️","🔄","📝","🥇"])];
+  await importEmojiPack({setName:"AuditPremiumPack", title:"Audit premium", stickers:emoji.map((value,i)=>({custom_emoji_id:String(91000000+i),emoji:value,format:"static" as const}))});
+  clearEmojiCache();
 }, 60_000);
 
 afterAll(async () => {
@@ -307,6 +319,7 @@ describe("rich delivery and leak audit", () => {
 
   it("records no legacy fallback or leak on any walked screen", () => {
     console.log(`walked ${visited.size} button presses`);
+    expect(premiumButtonsVerified).toBeGreaterThan(100);
     expect(findings, findings.join("\n")).toEqual([]);
   });
 });

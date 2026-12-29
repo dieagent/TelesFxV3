@@ -270,7 +270,7 @@ export function registerMembershipHandlers(bot: Bot) {
   bot.command("terms", async (ctx) => {
     const terms = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'terms_text'");
     const text = typeof terms?.value === "string" ? terms.value : "Terms are not configured yet. Ask the owner before purchasing.";
-    if (ctx.chat?.id) await sendRichOrHtml(bot, ctx.chat.id, `<h3>{e:shield} Terms</h3><p>${escapeHtml(text)}</p>`);
+    if (ctx.chat?.id) await sendRichOrHtml(bot, ctx.chat.id, `<h3>{e:shield} Terms</h3>${text.split(/\n{2,}/).map(section=>`<p>${escapeHtml(section).replace(/\n/g,"<br>")}</p>`).join("")}`);
   });
 
   bot.command("members", async (ctx) => {

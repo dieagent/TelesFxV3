@@ -259,7 +259,7 @@ export async function loadSignalById(id: string): Promise<SignalRow | null> {
 export async function loadOpenSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
     `select * from signals
-     where status in ('DRAFT','VALIDATING','PENDING_APPROVAL','PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
+     where closed_at is null and status in ('DRAFT','VALIDATING','PENDING_APPROVAL','PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
      order by id asc`,
   );
 }
@@ -267,7 +267,7 @@ export async function loadOpenSignals(): Promise<SignalRow[]> {
 export async function loadMonitorableSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
     `select * from signals
-     where status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
+     where closed_at is null and published_at is not null and status in ('PENDING_ENTRY','ACTIVE','TP1_HIT','TP2_HIT','BREAK_EVEN')
      order by id asc`,
   );
 }

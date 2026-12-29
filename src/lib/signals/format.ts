@@ -35,13 +35,18 @@ export function formatResultPost(input: {
   signal: SignalRow;
   status: string;
   price: number | null;
+  eventKey?: string;
+  eventPips?: number;
+  eventR?: number | null;
 }): string {
+  const arm = input.eventKey?.startsWith("be-arm:");
+  const label = arm ? "STOP MOVED TO ENTRY · trade remains open" : input.status;
   return [
     `<b>TELES FX V3 · result</b>`,
-    `<code>${escapeHtml(input.signal.public_id)}</code> · ${escapeHtml(input.signal.direction)} · ${escapeHtml(input.status)}`,
+    `<code>${escapeHtml(input.signal.public_id)}</code> · ${escapeHtml(input.signal.direction)} · ${escapeHtml(label)}`,
     `Entry <code>${formatPrice(Number(input.signal.entry))}</code>  Level <code>${formatPrice(input.price)}</code>`,
-    input.signal.pips ? `Pips: <code>${input.signal.pips}</code>` : null,
-    input.signal.r_multiple ? `R: <code>${input.signal.r_multiple}</code>` : null,
+    !arm && Number.isFinite(input.eventPips ?? (input.signal.pips == null ? NaN : Number(input.signal.pips))) ? `Recorded level pips: <code>${input.eventPips ?? input.signal.pips}</code>` : null,
+    !arm && (input.eventR ?? input.signal.r_multiple) != null ? `R: <code>${input.eventR ?? input.signal.r_multiple}</code>` : null,
     "Outcome recorded from stored candles. Ambiguous prints stay under review.",
   ].filter((line) => line !== null).join("\n");
 }

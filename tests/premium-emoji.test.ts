@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderRich, isValidEmojiAlternative, sanitizeCustomEmojiAlternatives } from "@/copy/renderRich";
 import { buttonsToBlocks } from "@/copy/blocks";
 import { importEmojiPack } from "@/lib/emoji/import";
-import { clearEmojiCache, resolveButtonIconDetails } from "@/lib/emoji/resolve";
+import { clearEmojiCache, resolveButtonIconDetails, chooseButtonIcon, type LibraryRow, type MappedButtonEmoji } from "@/lib/emoji/resolve";
 import { sql } from "@/lib/db";
 
 function collectCustomEmoji(node: unknown, out: Array<{ custom_emoji_id: string; alternative_text: string }> = []) {
@@ -76,6 +76,16 @@ describe("premium emoji rendering", () => {
     const rendered = await renderRich("test.back", { chatId: "back-test", fallbackHtml: "<p>Test</p>", buttons: [[{text:"Back",callback_data:"nav:back"}]] });
     const back = collectCustomEmoji(rendered.blocks.find(block => block.type === "buttons"));
     expect(back).toEqual([{type:"custom_emoji",custom_emoji_id:"5003",alternative_text:"⬅️"}]);
+  });
+
+  it("resolves semantic alternatives instead of falling back to normal emoji", () => {
+    const make = (custom_emoji_id: string, emoji: string, set_name="TgAndroidIcons"):LibraryRow => ({custom_emoji_id,emoji,set_name,is_default:false,tags:[]});
+    const library=[make("a","🪙","FinanceEmoji"),make("b","📰"),make("c","🔄"),make("d","⬅️"),make("e","📝"),make("f","🥇"),make("g","✅"),make("h","ℹ️"),make("i","🏠"),make("j","🔗"),make("k","📈")];
+    const mapped:MappedButtonEmoji[]=[["gold",0],["news",1],["loading",2],["back",3],["academy",4],["leaderboard",5],["success",6],["info",7],["link",9],["new_signal",10]].map(([key,index])=>({...library[Number(index)],key:String(key),weight:1}));
+    const expected:Record<string,string>={gold:"a",news:"b",loading:"c",refresh:"c",back:"d",academy:"e",leaderboard:"f",ok:"g",info:"h",home:"i",website:"j",new_signal:"k",unknown:"h"};
+    for(const [key,id] of Object.entries(expected))expect(chooseButtonIcon(key,library,mapped,{}).customEmojiId,key).toBe(id);
+    expect(chooseButtonIcon("gold",library,mapped,{gold:"i"}).customEmojiId).toBe("i");
+    expect(chooseButtonIcon("gold",[],[],{}).customEmojiId).toBeUndefined();
   });
 
   it("repairs custom emoji whose alternative is not a valid emoji", () => {

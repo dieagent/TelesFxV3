@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { writeFileSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql, sqlOne } from "@/lib/db";
@@ -174,8 +174,12 @@ describe("e2e webhook harness", () => {
       expect(agreement(result.calls)).toContain("ob:risk:accept");
       expect(agreement(result.calls)).not.toContain("hub:sig");
     }
+    const termsText=readFileSync(path.join(process.cwd(),"docs/platform-terms-v1.txt"),"utf8").trim();
+    await sql("insert into system_settings(key,value,updated_at) values ('terms_text',$1::jsonb,now()) on conflict(key) do update set value=excluded.value",[JSON.stringify(termsText)]);
     const terms = await press(fresh, "ob:terms");
     expect(agreement(terms.calls)).toContain("ob:start");
+    expect(JSON.stringify(terms.calls)).toContain("Your applicable consumer rights remain unaffected");
+    expect(JSON.stringify(terms.calls)).toContain("Data and service changes");
     const declined = await press(fresh, "ob:risk:decline");
     expect(agreement(declined.calls)).toContain("ob:start");
     const blocked = await press(fresh, "hub:mkt", { old: true });
@@ -188,6 +192,19 @@ describe("e2e webhook harness", () => {
     expect(agreement(account.calls)).toEqual(expect.arrayContaining(["hub:aca","hub:sup","me:profile","me:set","me:ref"]));
     const stored = await sqlOne<{risk_accepted_at: string | null}>("select u.risk_accepted_at from users u join telegram_accounts a on a.user_id=u.id where a.telegram_user_id=$1",[fresh.id]);
     expect(stored?.risk_accepted_at).toBeTruthy();
+  });
+
+  it("shows actual provider and official fallback headlines even with rotating rich-copy variants", async () => {
+    await onboard(USER);
+    const result = await press(USER, "mkt:news", { repro: ["Market", "News"] });
+    expect(result.status).toBe(200);
+    const payload = JSON.stringify(result.calls);
+    expect(payload).toContain("Gold holds range as dollar steadies");
+    expect(payload).toContain("Desk Wire");
+    expect(payload).toContain("GDP estimate released");
+    expect(payload).toContain("Official macro context");
+    expect(payload).toContain("https://www.bea.gov/news/example-gdp");
+    expect(callbackButtons(result.calls).some(b=>b.text.endsWith("Refresh")&&b.data==="mkt:news")).toBe(true);
   });
 
   it("runs every public command for a normal user with AI off", async () => {

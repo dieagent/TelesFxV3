@@ -212,6 +212,7 @@ describe("owner automation toggle and tick publishing", () => {
       expiresAt: new Date(Date.now() + 3600_000).toISOString(),
     });
     await saveTelegramMessage(CHANNEL, 55, open.id, "signal");
+    await sql("update signals set published_at = now() - interval '1 hour' where id=$1", [open.id]);
 
     await pressOwner("op:auto:pause:yes");
     expect((await loadAutomationState()).running).toBe(true);
@@ -226,14 +227,14 @@ describe("owner automation toggle and tick publishing", () => {
       [CHANNEL],
     );
     h.sent = [];
-    h.monitorCandles = [candle({ openTime: new Date().toISOString(), open: 2650, high: 2657, low: 2649, close: 2656.5 })];
+    h.monitorCandles = [candle({ openTime: new Date(Date.now()-30*60_000).toISOString(), open: 2651, high: 2657, low: 2650.8, close: 2656.5 })];
     const result = await runTick();
     expect(result.engine).not.toHaveProperty("error");
     expect(result.monitor).not.toHaveProperty("error");
     expect(newSignals()).toBe(0);
     expect(h.sent.some((m) => m.html === "queued new signal")).toBe(false);
     expect(["TP1_HIT", "BREAK_EVEN"]).toContain((await loadSignalByPublicId(open.public_id))?.status);
-    expect(h.sent.some((m) => m.chatId === CHANNEL && (m.method === "edit" || m.method === "message"))).toBe(true);
+    expect(h.sent.some((m) => m.chatId === CHANNEL && (m.method === "edit" || m.method === "message"))).toBe(false);
 
     const logs = await sql<{ body: string }>("select body from owner_log_queue where category='admin' and body like '%Automation %' order by id");
     expect(logs.some((l) => l.body.includes("Automation started"))).toBe(true);

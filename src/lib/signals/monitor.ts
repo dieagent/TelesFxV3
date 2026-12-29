@@ -7,13 +7,14 @@ import { loadSignalSettings } from "@/lib/signals/settings";
 import { persistClosedMetrics } from "@/lib/signals/stats";
 import {
   loadMonitorableSignals,
+  loadSignalById,
   loadTargets,
   markTargetHit,
   transitionSignal,
   type SignalRow,
 } from "@/lib/signals/store";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
-import { sql } from "@/lib/db";
+import { sql, withTransaction } from "@/lib/db";
 
 function eventTypeFor(status: SignalState): DeskEventType {
   if (status === "ACTIVE") return "signal.entry";
@@ -56,55 +57,49 @@ export async function monitorOpenSignals(options?: {
   const now = options?.now ?? new Date();
 
   for (const signal of signals) {
-    const candles = options?.candles
-      ?? await loadStoredCandlesAfter("M15", signal.last_monitored_open_time, 200);
-    let targets = await loadTargets(signal.id);
-    let monitored = toMonitored(signal, targets, settings.breakEvenAfterTp1);
+    const cursor = signal.published_at && signal.last_monitored_open_time && new Date(signal.last_monitored_open_time).getTime() > new Date(signal.published_at).getTime() ? signal.last_monitored_open_time : signal.published_at;
+    if (!cursor) continue;
+    const duration = 15 * 60_000;
+    const source = options?.candles ?? await loadStoredCandlesAfter("M15", cursor, 200);
+    const candles = [...new Map(source.filter(c => c.complete && c.timeframe === "M15" && Date.parse(c.openTime) > Date.parse(String(cursor)) && Date.parse(c.openTime) + duration <= now.getTime()).map(c => [c.openTime,c])).values()].sort((a,b) => Date.parse(a.openTime)-Date.parse(b.openTime));
+    let monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1);
     for (const candle of candles) {
-      const events = monitorCandle(monitored, candle, now);
-      for (const event of events) {
-        const wrote = await transitionSignal(signal, event.toStatus, event.key, event.price, {
-          candleOpenTime: candle.openTime,
-          high: candle.high,
-          low: candle.low,
-          close: candle.close,
-          ambiguous: event.ambiguous ?? false,
-        });
-        if (!wrote) continue;
-        eventsWritten += 1;
-        if (event.targetIndex) await markTargetHit(signal.id, event.targetIndex);
-        if (event.key.startsWith("be-arm:")) {
-          await sql("update signals set break_even_applied = true, stop_loss = entry, status = $2 where id = $1", [signal.id, "BREAK_EVEN"]);
-          signal.break_even_applied = true;
-          signal.stop_loss = signal.entry;
-          signal.status = "BREAK_EVEN";
+      const eventTime = new Date(Date.parse(candle.openTime) + duration);
+      const events = monitorCandle(monitored, candle, eventTime);
+      await withTransaction(async () => {
+        for (const event of events) {
+          const price = event.ambiguous || event.toStatus === "EXPIRED" || event.toStatus === "INVALIDATED" ? null : event.price;
+          if (!(await transitionSignal(signal, event.toStatus, event.key, price, { candleOpenTime: candle.openTime, high: candle.high, low: candle.low, close: candle.close, ambiguous: event.ambiguous ?? false }))) continue;
+          eventsWritten += 1;
+          if (event.targetIndex) await markTargetHit(signal.id, event.targetIndex);
+          if (event.key.startsWith("be-arm:")) {
+            await sql("update signals set break_even_applied = true, stop_loss = entry where id = $1", [signal.id]);
+            signal.break_even_applied = true;
+            signal.stop_loss = signal.entry;
+          }
+          const finalTarget = Boolean(event.targetIndex && events.some(e => e.toStatus === "CLOSED") && event.targetIndex === Math.max(...monitored.targets.map(t=>t.index)));
+          if (price !== null && (finalTarget || event.toStatus === "CLOSED" || event.toStatus === "STOP_LOSS_HIT" || event.key.startsWith("be:"))) {
+            await persistClosedMetrics(signal.id, signal.direction, Number(signal.entry), Number(signal.original_stop_loss ?? signal.stop_loss), price, finalTarget ? "CLOSED" : event.toStatus);
+          }
+          await emitDeskEvent({ type: eventTypeFor(event.toStatus), entity: "signal", entityId: signal.public_id, payload: { status: event.toStatus, price, candle: candle.openTime } });
+          if (event.toStatus !== "CLOSED" || !events.some(e => e.targetIndex)) {
+            const refreshed = await loadSignalById(signal.id);
+            await publishSignalUpdate(refreshed ?? signal, event.toStatus, price, options?.transport ?? null, event.key);
+          }
         }
-        await emitDeskEvent({
-          type: eventTypeFor(event.toStatus),
-          entity: "signal",
-          entityId: signal.public_id,
-          payload: { status: event.toStatus, price: event.price, candle: candle.openTime },
-        });
-        if (["ACTIVE", "TP1_HIT", "TP2_HIT", "TP3_HIT", "STOP_LOSS_HIT", "BREAK_EVEN", "EXPIRED", "AMBIGUOUS", "CLOSED"].includes(event.toStatus)) {
-          await publishSignalUpdate(signal, event.toStatus, event.price, options?.transport ?? null);
-        }
-        if (["STOP_LOSS_HIT", "CLOSED", "BREAK_EVEN", "TP3_HIT"].includes(event.toStatus) && !event.key.startsWith("be-arm:")) {
-          await persistClosedMetrics(
-            signal.id,
-            signal.direction,
-            Number(signal.entry),
-            Number(signal.original_stop_loss ?? signal.stop_loss),
-            event.price,
-            event.toStatus === "TP3_HIT" ? "CLOSED" : event.toStatus,
-          );
-        }
-      }
+        await sql("update signals set last_monitored_open_time = $2 where id = $1", [signal.id, candle.openTime]);
+      });
       monitored = applyMonitorEvents(monitored, events);
-      targets = monitored.targets;
-      await sql("update signals set last_monitored_open_time = $2 where id = $1", [signal.id, candle.openTime]);
-      signal.last_monitored_open_time = candle.openTime;
-      if (["CLOSED", "EXPIRED", "CANCELLED", "INVALIDATED", "STOP_LOSS_HIT", "AMBIGUOUS"].includes(monitored.status)) break;
-      if (monitored.status === "BREAK_EVEN" && events.some((event) => event.key.startsWith("be:"))) break;
+      if (["CLOSED", "EXPIRED", "CANCELLED", "INVALIDATED", "STOP_LOSS_HIT", "AMBIGUOUS"].includes(monitored.status) || events.some(event => event.key.startsWith("be:"))) break;
+    }
+    if ((options?.candles || source.length < 200) && monitored.status === "PENDING_ENTRY" && signal.expires_at && Date.parse(String(signal.expires_at)) <= now.getTime()) {
+      const key = `expired:${new Date(signal.expires_at).toISOString()}`;
+      await withTransaction(async () => {
+        if (!(await transitionSignal(signal, "EXPIRED", key, null, { reason: "entry validity elapsed" }))) return;
+        eventsWritten += 1;
+        await emitDeskEvent({ type: "signal.expired", entity: "signal", entityId: signal.public_id, payload: { reason: "entry validity elapsed" } });
+        await publishSignalUpdate(signal, "EXPIRED", null, options?.transport ?? null, key);
+      });
     }
   }
 

@@ -128,6 +128,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
     } catch {
       liveSignalScreens = 0;
     }
+    let dailySignalSummary: Record<string, unknown> = { skipped: true };
+    try {
+      const { maybeQueueDailySignalSummary } = await import("@/lib/signals/daily-summary");
+      dailySignalSummary = await maybeQueueDailySignalSummary();
+    } catch {
+      dailySignalSummary = { error: "daily_summary_unavailable" };
+    }
     const broadcast = await drainBroadcastQueue(transport);
     let marketOpenNotices = 0;
     try {
@@ -135,6 +142,14 @@ export async function runTick(): Promise<Record<string, unknown>> {
       marketOpenNotices = await maybeNotifyMarketOpen();
     } catch {
       marketOpenNotices = 0;
+    }
+    let newsPublication: Record<string, unknown> = { skipped: true };
+    try {
+      const { maybePublishMarketNews } = await import("@/notifications/news-publication");
+      newsPublication = await maybePublishMarketNews(transport);
+    } catch {
+      // News outages must not block market, membership or signal processing.
+      newsPublication = { error: "market_news_unavailable" };
     }
     let logSent = 0;
     if (await resolveBotToken()) {
@@ -171,6 +186,8 @@ export async function runTick(): Promise<Record<string, unknown>> {
       liveSignalScreens,
       broadcast,
       marketOpenNotices,
+      newsPublication,
+      dailySignalSummary,
       ownerLogSent: logSent,
       membership,
     };

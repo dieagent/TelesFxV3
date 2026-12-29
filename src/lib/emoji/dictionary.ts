@@ -62,6 +62,16 @@ export const EMOJI_KEYS: EmojiMeaning[] = [
   { key: "session_open", unicode: "🟢", aliases: [] },
   { key: "play", unicode: "▶️", aliases: [] },
   { key: "pause", unicode: "⏸", aliases: [] },
+  { key: "loading", unicode: "🔄", aliases: ["refresh"] },
+  { key: "refresh", unicode: "🔄", aliases: ["loading"] },
+  { key: "shield", unicode: "🛡️", aliases: ["risk_guard"] },
+  { key: "link", unicode: "🔗", aliases: ["website"] },
+  { key: "ai", unicode: "🤖", aliases: ["analysis"] },
+  { key: "unlock", unicode: "🔓", aliases: [] },
+  { key: "diamond", unicode: "💎", aliases: ["premium"] },
+  { key: "eyes", unicode: "👀", aliases: [] },
+  { key: "crown", unicode: "👑", aliases: ["vip"] },
+
 ];
 
 const BY_KEY = new Map(EMOJI_KEYS.map((item) => [item.key, item]));

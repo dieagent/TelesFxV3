@@ -1,5 +1,6 @@
+import { mergeNews, normalizeBiquoteNews, officialMacroNews } from "@/lib/market/news";
 import { TIMEFRAME_TO_BIQUOTE, type Timeframe } from "@/lib/config";
-import { fetchJson } from "@/lib/market/http";
+import { fetchJson, type RetryOptions } from "@/lib/market/http";
 import type { CalendarEvent, Candle, MarketDataProvider, NewsItem, Quote } from "@/lib/market/types";
 import { aliasFor } from "@/lib/market/validate";
 
@@ -123,29 +124,34 @@ export async function fetchCalendarRange(input: {
   to: string;
   countries?: string;
   importance?: string;
-}): Promise<CalendarEvent[]> {
+}, options?: RetryOptions): Promise<CalendarEvent[]> {
   const params = new URLSearchParams({
     from: input.from,
     to: input.to,
     countries: input.countries ?? "US,EU,GB,JP,CN,AU,CA,CH",
   });
   if (input.importance) params.set("importance", input.importance);
-  const rows = await getJson<CalendarRow[]>(`${BASE}/api/calendar?${params.toString()}`);
+  const rows = await fetchJson<CalendarRow[]>(`${BASE}/api/calendar?${params.toString()}`, {}, options);
   return rows.map(mapCalendarRow);
 }
 
 export async function fetchNews(limit = 5): Promise<NewsItem[]> {
-  const rows = await getJson<Array<{
-    title: string;
-    url: string;
-    publisher?: string;
-    publishedDate?: string;
-  }>>(`${BASE}/api/news/market?symbol=XAUUSD&maxResults=${limit}`);
-  return rows.map((row) => ({
-    title: row.title,
-    url: row.url,
-    publisher: row.publisher ?? null,
-    publishedAt: row.publishedDate ?? null,
-    source: "biquote",
-  }));
+  const count = Math.max(0, Math.min(20, Math.trunc(Number.isFinite(limit) ? limit : 5)));
+  if (!count) return [];
+  let primary: NewsItem[] = [];
+  let primaryAvailable = false;
+  try {
+    const rows = await fetchJson<unknown>(`${BASE}/api/news/market?symbol=XAUUSD&maxResults=${count}`, {}, { attempts: 1, timeoutMs: 8000 });
+    primary = mergeNews(normalizeBiquoteNews(rows), [], count);
+    primaryAvailable = true;
+  } catch {
+    // A malformed/failed primary feed must not suppress the independent sources.
+  }
+  if (primary.length >= count) return primary;
+  try {
+    return mergeNews(primary, await officialMacroNews(), count);
+  } catch (error) {
+    if (primaryAvailable) return primary;
+    throw error;
+  }
 }

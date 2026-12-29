@@ -7,6 +7,7 @@ export type BroadcastPayload = {
   signalId: string;
   publicId: string;
   html: string;
+  eventKey?: string;
   photoBase64?: string;
   photoName?: string;
 };
@@ -68,9 +69,9 @@ export async function drainBroadcastQueue(
   if (!transport) return { sent: 0, failed: 0, skipped: 0 };
   const initial = await loadSignalSettings();
   const holdNewSignals = initial.killSwitch || !initial.publicationEnabled;
-  // Held new-signal deliveries must not block updates for existing open signals.
+  // Publication pause gates every signal delivery, including already queued results.
   const jobs = await sql<{ id: string; payload: BroadcastPayload }>(
-    "select id, payload from broadcast_jobs where status in ('queued','running') and ($1::boolean = false or kind <> 'signal') order by id asc limit 5",
+    "select id, payload from broadcast_jobs where status in ('queued','running') and ($1::boolean = false or kind not in ('signal','signal_update','signal_result')) order by id asc limit 5",
     [holdNewSignals],
   );
   let sent = 0;
@@ -88,7 +89,7 @@ export async function drainBroadcastQueue(
     );
     for (const recipient of recipients) {
       const chatId = Number(recipient.chat_id);
-      if (job.payload.kind === "signal") {
+      if (["signal","signal_update","signal_result"].includes(job.payload.kind)) {
         const current = await loadSignalSettings();
         if (current.killSwitch || !current.publicationEnabled) break;
       }

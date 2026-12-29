@@ -6,7 +6,7 @@ import { renderV5Card } from "@/lib/cards/v5-render";
 
 export async function renderLiveCard(
   kind: string,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; draft?: boolean; sample?: boolean } = {},
+  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; eventKey?: string; draft?: boolean; sample?: boolean } = {},
 ): Promise<Buffer> {
   if (kind === "calendar") {
     const { renderCalendarDesign } = await import("@/lib/cards/calendar-design");

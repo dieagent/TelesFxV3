@@ -107,7 +107,7 @@ export async function loadClosedSignalStats(sinceIso?: string): Promise<ClosedSi
     `select public_id, strategy_code, direction, status, outcome, entry::text, exit_price::text, pips::text,
             r_multiple::text, closed_at, stop_loss::text, original_stop_loss::text
      from signals
-     where status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN','AMBIGUOUS')
+     where closed_at is not null and status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN','AMBIGUOUS')
        and ($1::timestamptz is null or closed_at >= $1::timestamptz)
      order by closed_at asc nulls last, id asc`,
     [sinceIso ?? null],

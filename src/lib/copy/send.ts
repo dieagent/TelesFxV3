@@ -7,6 +7,7 @@ import { sql, sqlOne } from "@/lib/db";
 import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
 import { editRichDesk, sendRichDesk } from "@/copy/sendRich";
 import { renderRich } from "@/copy/renderRich";
+import { loadButtonStyleConfig, styleButtons } from "@/lib/nav/buttons";
 
 function looksLikeHome(buttons: CopyButton[][]): boolean {
   return buttons.flat().some((button) => button.callback_data === "hub:sig" || button.callback_data === "hub:mkt" || button.callback_data === "hub:vip");
@@ -169,5 +170,7 @@ export async function copyCaption(
 ): Promise<{ caption: string; keyboard: ReturnType<typeof keyboardFromCopy> }> {
   const rendered = await renderCopy(key, values, lists, locale);
   const caption = replaceEmojiTokensWithUnicode(await resolveEmojiHtml(rendered.text).catch(() => rendered.text));
-  return { caption, keyboard: keyboardFromCopy(rendered.buttons) };
+  const buttons = styleButtons(rendered.buttons, await loadButtonStyleConfig());
+  const icons = await resolveButtonIcons(buttons.flat().map(button => button.icon_key).filter((key): key is string => Boolean(key)));
+  return { caption, keyboard: keyboardFromCopy(buttons, icons) };
 }

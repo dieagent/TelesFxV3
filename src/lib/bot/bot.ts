@@ -137,7 +137,7 @@ async function showAgreement(bot: Bot, ctx: Context, locale: string): Promise<vo
 async function showAgreementTerms(bot: Bot, ctx: Context, locale: string): Promise<void> {
   const row = await sqlOne<{ value: unknown }>("select value from system_settings where key = 'terms_text'");
   const terms = typeof row?.value === "string" && row.value.trim() ? row.value : "Terms are not configured yet. Ask the owner before purchasing.";
-  await sendCopy(bot, ctx, "onboarding.agreement_terms", { terms_text: terms }, {}, locale);
+  await sendCopy(bot, ctx, "onboarding.agreement_terms", { terms_full: terms }, {}, locale);
 }
 
 async function deskValues(userId: string, firstName: string): Promise<Record<string, string>> {

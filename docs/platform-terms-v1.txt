@@ -1,0 +1,20 @@
+TELES FX V3 | Terms of Use
+Effective: 30 December 2026 (IST)
+
+1. Service and eligibility
+TELES FX V3 provides gold-market information, charts, research signals, education and optional digital VIP access. You must be 18 or older and use the service only where lawful. The bot is not a broker, exchange, custodian or execution service. It does not hold your trading funds or place trades on your behalf.
+
+2. Trading risk
+XAUUSD and leveraged products can move quickly. You may lose some or all of the money you trade. Content is general information, not personal investment advice, a guaranteed return or an instruction to trade. Market quotes and signals may be delayed, wrong, incomplete or unavailable. A stop loss or target may not execute at the displayed price. Past results and model scores do not predict future results. Verify prices and risks independently and consult an appropriately authorized professional when needed.
+
+3. VIP and payments
+VIP is digital access, not a deposit, investment or profit-sharing arrangement. Before purchasing, review the displayed plan, Stars price, duration, renewal terms and benefits. Payment must be confirmed by Telegram. Access lasts for the paid period; renewal applies only where the invoice states it. Cancel auto-renew from VIP status or Telegram subscription settings. Cancellation prevents future renewal; it does not automatically refund the current period.
+
+4. Refunds and support
+Contact the bot via /paysupport or Account > Support > Contact for payment problems. Include the receipt or charge ID, date and issue; never share passwords or verification codes. Duplicate charges, failed access and verified billing errors will be reviewed and resolved, including refunds where appropriate or legally required. A losing trade or missed signal does not by itself entitle you to a membership refund. Approved refunds are processed through Telegram Stars. Your applicable consumer rights remain unaffected.
+
+5. Referrals and acceptable use
+Eligible referral rewards follow the published rates, attribution rules, hold periods and payout conditions. No minimum income is guaranteed. Refunded or abusive transactions may reverse related rewards. Do not spam, impersonate others, manipulate attribution, share paid access or misuse the platform. Accounts may be restricted for documented misuse, subject to applicable rights.
+
+6. Data and service changes
+The bot processes Telegram account identifiers, preferences, agreement status, support requests and relevant membership/payment/referral records to operate the service. Never send trading passwords, wallet seed phrases or private keys. Telegram and market-data providers have their own terms. Service features, availability and future plan prices may change; material updates will be communicated as appropriate. These terms do not waive rights that cannot lawfully be waived. For terms, billing or account questions, use Account > Support or /paysupport.

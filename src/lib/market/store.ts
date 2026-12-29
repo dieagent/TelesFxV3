@@ -2,7 +2,7 @@ import type { Timeframe } from "@/lib/config";
 import { sql } from "@/lib/db";
 import type { Candle } from "@/lib/market/types";
 
-export async function loadStoredCandles(timeframe: Timeframe, limit = 220): Promise<Candle[]> {
+export async function loadStoredCandles(timeframe: Timeframe, limit = 220, afterOpenTime?: string): Promise<Candle[]> {
   const rows = await sql<{
     timeframe: Timeframe;
     open_time: string;
@@ -23,9 +23,10 @@ export async function loadStoredCandles(timeframe: Timeframe, limit = 220): Prom
      join market_data_providers p on p.id = c.provider_id
      join instruments i on i.id = c.instrument_id
      where i.symbol = 'XAUUSD' and c.timeframe = $1
-     order by c.open_time desc
+       and ($3::timestamptz is null or (c.open_time > $3::timestamptz and c.is_complete))
+     order by case when $3::timestamptz is not null then c.open_time end asc, c.open_time desc, c.received_at desc
      limit $2`,
-    [timeframe, limit],
+    [timeframe, limit, afterOpenTime ?? null],
   );
   return rows
     .map((row) => ({
@@ -47,7 +48,7 @@ export async function loadStoredCandles(timeframe: Timeframe, limit = 220): Prom
 }
 
 export async function loadStoredCandlesAfter(timeframe: Timeframe, afterOpenTime: string | null, limit = 200): Promise<Candle[]> {
-  const candles = await loadStoredCandles(timeframe, limit);
+  const candles = await loadStoredCandles(timeframe, limit, afterOpenTime ? new Date(afterOpenTime).toISOString() : undefined);
   if (!afterOpenTime) return candles.filter((candle) => candle.complete);
   const after = Date.parse(afterOpenTime);
   return candles.filter((candle) => candle.complete && Date.parse(candle.openTime) > after);

@@ -144,6 +144,13 @@ async function mockedFetch(input: RequestInfo | URL, init?: RequestInit): Promis
     return json({ error: "unmocked biquote path" }, 404);
   }
 
+  // The independent official macro feeds are mocked as well as Biquote.
+  // No Telegram E2E test performs external news requests.
+  if (["www.federalreserve.gov", "www.bea.gov", "www.bls.gov", "www.ecb.europa.eu"].includes(host)) {
+    if (host !== "www.bea.gov") return new Response("<rss><channel/></rss>", { headers: { "content-type": "application/rss+xml" } });
+    return new Response(`<rss><channel><item><title>GDP estimate released</title><link>https://www.bea.gov/news/example-gdp</link><pubDate>${new Date().toUTCString()}</pubDate></item></channel></rss>`, { headers: { "content-type": "application/rss+xml" } });
+  }
+
   if (host === "forex-data-feed.swissquote.com") {
     return json([
       {

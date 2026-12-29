@@ -81,36 +81,32 @@ export function monitorCandle(signal: MonitoredSignal, candle: Candle, now = new
   }
 
   const stopTouched = touched(candle, stopLoss);
-  const nextTarget = signal.targets.find((target) => !target.hit && touched(candle, target.price));
-  if (stopTouched && nextTarget) {
-    return [{
-      key: `ambiguous:${candle.openTime}`,
-      toStatus: "AMBIGUOUS",
-      price: candle.close,
-      ambiguous: true,
-    }];
-  }
+  const remaining = signal.targets.filter((target) => !target.hit).sort((a,b) => a.index-b.index);
+  const hit = remaining.filter((target) => touched(candle, target.price));
+  const ambiguous = () : MonitorEvent[] => [{ key: `ambiguous:${candle.openTime}`, toStatus: "AMBIGUOUS", price: candle.close, ambiguous: true }];
+  const entryAtOpen = candle.open >= (signal.entryZoneLow ?? signal.entry) && candle.open <= (signal.entryZoneHigh ?? signal.entry);
+  if ((stopTouched && hit.length) || (signal.status === "PENDING_ENTRY" && !entryAtOpen && (stopTouched || hit.length))) return ambiguous();
   if (stopTouched) {
     if (breakEvenApplied && Math.abs(stopLoss - signal.entry) < 1e-9) {
       return [...events, { key: `be:${candle.openTime}`, toStatus: "BREAK_EVEN", price: signal.entry }];
     }
     return [...events, { key: `sl:${candle.openTime}`, toStatus: "STOP_LOSS_HIT", price: stopLoss }];
   }
-  if (nextTarget) {
-    const toStatus = (`TP${nextTarget.index}_HIT` as SignalState);
-    events.push({ key: `tp${nextTarget.index}:${candle.openTime}`, toStatus, price: nextTarget.price, targetIndex: nextTarget.index });
-    const remaining = signal.targets.filter((target) => !target.hit && target.index !== nextTarget.index);
-    if (nextTarget.index === 1 && signal.breakEvenAfterTp1 && !breakEvenApplied) {
+  if (hit.some((target, i) => target.index !== remaining[i]?.index)) return ambiguous();
+  for (const target of hit) {
+    const toStatus = (`TP${target.index}_HIT` as SignalState);
+    events.push({ key: `tp${target.index}:${candle.openTime}`, toStatus, price: target.price, targetIndex: target.index });
+    if (target.index === 1 && signal.breakEvenAfterTp1 && !breakEvenApplied) {
+      // OHLC cannot establish a retrace's order relative to TP1.
+      if (touched(candle, signal.entry)) return [...events, ...ambiguous()];
+      if (hit.length === remaining.length) continue;
       breakEvenApplied = true;
       stopLoss = signal.entry;
       events.push({ key: `be-arm:${candle.openTime}`, toStatus: "BREAK_EVEN", price: signal.entry });
-      status = "BREAK_EVEN";
-    } else {
-      status = toStatus;
     }
-    if (remaining.length === 0) {
-      events.push({ key: `closed:${candle.openTime}`, toStatus: "CLOSED", price: nextTarget.price });
-    }
+  }
+  if (hit.length && hit.length === remaining.length) {
+    events.push({ key: `closed:${candle.openTime}`, toStatus: "CLOSED", price: hit.at(-1)!.price });
   }
   void status;
   return events;

@@ -119,7 +119,7 @@
       "section": "onboarding",
       "type": "rich",
       "parse_mode": "HTML",
-      "body": "<h1>TELES FX V3</h1><p>Welcome, <b>{first_name}</b>. Before opening your gold desk, please read this agreement.</p><blockquote><b>Trading risk</b><br>Gold (XAUUSD) and leveraged trading carry a high risk of loss. You may lose some or all of the money you trade.</blockquote><p>Signals, charts and research are informational, not personal financial or investment advice. Past performance does not guarantee future results.</p><p>By selecting <b>I agree and continue</b>, you acknowledge the risks and take responsibility for your trading decisions. You can read our terms before continuing.</p>",
+      "body": "<h1>TELES FX V3</h1><p>Welcome, <b>{first_name}</b>. Before opening your gold desk, please read this agreement.</p><blockquote><b>Trading risk</b><br>Gold (XAUUSD) and leveraged trading carry a high risk of loss. You may lose some or all of the money you trade.</blockquote><p>Signals, charts and research are informational, not personal financial or investment advice. Past performance does not guarantee future results.</p><p>By selecting <b>I agree and continue</b>, you accept the published platform terms, acknowledge trading risks, and take responsibility for your trading decisions. Read the terms before continuing.</p>",
       "buttons": [
         [
           {
@@ -152,7 +152,7 @@
       "section": "onboarding",
       "type": "rich",
       "parse_mode": "HTML",
-      "body": "<h3>{e:info} Terms</h3><p>{terms_text}</p><p>Return to the agreement to accept or decline.</p>",
+      "body": "<h3>{e:info} Terms</h3><p>{terms_full}</p><p>Return to the agreement to accept or decline.</p>",
       "buttons": [
         [
           {
@@ -163,7 +163,7 @@
         ]
       ],
       "placeholders": [
-        "terms_text"
+        "terms_full"
       ],
       "notes": "Owner-managed terms available before consent."
     },

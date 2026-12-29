@@ -32,10 +32,11 @@ export const DEFAULT_BUTTON_STYLE: ButtonStyleConfig = {
     "sig:alerts": "alert",
     "sig:sum": "stats",
     "sig:open:": "new_signal",
-    "sig:refresh:": "time",
+    "sig:refresh:": "loading",
     "perf:": "report",
     "mkt:price": "gold",
     "mkt:live": "gold",
+    "mkt:refresh": "loading",
     "mkt:charts": "chart_up",
     "cht:menu": "chart_up",
     "cht:tf:": "chart_up",
@@ -161,12 +162,13 @@ export function styleButtons(rows: CopyButton[][], config: ButtonStyleConfig): C
     }
     const plain = plainButtonLabel(next.text).toLowerCase();
     const navKey = plain === "back" ? "nav:back" : plain === "home" ? "nav:home" : undefined;
-    const configured = plain === "today" && data === "sig:today" ? "calendar" : lookup(config.icons, navKey ?? data);
+    const refresh = /^(refresh|reload|update)( now)?$/.test(plain);
+    const configured = refresh ? "loading" : plain === "today" && data === "sig:today" ? "calendar" : lookup(config.icons, navKey ?? data);
     // Selection uses its explicit check icon; known actions otherwise use the semantic map.
-    if (navKey || next.icon_key !== "ok") next.icon_key = configured ?? next.icon_key;
+    if (navKey || refresh || next.icon_key !== "ok") next.icon_key = configured ?? next.icon_key;
     if (navKey) next.style = lookup(config.styles, navKey);
     if (!next.style && data) next.style = lookup(config.styles, data);
-    if (button.url && !next.icon_key) next.icon_key = "vip";
+    if (button.url && !next.icon_key) next.icon_key = "website";
     if (button.copy_text && !next.icon_key) next.icon_key = "referral";
     if (!next.icon_key) next.icon_key = "info";
     return next;

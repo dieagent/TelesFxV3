@@ -1,0 +1,191 @@
+/**
+ * Independent Liquid Glass card suite. SVG geometry is deliberately deterministic:
+ * no browser, external assets, generative text, synthetic prices or fabricated chart points.
+ * Pass the existing v5 card record directly. This file does not alter the live renderer.
+ */
+import path from "node:path";
+import { Resvg } from "@resvg/resvg-js";
+import type { CardTheme } from "./schema";
+import { cleanCardText, safeCardName } from "./v5-assets";
+
+type Card = Record<string, unknown>;
+type Brand = { name:string; suffix:string; domain:string; sample?:boolean; disclaimer?:string; theme?:CardTheme };
+type GlassProps = { card:Card; brand:Brand; width:number; height:number; variant:string };
+const ink="#F5F9F7", mute="#96A39F", green="#3DFF9A", red="#FF6974", silver="#C5D2CE";
+const clean=(v:unknown,f="")=>cleanCardText(v,f);
+const num=(v:unknown):number|null=>v===null||v===undefined||v===""||typeof v==="boolean"||!Number.isFinite(Number(v))?null:Number(v);
+const rows=(v:unknown):Card[]=>Array.isArray(v)?v.filter(x=>x&&typeof x==="object"&&!Array.isArray(x)) as Card[]:[];
+const numbers=(v:unknown):number[]=>Array.isArray(v)?v.map(num).filter((x):x is number=>x!==null):[];
+const fixed=(v:unknown)=>num(v)===null?"Unavailable":Number(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:false});
+const marketPrice=(v:unknown)=>num(v)===null?"Unavailable":Number(v).toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+const signed=(v:unknown)=>num(v)===null?clean(v,"Unavailable"):Number(v).toLocaleString("en-US",{signDisplay:"exceptZero",maximumFractionDigits:1});
+const esc=(v:unknown)=>String(v??"").replace(/[<>&"']/g,c=>({"<":"&lt;",">":"&gt;","&":"&amp;",'"':"&quot;","'":"&apos;"}[c]!));
+const fit=(s:string,size:number,maxWidth:number)=>Math.min(size,maxWidth/Math.max(1,[...s].reduce((sum,c)=>sum+(/[MW@%]/.test(c)?1.04:/[mwQOGD]/.test(c)?.89:/[A-Z0-9]/.test(c)?.74:/[ilI1.,:!\x27 ]/.test(c)?.39:c.codePointAt(0)!>127?1:.64),0)));
+const capped=(s:string,max:number)=>[...s].length>max?[...s].slice(0,max-1).join("")+"…":s;
+function tx(x:number,y:number,s:unknown,size:number,color=ink,weight=500,anchor="start",ls=0,clip?:number){
+ const raw=clean(s);
+ if(!raw)return "";
+ const fs=clip?fit(raw,size,clip):size;
+ return `<text x="${x}" y="${y}" fill="${color}" font-family="Inter, Noto Sans Arabic, Noto Sans Devanagari" font-size="${fs}" font-weight="${weight}" text-anchor="${anchor}" letter-spacing="${ls}">${esc(raw)}</text>`;
+}
+function txt(x:number,y:number,s:unknown,size=22,anchor="start"){return tx(x,y,s,size,mute,500,anchor);}
+function rule(x1:number,y1:number,x2:number,y2:number,opacity=.11){return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#EDF8F3" stroke-opacity="${opacity}" stroke-width="1.5"/>`;}
+function glass(x:number,y:number,w:number,h:number,r=34,kind="frost"){
+ return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="url(#${kind})" stroke="url(#edge)" stroke-width="1.6"/><rect x="${x+2}" y="${y+2}" width="${w-4}" height="${h-4}" rx="${Math.max(1,r-2)}" fill="none" stroke="#D8FFE9" stroke-opacity=".035"/>`;
+}
+function stamp(x:number,y:number,s:string,w?:number,color=green){
+ const width=w??Math.max(118,[...s].length*11+48);
+ return glass(x,y,width,42,21,"chip")+`<circle cx="${x+18}" cy="${y+21}" r="4" fill="${color}"/>`+tx(x+31,y+28,s,20,color,600,"start",0,width-42);
+}
+function brandMark(x:number,y:number){return `<g transform="translate(${x},${y})"><rect x="-9" y="-9" width="18" height="18" rx="4" fill="url(#brandGradient)" transform="rotate(45)"/><path d="M-5 -1h10M0 -4v7" stroke="#041B10" stroke-width="2.1" stroke-linecap="round"/></g>`;}
+function frame({brand,width:w,height:h}:GlassProps,title:string,detail:string,content:string,accent=green,risk=false){
+ const bg=brand.theme?.background?.match(/^#[0-9a-f]{6}$/i)?.[0]??"#060809";
+ const name=clean(brand.theme?.logoText,brand.name+" "+brand.suffix);
+ return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+ <defs>
+ <linearGradient id="bg" x1="0" y1="0" x2=".86" y2="1"><stop stop-color="#101615"/><stop offset=".65" stop-color="${bg}"/><stop offset="1" stop-color="#030506"/></linearGradient>
+ <radialGradient id="halo" cx=".8" cy=".12" r=".9"><stop stop-color="${accent}" stop-opacity=".13"/><stop offset=".65" stop-color="#0A2017" stop-opacity=".11"/><stop offset="1" stop-color="#070909" stop-opacity="0"/></radialGradient>
+ <linearGradient id="frost" x1="0" y1="0" x2=".78" y2="1"><stop stop-color="#81908A" stop-opacity=".22"/><stop offset=".3" stop-color="#40524B" stop-opacity=".18"/><stop offset=".7" stop-color="#141B1A" stop-opacity=".58"/><stop offset="1" stop-color="#080D0C" stop-opacity=".8"/></linearGradient>
+ <linearGradient id="glassGreen" x1="0" y1="0" x2=".85" y2="1"><stop stop-color="#92E1BB" stop-opacity=".18"/><stop offset=".22" stop-color="#22573F" stop-opacity=".28"/><stop offset=".74" stop-color="#0A1C15" stop-opacity=".8"/><stop offset="1" stop-color="#08110E"/></linearGradient>
+ <linearGradient id="edge" x1="0" y1="0" x2=".95" y2="1"><stop stop-color="#E1FFF0" stop-opacity=".48"/><stop offset=".23" stop-color="#BBC9C4" stop-opacity=".13"/><stop offset=".7" stop-color="#B5DDD0" stop-opacity=".055"/><stop offset="1" stop-color="#79E3AC" stop-opacity=".25"/></linearGradient>
+ <linearGradient id="chip" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#6D887A" stop-opacity=".23"/><stop offset="1" stop-color="#14241C" stop-opacity=".65"/></linearGradient>
+ <linearGradient id="brandGradient" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#BDFFDC"/><stop offset="1" stop-color="#3DFF9A"/></linearGradient>
+ <linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${accent}" stop-opacity=".34"/><stop offset="1" stop-color="${accent}" stop-opacity=".015"/></linearGradient>
+ <radialGradient id="compBody" cx=".31" cy=".17" r=".88"><stop stop-color="#EDFDF6"/><stop offset=".21" stop-color="#BBE5D4"/><stop offset=".51" stop-color="#3D7160"/><stop offset=".87" stop-color="#101E19"/><stop offset="1" stop-color="#0A100E"/></radialGradient>
+ <linearGradient id="compFace" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#22322F"/><stop offset=".42" stop-color="#07120E"/><stop offset="1" stop-color="#07100D"/></linearGradient>
+ <linearGradient id="compRim" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#F4FFF9"/><stop offset=".36" stop-color="#93C7B2" stop-opacity=".58"/><stop offset=".76" stop-color="#295844" stop-opacity=".6"/><stop offset="1" stop-color="#A7E6C8"/></linearGradient>
+ <filter id="softGlow" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7"/></filter>
+ <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+ </defs>
+ <rect width="${w}" height="${h}" fill="url(#bg)"/><rect width="${w}" height="${h}" fill="url(#halo)"/>
+ ${brandMark(53,49)}${tx(76,57,name,23,ink,700,"start",.5,Math.min(270,w*.28))}${tx(w-42,56,title,22,silver,500,"end",.3)}
+ ${content}
+ ${rule(42,h-57,w-42,h-57,.1)}
+ ${tx(43,h-27,detail+(risk?" · Trading involves risk.":""),17,mute,500,"start",0,w-(brand.sample?240:195))}
+ ${tx(w-42,h-27,brand.sample?"SAMPLE · OWNER PREVIEW":brand.domain,16,brand.sample?accent:mute,500,"end",.2)}
+ </svg>`;
+}
+/** A tiny original synthetic desk companion, physically shaded like a ceramic/glass
+ * pebble, not an animal, no copied character, and no false performance metrics. */
+function companion(x:number,y:number,size:number){
+ return `<g transform="translate(${x},${y}) scale(${size/340})">
+ <ellipse cx="170" cy="300" rx="110" ry="19" fill="#000" opacity=".8" filter="url(#shadow)"/>
+ <ellipse cx="170" cy="280" rx="78" ry="8" fill="#3DFF9A" opacity=".17" filter="url(#softGlow)"/>
+ <rect x="62" y="42" width="216" height="235" rx="104" fill="#000" opacity=".7" transform="translate(0 9)" filter="url(#shadow)"/>
+ <rect x="62" y="42" width="216" height="235" rx="104" fill="url(#compBody)" stroke="url(#compRim)" stroke-width="2.5"/>
+ <path d="M94 126C97 75 132 58 172 58C210 58 236 73 247 95" fill="none" stroke="#F6FFFA" stroke-opacity=".52" stroke-width="3" stroke-linecap="round"/>
+ <rect x="94" y="106" width="152" height="98" rx="47" fill="url(#compFace)" stroke="#142F25" stroke-width="2"/>
+ <path d="M110 137C116 118 133 115 151 115H190" fill="none" stroke="#C5E9D9" stroke-opacity=".13" stroke-width="2.4" stroke-linecap="round"/>
+ <rect x="133" y="140" width="13" height="27" rx="6.5" fill="#64FFA9" opacity=".55" filter="url(#softGlow)"/>
+ <rect x="194" y="140" width="13" height="27" rx="6.5" fill="#64FFA9" opacity=".55" filter="url(#softGlow)"/>
+ <rect x="133" y="140" width="13" height="27" rx="6.5" fill="#C1FFE0"/>
+ <rect x="194" y="140" width="13" height="27" rx="6.5" fill="#C1FFE0"/>
+ <path d="M159 179Q170 186 181 179" fill="none" stroke="#65DA9B" stroke-width="2.7" stroke-linecap="round"/>
+ <rect x="151" y="235" width="38" height="5" rx="2.5" fill="#A1FFD0" opacity=".6"/>
+ </g>`;
+}
+function candles(card:Card,x:number,y:number,w:number,h:number){
+ const b=rows(card.candles).map(c=>({o:num(c.o),h:num(c.h),l:num(c.l),c:num(c.c),t:typeof c.t==="string"?c.t:""}))
+ .filter((c):c is {o:number;h:number;l:number;c:number;t:string}=>c.o!==null&&c.h!==null&&c.l!==null&&c.c!==null&&c.h>=Math.max(c.o,c.c)&&c.l<=Math.min(c.o,c.c));
+ if(b.length<2)return txt(x+w/2,y+h/2,"Verified chart unavailable",24,"middle");
+ const cur=num(card.price)??b.at(-1)!.c;
+ const hi=Math.max(cur,...b.map(a=>a.h)),lo=Math.min(cur,...b.map(a=>a.l)),pad=Math.max((hi-lo)*.12,.1),max=hi+pad,min=lo-pad;
+ const pw=w-115,ph=h-32,step=pw/b.length,cy=(v:number)=>y+ph-(v-min)/(max-min)*ph;
+ let s="";
+ for(let i=0;i<4;i++){const yy=y+ph*i/3,price=max-(max-min)*i/3;s+=rule(x,yy,x+pw,yy,.095)+tx(x+pw+15,yy+7,price.toFixed(2),17,mute,400);}
+ b.forEach((v,i)=>{const cx=x+step*(i+.5),up=v.c>=v.o,color=up?green:red,bw=Math.max(2,Math.min(16,step*.56)),top=cy(Math.max(v.c,v.o)),height=Math.max(2,Math.abs(cy(v.c)-cy(v.o)));s+=`<path d="M${cx} ${cy(v.h)}V${cy(v.l)}" stroke="${color}" stroke-width="1.4" opacity=".82"/><rect x="${cx-bw/2}" y="${top}" width="${bw}" height="${height}" rx="2" fill="${color}"/>`;});
+ const current=cy(cur);s+=`<path d="M${x} ${current}H${x+pw}" stroke="#D3E8DC" stroke-opacity=".54" stroke-dasharray="4 6"/><rect x="${x+pw+6}" y="${current-15}" width="108" height="30" rx="9" fill="#A7E9C7"/>`+tx(x+pw+60,current+7,cur.toFixed(2),17,"#0A2116",700,"middle");
+ for(const i of [...new Set([0,Math.floor((b.length-1)/2),b.length-1])]){
+  const d=Date.parse(b[i].t);if(!Number.isFinite(d))continue;
+  const t=new Intl.DateTimeFormat("en-GB",{day:"2-digit",month:"short",hour:"2-digit",minute:"2-digit",hourCycle:"h23",timeZone:"Asia/Kolkata"}).format(new Date(d));
+  s+=tx(x+step*(i+.5),y+h,t,17,mute,400,i===0?"start":i===b.length-1?"end":"middle");
+ }
+ return s;
+}
+function line(points:number[],x:number,y:number,w:number,h:number,color=green){
+ if(points.length<2)return txt(x+w/2,y+h/2,"Not enough verified results",22,"middle");
+ const lo=Math.min(...points),hi=Math.max(...points),span=hi-lo||1;
+ const coords=points.map((n,i)=>[x+w*i/(points.length-1),y+h-(n-lo)/span*h] as const);
+ const svgLine=coords.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+ const [lx,ly]=coords.at(-1)!;
+ return `<path d="${svgLine} L${x+w} ${y+h} L${x} ${y+h}Z" fill="url(#chartFill)"/><path d="${svgLine}" fill="none" stroke="${color}" stroke-opacity=".25" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" filter="url(#softGlow)"/><path d="${svgLine}" fill="none" stroke="${color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${lx}" cy="${ly}" r="10" fill="${color}" opacity=".26"/><circle cx="${lx}" cy="${ly}" r="5" fill="#E4FFF0"/>`;
+}
+function statsBlock(stats:Card[],x:number,y:number,w:number,h:number,cols:number,accent=green){
+ if(!stats.length)return "";
+ const cell=w/cols;
+ let s=glass(x,y,w,h,30);
+ stats.slice(0,cols).forEach((a,i)=>{
+  const xx=x+cell*i+25;
+  if(i)s+=rule(x+cell*i,y+20,x+cell*i,y+h-20,.12);
+  s+=tx(xx,y+36,clean(a.label).toUpperCase(),18,silver,500,"start",.1,cell-46);
+  s+=tx(xx,y+h-25,clean(a.value),42,i===0?ink:clean(a.value).startsWith("-")?red:accent,600,"start",-1,cell-46);
+ });
+ return s;
+}
+function result(props:GlassProps){const {card:c,width:w,height:h}=props;const loss=c.id==="signal_sl",a=loss?red:green,p=num(c.pips);const status=clean(c.targetLabel,loss?"Stop hit":"Target hit");const main=p===null?"Unavailable":(p===0?"":loss?"−":"+")+Math.abs(p).toLocaleString("en-US",{maximumFractionDigits:1});
+let s=glass(42,98,w-84,h-177,46,"frost")+stamp(78,131,status,240,a)+tx(80,234,clean(c.symbol,"XAUUSD")+" · "+clean(c.side),26,silver,500)+tx(75,410,main,166,a,600,"start",-9,w-235)+tx(w-77,411,"PIPS",33,silver,600,"end",1);
+s+=rule(79,456,w-79,456,.18)+txt(80,497,clean(c.entryLabel,"ENTRY"))+tx(80,558,fixed(c.entry),48,ink,600)+txt(w*.52,497,clean(c.exitLabel,"EXIT"))+tx(w*.52,558,fixed(c.exit),48,a,600);
+return frame(props,loss?"Signal result · SL":"Signal result · TP",clean(c.signalId)+" · "+clean(c.timestamp),s,a,true);}
+function signal(props:GlassProps){const {card:c,width:w}=props;const buy=String(c.side).toUpperCase()==="BUY",a=buy?green:red;
+const start=clean(c.status,"Pending"),targets=numbers(c.targets).slice(0,3),lo=num(c.entryLow),hi=num(c.entryHigh),stop=num(c.stopLoss);
+const risk=lo!==null&&hi!==null&&stop!==null?Math.abs((lo+hi)/2-stop):0,rr=risk&&targets.length?Math.abs(targets.at(-1)!-(lo!+hi!)/2)/risk:null;
+let s=tx(42,125,clean(c.symbol,"XAUUSD"),55,ink,600,"start",-2)+stamp(317,88,buy?"BUY":"SELL",118,a)+tx(w-42,117,start,22,silver,500,"end",0,280);
+s+=glass(42,156,746,443,36)+txt(66,192,clean((c.labels as Card)?.chart,"Market chart"),21)+candles(c,66,226,694,309)+txt(66,575,rr!==null?"Risk / reward 1:"+rr.toFixed(1):"",20);
+if(num(c.confidence)!==null)s+=tx(760,575,"Score "+clean(c.confidence)+"%",20,silver,500,"end");
+s+=glass(808,156,w-850,443,36,"glassGreen")+txt(835,192,clean(c.entryLabel,"Entry zone"),20)+tx(833,242,lo===null||hi===null?"Unavailable":fixed(lo)+" – "+fixed(hi),37,ink,600,"start",-1,w-908);
+targets.forEach((t,i)=>{const yy=286+i*63;s+=rule(834,yy-16,w-69,yy-16,.12)+tx(835,yy+15,"TP"+(i+1),23,green,600)+tx(w-70,yy+16,fixed(t),32,ink,600,"end");});
+s+=rule(834,487,w-70,487,.14)+txt(835,520,"STOP LOSS",20)+tx(w-70,557,fixed(stop),37,red,600,"end");
+return frame(props,"New signal",clean(c.signalId)+" · "+clean(c.session),s,a,true);}
+function live(props:GlassProps){const {card:c,width:w}=props;const p=num(c.price),prev=num(c.previousClose),pct=p!==null&&prev!==null&&prev>0?100*(p-prev)/prev:null,a=pct!==null&&pct<0?red:green;
+let s=txt(42,118,clean(c.symbol,"XAUUSD")+" · Gold",23)+tx(38,228,p===null?"Unavailable":"$"+marketPrice(p),113,ink,600,"start",-6,w*.58)+tx(43,266,pct===null?"":(pct>=0?"+":"")+pct.toFixed(2)+"% over visible H1 bars",24,a,500);
+s+=stamp(w-216,89,clean(c.status,"Market"),174,a)+txt(w-42,180,"VISIBLE H1 RANGE",19,"end")+tx(w-42,224,fixed(c.low)+" – "+fixed(c.high),31,silver,500,"end",0,390);
+s+=glass(42,290,w-84,310,35)+candles(c,70,323,w-140,244);
+return frame(props,"Live price",clean(c.timestamp),s,a,true);}
+function performance(props:GlassProps){const {card:c,width:w}=props,pts=numbers(c.series),stats=rows(c.stats);const a=(pts.length&&pts.at(-1)!<0)?red:green;
+const main=clean(c.headlineAccent,"Unavailable");let s=txt(w/2,126,clean(c.headline,"Win rate"),29,"middle")+tx(w/2,294,main,169,ink,500,"middle",-9,w-150);
+s+=tx(w/2,331,clean(c.caption),23,silver,500,"middle",.15,w-116);
+s+=glass(42,359,w-84,155,29)+txt(65,390,"Cumulative closed pips",19);
+s+=line(pts,70,408,w-140,78,a)+statsBlock(stats,42,533,w-84,98,Math.min(4,stats.length),a);
+return frame(props,"Performance",clean(c.period,"Verified results"),s,a,true);}
+function vip(props:GlassProps){const {card:c,width:w,height:h}=props,perks=rows(c.perks);const name=safeCardName(c.name);
+let s=glass(42,100,w-84,h-180,50,"glassGreen");
+s+=stamp(76,134,clean(c.tier,"VIP"),undefined,green)+tx(73,270,"VIP",129,ink,600,"start",-6)+txt(80,313,"Private membership",28);
+s+=companion(w-389,128,340)+tx(79,407,name,53,ink,600,"start",-1,w-455)+tx(80,450,clean(c.plan,"VIP"),25,mute,500,"start",0,w-455)+tx(80,485,clean(c.memberCode),20,silver,500,"start",0,w-455);
+s+=rule(81,h-230,w-81,h-230,.14)+tx(81,h-187,clean(c.since),25,silver,500,"start",0,w-165);
+if(perks.length){const cw=(w-160)/perks.slice(0,3).length;perks.slice(0,3).forEach((row,i)=>{const xx=80+cw*i;if(i)s+=rule(xx-12,h-151,xx-12,h-93,.13);s+=tx(xx,h-148,clean(row.label),17,mute,500,"start",0,cw-20)+tx(xx,h-99,clean(row.value),38,green,600,"start",-1,cw-22);});}
+return frame(props,"VIP member","Membership details",s,green,false);}
+function profile(props:GlassProps){const {card:c,width:w,height:h}=props,stats=rows(c.rows);
+let s=glass(42,98,w-84,390,42)+companion(48,103,335)+txt(405,155,"Trader identity",22)+tx(401,234,safeCardName(c.name),60,ink,600,"start",-2,w-475)+tx(405,292,props.brand.sample?clean(c.rank):"Member",30,silver,500,"start",0,w-475)+txt(405,331,clean(c.handle),25)+stamp(405,367,"LEVEL "+clean(c.level),160);
+const start=522,avail=h-610,step=avail/Math.max(1,Math.min(4,stats.length));
+stats.slice(0,4).forEach((r,i)=>{const yy=start+i*step;s+=txt(62,yy+27,clean(r.label),22)+tx(w-62,yy+33,clean(r.value),36,ink,600,"end",-.5,w*.45);if(i<stats.length-1)s+=rule(62,yy+step-5,w-62,yy+step-5);});
+return frame(props,"Member profile","Account overview",s);}
+function summary(props:GlassProps){const {card:c,width:w,height:h}=props,stats=rows(c.stats);
+const cell=(w-110)/2,perRow=Math.ceil(stats.length/2);let s=txt(42,128,"Trading checkpoint",25)+tx(38,228,clean(c.title,"Summary"),91,ink,600,"start",-4,w-80)+txt(43,266,clean(c.period),23);
+s+=glass(42,302,w-84,h-384,42,"frost");
+const rh=(h-426)/Math.max(1,perRow);
+stats.slice(0,6).forEach((r,i)=>{const x=68+(i%2)*cell,y=332+Math.floor(i/2)*rh;s+=tx(x,y+32,clean(r.label),20,mute,500,"start",0,cell-55)+tx(x,y+92,clean(r.value),49,i===2?(clean(r.value).startsWith("-")?red:green):ink,600,"start",-1,cell-45);if(i%2===0&&i+1<stats.length)s+=rule(x+cell-15,y+7,x+cell-15,y+rh-20);if(i%2===0&&i+2<stats.length)s+=rule(66,y+rh-3,w-66,y+rh-3);});
+return frame(props,"Summary",clean(c.name,"Trading desk"),s,green,true);}
+function milestone(props:GlassProps){const {card:c,width:w,height:h}=props,points=rows(c.weeklyBreakdown),accent=clean(c.value).startsWith("-")?red:green;
+let s=txt(w/2,143,"Community milestone",26,"middle")+tx(w/2,352,clean(c.value),164,accent,600,"middle",-7,w-130)+tx(w/2,429,"NET PIPS",28,silver,600,"middle",3)+tx(w/2,482,clean(c.caption),30,ink,500,"middle",0,w-100);
+if(points.length){
+ const list=points.slice(-4),stats=list.map(r=>({label:clean(r.label),value:signed(r.pips)}));s+=statsBlock(stats,42,h-215,w-84,130,list.length,accent);
+}
+return frame(props,"Milestone",clean(c.sub),s,accent,true);}
+function character(props:GlassProps){const {card:c,width:w,height:h}=props;
+let s=glass(42,100,w-84,620,50,"glassGreen")+stamp(76,130,"DESK SERIES",166)+companion(w/2-285,142,570)+tx(w/2,687,"Teles desk companion",26,silver,500,"middle");
+s+=tx(48,820,"FLUX",100,ink,600,"start",-5)+txt(53,865,"A small digital trading assistant",27);
+s+=tx(53,904,"Designed for calm, focused research.",25,silver,400,"start",0,w-106);
+s+=glass(45,946,w-90,115,32)+txt(78,988,"Identity",21)+tx(78,1031,"Original AI companion",34,green,600)+tx(w-78,1031,"TELES FX",26,silver,600,"end");
+return frame(props,"Character","Original desk artwork",s,green,false);}
+function leaderboard(props:GlassProps){const {card:c,width:w,height:h}=props,m=rows(c.members).slice(0,5),tiers=rows(c.tiers);let s=tx(42,147,"Referral leaders",53,ink,600,"start",-1)+txt(44,184,"Verified joins",23);
+const space=h-300-(tiers.length?89:0),rh=Math.max(75,space/Math.max(1,m.length)),start=216;
+m.forEach((member,i)=>{const yy=start+i*rh;s+=glass(42,yy,w-84,rh-8,Math.min(35,rh/2),i===0?"glassGreen":"frost")+tx(68,yy+rh*.55,String(i+1).padStart(2,"0"),28,i===0?green:silver,600)+`<circle cx="163" cy="${yy+(rh-8)/2}" r="26" fill="#426455" fill-opacity=".55" stroke="#AFD8C3" stroke-opacity=".27"/>`+tx(163,yy+rh*.55+2,safeCardName(member.name).split(" ").map(t=>t[0]).slice(0,2).join("").toUpperCase(),23,silver,600,"middle")+tx(208,yy+rh*.55,safeCardName(member.name),31,ink,600,"start",-.5,w-430)+tx(w-75,yy+rh*.55,clean(member.referrals??member.value)+" joins",28,green,600,"end",0,218);});
+if(tiers.length){const label=tiers.slice(0,2).map(a=>clean(a.label)+" reward "+clean(a.value)+"%").join(" · ");s+=txt(44,h-82,label,21);}
+return frame(props,"Leaderboard","Referral activity",s);}
+export async function renderGlass(props:GlassProps):Promise<Buffer>{
+ const id=String(props.card.id);
+ const map:Record<string,(p:GlassProps)=>string>={signal_new:signal,signal_tp:result,signal_sl:result,live_price:live,performance,summary,vip_member:vip,profile,milestone,character,leaderboard};
+ const draw=map[id];if(!draw)throw new Error("Unknown glass card "+id);
+ const base=path.join(process.cwd(),"src/lib/cards/fonts");
+ return Buffer.from(new Resvg(draw(props),{font:{fontFiles:["Inter-Regular.ttf","Inter-Medium.ttf","Inter-SemiBold.ttf","Inter-Bold.ttf","NotoSansArabic-Regular.ttf","NotoSansDevanagari-Regular.ttf"].map(f=>path.join(base,f)),loadSystemFonts:false,defaultFontFamily:"Inter"},fitTo:{mode:"original"}}).render().asPng());
+}

@@ -68,7 +68,7 @@ export function applyTemplate(card: Record<string, unknown>, template: Record<st
 
 export async function buildV5Data(
   kind: V5Kind,
-  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; template?: Record<string, unknown> } = {},
+  context: { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; eventKey?: string; template?: Record<string, unknown> } = {},
 ): Promise<{ data: CardData; variant: string; width: number; height: number }> {
   const data = loadV5Catalog();
   data.brand.sample = false;
@@ -93,7 +93,7 @@ export function cardDimensions(kind: V5Kind, ratio: {width:number;height:number}
   return {width:ratio.width,height};
 }
 
-type CardContext = { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string };
+type CardContext = { userId?: string; name?: string; telegramUserId?: number; period?: "24H" | "7D" | "30D"; signalId?: string; eventKey?: string };
 
 function unavailable(kind: string): never {
   throw new Error("No verified data for " + kind);
@@ -254,8 +254,8 @@ async function overlayLive(card: Record<string, unknown>, kind: V5Kind, context:
   if (kind === "signal_tp" || kind === "signal_sl") {
     // Actual persisted TP/SL event, including intermediate targets before metrics are finalized.
     const result=await sqlOne<{public_id:string;direction:"LONG"|"SHORT";entry:string;stop:string;price:string;to_status:string;created_at:string}>(
-      "select s.public_id,s.direction,s.entry::text,coalesce(s.original_stop_loss,s.stop_loss)::text as stop,e.price::text,e.to_status,e.created_at from signal_events e join signals s on s.id=e.signal_id where e.price is not null and ($1::text is null or s.public_id=$1) and (case when $2='signal_sl' then e.to_status='STOP_LOSS_HIT' else e.to_status in ('TP1_HIT','TP2_HIT','TP3_HIT') end) order by e.id desc limit 1",
-      [context.signalId??null,kind]
+      "select s.public_id,s.direction,s.entry::text,coalesce(s.original_stop_loss,s.stop_loss)::text as stop,e.price::text,e.to_status,e.created_at from signal_events e join signals s on s.id=e.signal_id where e.price is not null and ($1::text is null or s.public_id=$1) and ($3::text is null or e.event_key=$3) and (case when $2='signal_sl' then e.to_status='STOP_LOSS_HIT' else e.to_status in ('TP1_HIT','TP2_HIT','TP3_HIT') end) order by e.id desc limit 1",
+      [context.signalId??null,kind,context.eventKey??null]
     );
     if(!result)unavailable(kind);
     const entry=numeric(result.entry),exit=numeric(result.price),stop=numeric(result.stop);
