@@ -21,7 +21,9 @@ export function htmlToBlocks(html: string): RichBlock[] {
   return blocks.length ? blocks : [{ type: "paragraph", text: plainText(html) || "Desk update" }];
 }
 
-export function buttonsToBlocks(rows: CopyButton[][], icons: Record<string, string> = {}): RichBlock[] {
+export type RichButtonIcon = { customEmojiId: string; unicode: string };
+
+export function buttonsToBlocks(rows: CopyButton[][], icons: Record<string, RichButtonIcon> = {}): RichBlock[] {
   return rows
     .filter((row) => row.length)
     .map((row) => ({
@@ -128,10 +130,11 @@ async function replaceEmojiTokens(
   return parts.length === 1 ? parts[0] : parts;
 }
 
-function toRichButton(button: CopyButton, icons: Record<string, string>): Record<string, unknown> {
-  const iconId = button.icon_key ? icons[button.icon_key] : "";
-  const text: RichText = iconId
-    ? [{ type: "custom_emoji", custom_emoji_id: iconId, alternative_text: "•" }, ` ${button.text}`]
+function toRichButton(button: CopyButton, icons: Record<string, RichButtonIcon>): Record<string, unknown> {
+  const icon = button.icon_key ? icons[button.icon_key] : undefined;
+  // alternative_text must be the emoji the custom emoji stands for; a bullet is rejected by Telegram.
+  const text: RichText = icon?.customEmojiId && icon.unicode
+    ? [{ type: "custom_emoji", custom_emoji_id: icon.customEmojiId, alternative_text: icon.unicode }, ` ${button.text}`]
     : button.text;
   const base: Record<string, unknown> = { text };
   if (button.style) base.style = button.style;

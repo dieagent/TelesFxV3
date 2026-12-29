@@ -2,7 +2,7 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 import { keyboardFromCopy } from "@/lib/copy/keyboard";
 import { renderCopy } from "@/lib/copy/store";
 import type { CopyButton, CopyLists, CopyValues } from "@/lib/copy/types";
-import { resolveButtonIcons } from "@/lib/emoji/resolve";
+import { replaceEmojiTokensWithUnicode, resolveButtonIcons, resolveEmojiHtml } from "@/lib/emoji/resolve";
 import { sql, sqlOne } from "@/lib/db";
 import { threadParams, type ThreadParams } from "@/lib/telegram/thread";
 import { editRichDesk, sendRichDesk } from "@/copy/sendRich";
@@ -157,5 +157,6 @@ export async function copyCaption(
   locale = "en",
 ): Promise<{ caption: string; keyboard: ReturnType<typeof keyboardFromCopy> }> {
   const rendered = await renderCopy(key, values, lists, locale);
-  return { caption: rendered.text, keyboard: keyboardFromCopy(rendered.buttons) };
+  const caption = replaceEmojiTokensWithUnicode(await resolveEmojiHtml(rendered.text).catch(() => rendered.text));
+  return { caption, keyboard: keyboardFromCopy(rendered.buttons) };
 }

@@ -98,6 +98,29 @@ export async function resolveButtonIcons(keys: string[]): Promise<Record<string,
   return icons;
 }
 
+export type ButtonIcon = { customEmojiId: string; unicode: string };
+
+/**
+ * Button icons for rich Buttons blocks. Telegram rejects a rich custom emoji whose
+ * alternative_text is not a real emoji (RICH_MESSAGE_EMOJI_INVALID), so each icon
+ * carries the sticker's own emoji as its alternative.
+ */
+export async function resolveButtonIconDetails(keys: string[]): Promise<Record<string, ButtonIcon>> {
+  const icons: Record<string, ButtonIcon> = {};
+  for (const key of new Set(keys)) {
+    const resolved = await resolveEmoji(key);
+    if (resolved.customEmojiId && resolved.unicode) {
+      icons[key] = { customEmojiId: resolved.customEmojiId, unicode: resolved.unicode };
+    }
+  }
+  return icons;
+}
+
+/** Replaces any `{e:key}` left in a string with its plain unicode emoji, so raw tokens never reach users. */
+export function replaceEmojiTokensWithUnicode(text: string): string {
+  return text.replace(/\{e:([a-z0-9_]+)\}/g, (_match, key: string) => unicodeForKey(key));
+}
+
 export async function listEmojiMappings(): Promise<Array<{ key: string; unicode: string; customEmojiId: string | null }>> {
   const { EMOJI_KEYS } = await import("@/lib/emoji/dictionary");
   const unique = [...new Set(EMOJI_KEYS.map((item) => item.key))];
