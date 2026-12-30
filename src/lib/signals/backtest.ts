@@ -58,9 +58,12 @@ const DEFAULT_ASSUMPTIONS: BacktestAssumptions = {
   outOfSampleFraction: 0.3,
 };
 
-function sliceUntil(candles: Candle[], openTime: string): Candle[] {
-  const ts = Date.parse(openTime);
-  return candles.filter((candle) => Date.parse(candle.openTime) <= ts);
+const MINUTES: Partial<Record<Timeframe, number>> = { M5: 5, M15: 15, H1: 60, H4: 240, D1: 1440 };
+
+/** Only candles that were finished when the M15 candle at `openTime` closed. A running H1 candle would show the future. */
+export function closedBy(candles: Candle[], timeframe: Timeframe, openTime: string): Candle[] {
+  const end = Date.parse(openTime) + 15 * 60_000;
+  return candles.filter((candle) => Date.parse(candle.openTime) + (MINUTES[timeframe] ?? 1) * 60_000 <= end);
 }
 
 function applyCosts(direction: "LONG" | "SHORT", price: number, assumptions: BacktestAssumptions, side: "entry" | "exit"): number {
@@ -104,11 +107,11 @@ export function runBacktest(input: {
   for (let i = assumptions.warmupBars; i < m15.length; i += 1) {
     const bar = m15[i];
     const history: Partial<Record<Timeframe, Candle[]>> = {
-      M15: sliceUntil(input.series.M15 ?? [], bar.openTime),
-      M5: sliceUntil(input.series.M5 ?? [], bar.openTime),
-      H1: sliceUntil(input.series.H1 ?? [], bar.openTime),
-      H4: sliceUntil(input.series.H4 ?? [], bar.openTime),
-      D1: sliceUntil(input.series.D1 ?? [], bar.openTime),
+      M15: closedBy(input.series.M15 ?? [], "M15", bar.openTime),
+      M5: closedBy(input.series.M5 ?? [], "M5", bar.openTime),
+      H1: closedBy(input.series.H1 ?? [], "H1", bar.openTime),
+      H4: closedBy(input.series.H4 ?? [], "H4", bar.openTime),
+      D1: closedBy(input.series.D1 ?? [], "D1", bar.openTime),
     };
 
     if (open) {

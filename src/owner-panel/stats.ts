@@ -54,6 +54,8 @@ export async function loadOwnerStats() {
     wins: String(stats.wins),
     losses: String(stats.losses),
     decided: String(stats.decided),
+    breakevens: String(stats.breakevens),
+    averageR: stats.averageR === null ? "unavailable" : `${stats.averageR > 0 ? "+" : ""}${stats.averageR} x risk`,
     winRateDefinition: stats.winRateDefinition,
     referrals: referrals?.n ?? "0",
     partners: partners?.n ?? "0",

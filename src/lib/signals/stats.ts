@@ -80,7 +80,7 @@ export function summarizeClosedSignals(rows: ClosedSignalStat[]): VerifiedStats 
     breakevens: rows.filter((row) => row.status === "BREAK_EVEN").length,
     ambiguous: rows.filter((row) => row.status === "AMBIGUOUS").length,
     winRate: decided ? Math.round((wins / decided) * 1000) / 10 : null,
-    winRateDefinition: "Wins divided by decided closed signals (win or loss). Break-even and ambiguous outcomes are excluded from the denominator.",
+    winRateDefinition: "Wins divided by decided closed signals (win or loss). Break-even and ambiguous outcomes are excluded from the denominator. A win needs the last target, usually 3 times the risk, so 25% wins is about break-even before spread. The average result shows it better: above 0 earns, below 0 loses.",
     totalPips: pips.length ? Math.round(pips.reduce((sum, value) => sum + value, 0) * 10) / 10 : null,
     totalR: multiples.length ? Math.round(multiples.reduce((sum, value) => sum + value, 0) * 100) / 100 : null,
     averageR: multiples.length ? Math.round((multiples.reduce((sum, value) => sum + value, 0) / multiples.length) * 100) / 100 : null,

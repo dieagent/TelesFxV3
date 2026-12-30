@@ -317,12 +317,24 @@ export async function rewardRuleScreen(notice = ""): Promise<PanelScreen> {
   const settings = await loadSignalSettings();
   const second = settings.rewardTarget === "tp2";
   const keyboard = new InlineKeyboard().text(second ? "Switch back to TP1" : "Check reward on TP2", `op:mk:rr:${second ? "tp1" : "tp2"}`).row();
+  const off = new Set(settings.strategiesOff);
+  for (const [code, name] of Object.entries(STRATEGY_NAMES)) keyboard.text(`${off.has(code) ? "Turn on" : "Turn off"}: ${name}`, `op:mk:st:${code}`).row();
   return screen([
     "<h3>{e:risk_guard} Signal rule</h3>", note(notice),
-    table(["Rule", "Now"], [["Minimum reward / risk", String(settings.minRewardRisk)], ["Checked on", second ? "TP2" : "TP1"]]),
+    table(["Rule", "Now"], [["Minimum reward / risk", String(settings.minRewardRisk)], ["Checked on", second ? "TP2" : "TP1"], ["Largest spread", `${Math.round(settings.maxSpreadShare * 100)}% of the stop`], ["Smallest stop", `${settings.minStopAtr} x hourly range`], ["Open per market", String(Math.min(settings.maxConcurrent, settings.maxPerMarket))]]),
+    table(["Strategy", "Now"], Object.entries(STRATEGY_NAMES).map(([code, name]) => [name, off.has(code) ? "off" : "on"])),
     `<p><b>Why this matters:</b> four of the five strategies put TP1 at 1R. With the check on TP1 and a minimum of ${settings.minRewardRisk}, those four can never send a signal. Only the range strategy can.</p>`,
-    "<p><b>Checked on TP2:</b> all five can send signals. Entry, stop and target prices stay the same. You get more signals, and their accuracy is not known yet.</p>",
+    "<p><b>Checked on TP2:</b> all five can send signals. Entry, stop and target prices stay the same. On past prices all five together stayed a little below break-even, so watch the accuracy screen.</p>",
   ].join(""), withNav(keyboard, copy, "op:mk"));
+}
+
+/** Switches one strategy on or off for new signals. Open signals keep running to their result. */
+export async function toggleStrategy(code: string, actor: number): Promise<string> {
+  if (!Object.hasOwn(STRATEGY_NAMES, code)) return "";
+  const { strategiesOff } = await loadSignalSettings();
+  const on = strategiesOff.includes(code);
+  await setSetting("strategies_off", on ? strategiesOff.filter((item) => item !== code) : [...strategiesOff, code], actor);
+  return `${STRATEGY_NAMES[code]} is ${on ? "on" : "off"} for new signals.`;
 }
 
 export async function profileScreen(bot: Bot, notice = ""): Promise<PanelScreen> {

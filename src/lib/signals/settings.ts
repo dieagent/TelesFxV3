@@ -22,6 +22,14 @@ export type SignalSettings = {
   atrStopBuffer: number;
   /** tp1 is the original check; tp2 lets the 1R / 2R / 3R strategies pass a 1.5 minimum. */
   rewardTarget: "tp1" | "tp2";
+  /** Largest share of the stop distance the spread may take. */
+  maxSpreadShare: number;
+  /** Smallest stop distance, in H1 ATR. */
+  minStopAtr: number;
+  /** Open signals allowed in one market. */
+  maxPerMarket: number;
+  /** Strategies the owner switched off in the panel. */
+  strategiesOff: string[];
 };
 
 const DEFAULTS: SignalSettings = {
@@ -43,6 +51,10 @@ const DEFAULTS: SignalSettings = {
   adxRangeMax: 18,
   atrStopBuffer: 0.2,
   rewardTarget: "tp1",
+  maxSpreadShare: 0.15,
+  minStopAtr: 1,
+  maxPerMarket: 1,
+  strategiesOff: [],
 };
 
 function asBoolean(value: unknown, fallback: boolean): boolean {
@@ -54,6 +66,10 @@ function asBoolean(value: unknown, fallback: boolean): boolean {
 function asNumber(value: unknown, fallback: number): number {
   const parsed = typeof value === "number" ? value : Number(value);
   return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function asList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
 function asMode(value: unknown): PublishMode {
@@ -83,6 +99,10 @@ export async function loadSignalSettings(): Promise<SignalSettings> {
       adxRangeMax: asNumber(map.get("adx_range_max"), DEFAULTS.adxRangeMax),
       atrStopBuffer: asNumber(map.get("atr_stop_buffer"), DEFAULTS.atrStopBuffer),
       rewardTarget: map.get("reward_check_target") === "tp2" ? "tp2" : "tp1",
+      maxSpreadShare: asNumber(map.get("max_spread_share"), DEFAULTS.maxSpreadShare),
+      minStopAtr: asNumber(map.get("min_stop_atr"), DEFAULTS.minStopAtr),
+      maxPerMarket: asNumber(map.get("max_signals_per_market"), DEFAULTS.maxPerMarket),
+      strategiesOff: asList(map.get("strategies_off")),
     };
   } catch {
     return { ...DEFAULTS };

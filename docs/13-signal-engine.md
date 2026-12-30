@@ -53,3 +53,16 @@ If one candle covers both stop and target, and tick order is unknown, the status
 - ATR publication bounds default to 0.4–80
 - Break-even after TP1 is on
 - Signal expiry defaults to 24 hours
+
+## Signal quality limits (31 December 2026)
+
+A replay of the five strategies on real prices (2023 to 2026, all 15 markets) gave about 19% wins and a loss of about a quarter of the risk per signal. The largest single cause was stops inside the spread or inside normal hourly movement, plus several signals on the same move. The gate now refuses a signal when:
+
+- the spread takes more than 15% of the stop distance (`max_spread_share`)
+- the stop is closer than 1 x ATR on H1 (`min_stop_atr`)
+- the market already has an open signal (`max_signals_per_market`)
+- the market already sent a signal in this clock hour
+
+In the same replay this cut the loss per signal to about 0.07 of the risk. It is still below break-even: these limits remove bad signals, they do not create an advantage. Each strategy can be switched off in /panel, Markets, Signal rule (`strategies_off`).
+
+The monitor also counts a stop that the price jumped over, at the opening price. Known limit: a stop touched and left again in the first minutes after posting, before the first full M15 candle, is not seen.

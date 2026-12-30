@@ -43,6 +43,20 @@ function touched(candle: Candle, price: number): boolean {
   return candle.low <= price && candle.high >= price;
 }
 
+/** A level also counts as reached when the price jumped over it, for example after a weekend. */
+function reachedStop(signal: MonitoredSignal, candle: Candle, stop: number): boolean {
+  return signal.direction === "LONG" ? candle.low <= stop : candle.high >= stop;
+}
+
+function reachedTarget(signal: MonitoredSignal, candle: Candle, target: number): boolean {
+  return signal.direction === "LONG" ? candle.high >= target : candle.low <= target;
+}
+
+/** Opening past the stop means the exit is the opening price, not the better stop price. */
+function openedPastStop(signal: MonitoredSignal, candle: Candle, stop: number): boolean {
+  return signal.direction === "LONG" ? candle.open < stop : candle.open > stop;
+}
+
 function overlapsZone(candle: Candle, low: number, high: number): boolean {
   return candle.low <= high && candle.high >= low;
 }
@@ -74,23 +88,24 @@ export function monitorCandle(signal: MonitoredSignal, candle: Candle, now = new
     events.push({ key: `entry:${candle.openTime}`, toStatus: "ACTIVE", price: signal.entry });
   }
   if (status === "PENDING_ENTRY") {
-    if (touched(candle, signal.originalStopLoss ?? signal.stopLoss)) {
+    if (reachedStop(signal, candle, signal.originalStopLoss ?? signal.stopLoss)) {
       return [{ key: `invalidated:${candle.openTime}`, toStatus: "INVALIDATED", price: candle.close }];
     }
     return events;
   }
 
-  const stopTouched = touched(candle, stopLoss);
+  const stopTouched = reachedStop(signal, candle, stopLoss);
+  const jumped = signal.status !== "PENDING_ENTRY" && openedPastStop(signal, candle, stopLoss);
   const remaining = signal.targets.filter((target) => !target.hit).sort((a,b) => a.index-b.index);
-  const hit = remaining.filter((target) => touched(candle, target.price));
+  const hit = remaining.filter((target) => reachedTarget(signal, candle, target.price));
   const ambiguous = () : MonitorEvent[] => [{ key: `ambiguous:${candle.openTime}`, toStatus: "AMBIGUOUS", price: candle.close, ambiguous: true }];
   const entryAtOpen = candle.open >= (signal.entryZoneLow ?? signal.entry) && candle.open <= (signal.entryZoneHigh ?? signal.entry);
-  if ((stopTouched && hit.length) || (signal.status === "PENDING_ENTRY" && !entryAtOpen && (stopTouched || hit.length))) return ambiguous();
+  if ((stopTouched && hit.length && !jumped) || (signal.status === "PENDING_ENTRY" && !entryAtOpen && (stopTouched || hit.length))) return ambiguous();
   if (stopTouched) {
     if (breakEvenApplied && Math.abs(stopLoss - signal.entry) < 1e-9) {
-      return [...events, { key: `be:${candle.openTime}`, toStatus: "BREAK_EVEN", price: signal.entry }];
+      return [...events, { key: `be:${candle.openTime}`, toStatus: "BREAK_EVEN", price: jumped ? candle.open : signal.entry }];
     }
-    return [...events, { key: `sl:${candle.openTime}`, toStatus: "STOP_LOSS_HIT", price: stopLoss }];
+    return [...events, { key: `sl:${candle.openTime}`, toStatus: "STOP_LOSS_HIT", price: jumped ? candle.open : stopLoss }];
   }
   if (hit.some((target, i) => target.index !== remaining[i]?.index)) return ambiguous();
   for (const target of hit) {

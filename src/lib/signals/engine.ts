@@ -22,6 +22,7 @@ import {
   insertProposal,
   insertStrategyResult,
   loadOpenSignals,
+  publishedSince,
   transitionSignal,
   type SignalRow,
   loadSignalMessages,
@@ -96,7 +97,8 @@ export async function runSignalEngine(options?: {
   const settings = marketSettings(await loadSignalSettings(), market, bundle.quote.mid);
   const now = options?.now ?? new Date();
   const ctx = buildStrategyContext(bundle.candles, gold ? settings : { ...settings, digits: market.digits, minZonePad: market.pip * 2 }, now);
-  const outcomes = runStrategies(ctx);
+  // A strategy that is switched off neither posts nor blocks another one by disagreeing with it.
+  const outcomes = runStrategies(ctx).filter((outcome) => !settings.strategiesOff.includes(outcome.strategyCode));
   const frames = Object.values(ctx.evidence).filter(Boolean);
   const summary = summarizeEvidence(frames as NonNullable<(typeof frames)[number]>[], market.digits);
   const dataCutoff = bundle.candles.M15?.filter((candle) => candle.complete).at(-1)?.openTime ?? bundle.quote.sourceTimestamp;
@@ -116,6 +118,9 @@ export async function runSignalEngine(options?: {
   const created: string[] = [];
   const blocked: string[] = [];
   let approved = 0;
+  const hourAtr = ctx.evidence.H1?.atr ?? null;
+  let sentThisHour = outcomes.some((outcome) => outcome.proposal)
+    && await publishedSince(market.symbol, new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000));
   const conflict = conflictingSetups(outcomes);
 
   for (const outcome of outcomes) {
@@ -142,7 +147,10 @@ export async function runSignalEngine(options?: {
       candleIssues: bundle.candleIssues,
       killSwitch: settings.killSwitch,
       openSignals: open.map((signal) => ({ direction: signal.direction, status: signal.status, entry: Number(signal.entry) })),
-      maxConcurrent: settings.maxConcurrent,
+      maxConcurrent: Math.min(settings.maxConcurrent, settings.maxPerMarket),
+      maxSpreadShare: settings.maxSpreadShare,
+      minStopDistance: hourAtr === null ? null : hourAtr * settings.minStopAtr,
+      sentThisHour,
       atr: ctx.evidence.M15?.atr ?? ctx.evidence.H1?.atr ?? null,
       minAtr: settings.minAtr,
       maxAtr: settings.maxAtr,
@@ -206,6 +214,7 @@ export async function runSignalEngine(options?: {
       const published = await publishSignal(signal, options?.transport ?? null, { automatic: true })
         .catch((error: unknown): PublishResult => ({ published: false, reason: `error: ${safeErrorMessage(error)}` }));
       // An unconfirmed post may be in the channel: it stays open, so the same setup is not posted twice.
+      if (published.published) sentThisHour = true;
       const reached = !published.published && (published.uncertain || (await loadSignalMessages(signal.id)).some((row) => Number(row.chat_id) < 0));
       if (reached) blocked.push(`${signal.public_id}:${published.reason}`);
       else if (!published.published) {

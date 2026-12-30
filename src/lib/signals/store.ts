@@ -272,6 +272,14 @@ export async function loadOpenSignals(): Promise<SignalRow[]> {
   );
 }
 
+/** Whether this market already published a signal since the given moment. */
+export async function publishedSince(symbol: string, since: Date): Promise<boolean> {
+  return Boolean(await sqlOne(
+    "select signals.id from signals join instruments on instruments.id = signals.instrument_id where instruments.symbol = $1 and signals.published_at >= $2 limit 1",
+    [symbol, since.toISOString()],
+  ));
+}
+
 export async function loadMonitorableSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
     `${SELECT_SIGNAL}

@@ -181,7 +181,9 @@ export async function statsSignalsScreen(): Promise<PanelScreen> {
       ["Decided", stats.decided],
       ["Wins", stats.wins],
       ["Losses", stats.losses],
+      ["Break-even", stats.breakevens],
       ["Win rate", stats.winRate],
+      ["Average result", stats.averageR],
     ]),
     `<details><summary>Definition</summary><p>${escapeHtml(stats.winRateDefinition)}</p></details>`,
   ].join("");

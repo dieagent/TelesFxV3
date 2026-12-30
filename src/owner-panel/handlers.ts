@@ -170,6 +170,7 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
       await setSetting("reward_check_target", target, actor);
       return present("mk:rr", await markets.rewardRuleScreen(`Reward is now checked on ${target.toUpperCase()}.`));
     }
+    if (data.startsWith("op:mk:st:")) return present("mk:rr", await markets.rewardRuleScreen(await markets.toggleStrategy(data.slice(9), actor)));
     if (data === "op:set:bio") return present("set:bio", await markets.profileScreen(bot));
     if (data === "op:set:bio:yes") {
       const { applyProfile } = await import("@/lib/telegram/profile");
