@@ -22,7 +22,7 @@ import {
   insertProposal,
   insertStrategyResult,
   loadOpenSignals,
-  publishedSince,
+  publishedInHour,
   transitionSignal,
   type SignalRow,
   loadSignalMessages,
@@ -120,7 +120,7 @@ export async function runSignalEngine(options?: {
   let approved = 0;
   const hourAtr = ctx.evidence.H1?.atr ?? null;
   let sentThisHour = outcomes.some((outcome) => outcome.proposal)
-    && await publishedSince(market.symbol, new Date(Math.floor(now.getTime() / 3_600_000) * 3_600_000));
+    && await publishedInHour(market.symbol, now);
   const conflict = conflictingSetups(outcomes);
 
   for (const outcome of outcomes) {
