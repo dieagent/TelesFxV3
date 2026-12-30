@@ -502,10 +502,11 @@ describe("market job", () => {
     expect((await run(later(5), recorder(posts))).created).toEqual([]);
     expect(posts).toEqual([]);
     await setSetting("publication_enabled", true);
-    // The stop of this fixture is inside the normal hourly range, so the quality limit holds it back.
+    // A stop inside the smallest allowed distance is held back.
+    await setSetting("min_stop_atr", 50);
     expect((await run(later(10), recorder(posts))).created).toEqual([]);
     expect(posts).toEqual([]);
-    await setSetting("min_stop_atr", 0);
+    await setSetting("min_stop_atr", 1);
     await setSetting("strategies_off", ["trend_continuation", "pullback_entry", "breakout_retest", "liquidity_sweep", "range_bound"]);
     expect((await run(later(15), recorder(posts))).created).toEqual([]);
     await setSetting("strategies_off", []);
