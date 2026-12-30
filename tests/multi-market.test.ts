@@ -125,7 +125,7 @@ beforeEach(async () => {
   clock = WEDNESDAY;
   requests = [];
   await sql(`delete from system_settings where key in ('signal_markets_public','signal_markets_vip','market_state','calculation_lots','vip_teaser_enabled',
-    'session_cards_enabled','event_alerts_enabled','reward_check_target','vip_stars_price')`);
+    'session_cards_enabled','event_alerts_enabled','reward_check_target','vip_stars_price','min_stop_atr','strategies_off')`);
   await sql("update signals set status = 'CANCELLED', closed_at = coalesce(closed_at, now())");
   await sql("delete from market_candles");
   await setSetting("signal_channel_id", String(PUBLIC));
@@ -502,13 +502,20 @@ describe("market job", () => {
     expect((await run(later(5), recorder(posts))).created).toEqual([]);
     expect(posts).toEqual([]);
     await setSetting("publication_enabled", true);
-    const report = await run(later(10), recorder(posts));
+    // The stop of this fixture is inside the normal hourly range, so the quality limit holds it back.
+    expect((await run(later(10), recorder(posts))).created).toEqual([]);
+    expect(posts).toEqual([]);
+    await setSetting("min_stop_atr", 0);
+    await setSetting("strategies_off", ["trend_continuation", "pullback_entry", "breakout_retest", "liquidity_sweep", "range_bound"]);
+    expect((await run(later(15), recorder(posts))).created).toEqual([]);
+    await setSetting("strategies_off", []);
+    const report = await run(later(20), recorder(posts));
     expect(report.created).toHaveLength(1);
     expect(posts.map((row) => row.chat)).toEqual([VIP]);
     expect(posts[0].html).toContain("AUDUSD");
     expect(await loadSignalByPublicId(report.created[0])).toMatchObject({ symbol: "AUDUSD", status: "PENDING_ENTRY", source_evidence: { trade: { lots: 1, contract: 100_000 } } });
     // The same setup five minutes later is a duplicate.
-    expect((await run(later(15), recorder(posts))).created).toEqual([]);
+    expect((await run(later(25), recorder(posts))).created).toEqual([]);
     expect(posts).toHaveLength(1);
   });
 });
