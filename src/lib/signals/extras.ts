@@ -3,7 +3,7 @@ import { enqueueOwnerLog } from "@/lib/owner-log";
 import { loadCommercialSettings, planConfigured } from "@/lib/membership/settings";
 import { currentMembership, membershipIsActive } from "@/lib/membership/ledger";
 import { storedVipChannelId } from "@/lib/membership/channel";
-import { loadMarketLists } from "@/lib/market/instruments";
+import { loadMarketLists, saveMarketLists } from "@/lib/market/instruments";
 import { readSetting, setSetting } from "@/lib/signals/settings";
 
 /** Channel posts the owner switches on one by one. Every switch is off until then. */
@@ -58,6 +58,26 @@ export async function switchOnAskedStrategies(): Promise<boolean> {
   if (!claim || (await readSetting<unknown>("reward_check_target")) === "tp2") return false;
   await setSetting("reward_check_target", "tp2");
   await enqueueOwnerLog("admin", "All five strategies can send signals now, as asked: reward is checked on TP2. Change back: /panel, Markets, Signal rule.");
+  return true;
+}
+
+/** The few charts the owner chose for the public channel. VIP keeps its own list. */
+export const PUBLIC_CHOICE = ["XAUUSD", "BTCUSD", "NAS100"];
+
+/**
+ * Shortens the public list a single time, once the lists are started. A later change in the panel stands.
+ * Signals that are already open keep posting their results where they were posted.
+ */
+export async function applyPublicChoice(): Promise<boolean> {
+  const key = "public_charts_chosen";
+  if ((await readSetting<unknown>(key)) !== null) return false;
+  const lists = await loadMarketLists();
+  if (!lists.started) return false;
+  const before = lists.public;
+  // Marked last: a failure above is simply tried again on the next run.
+  await saveMarketLists({ public: PUBLIC_CHOICE, vip: lists.vip }, 0);
+  await setSetting(key, true);
+  await enqueueOwnerLog("admin", `Public channel charts are now ${PUBLIC_CHOICE.join(", ")}. Before: ${before.join(", ")}. VIP stays at ${lists.vip.length}. Change it: /panel, Markets, Market lists.`);
   return true;
 }
 

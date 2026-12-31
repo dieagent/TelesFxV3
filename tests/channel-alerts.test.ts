@@ -71,6 +71,26 @@ beforeEach(async () => {
   await setSetting("event_alerts_enabled", true);
 });
 
+describe("a short public list", () => {
+  it("names only its own charts in session cards and news alerts", async () => {
+    await saveMarketLists({ public: ["XAUUSD", "BTCUSD", "NAS100"], vip: DEFAULT_VIP }, OWNER);
+    await setSetting("event_alerts_enabled", true);
+    for (const session of SESSION_OPENINGS) expect(session.focus.some((symbol) => ["XAUUSD", "BTCUSD", "NAS100"].includes(symbol))).toBe(true);
+    await prices(LONDON);
+    const { transport, to } = recorder();
+    await maybeSendChannelAlerts(transport, LONDON, none);
+    expect(text(to(PUBLIC)[0].html)).toMatch(/XAUUSD[\s\S]*BTCUSD/);
+    expect(to(PUBLIC)[0].html).not.toMatch(/GBPUSD|EURUSD|GBPJPY/);
+    await sql("delete from system_settings where key = 'channel_news_polled'");
+    await prices(QUIET);
+    const news = recorder();
+    await maybeSendChannelAlerts(news.transport, QUIET, async () => [event(20), event(25, { name: "Yen rate", countryCode: "JP", currency: "JPY" })]);
+    expect(news.to(PUBLIC)).toHaveLength(1);
+    expect(news.to(PUBLIC)[0].html).toContain("<b>XAUUSD, BTCUSD, NAS100</b>");
+    expect(news.to(VIP)).toHaveLength(2);
+  });
+});
+
 describe("session openings", () => {
   const openingsOn = (day: string) => {
     const found: Array<[SessionId, string]> = [];

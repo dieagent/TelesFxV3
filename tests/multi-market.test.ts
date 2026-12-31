@@ -15,15 +15,15 @@ import { grantVip } from "@/lib/membership/ledger";
 import { loadCommercialSettings } from "@/lib/membership/settings";
 import { buildScreen, type ScreenContext } from "@/lib/nav/screens";
 import { loadAutomationState } from "@/lib/signals/automation";
-import { extraEnabled, openLevelsLock } from "@/lib/signals/extras";
+import { applyPublicChoice, extraEnabled, openLevelsLock, PUBLIC_CHOICE } from "@/lib/signals/extras";
 import { monitorOpenSignals } from "@/lib/signals/monitor";
 import { loadLedger, tradeResult, usdRate, type TradeResult } from "@/lib/signals/profit";
-import { destinationChats, publishSignal } from "@/lib/signals/publisher";
+import { destinationChats, publishSignal, publishSignalUpdate } from "@/lib/signals/publisher";
 import { setSetting, SIGNAL_SETTING_DEFAULTS } from "@/lib/signals/settings";
 import { persistClosedMetrics } from "@/lib/signals/stats";
 import { createSignalFromProposal, loadSignalByPublicId, loadSignalMessages, saveTelegramMessage, type SignalRow } from "@/lib/signals/store";
 import { upsertTelegramUser } from "@/lib/users";
-import { accuracyScreen, ledgerScreen, NEW_RULES_SINCE, rulesScreen, startBothChannels, startProblems, type ChannelInfo } from "@/owner-panel/markets";
+import { accuracyScreen, ledgerScreen, NEW_RULES_SINCE, rulesScreen, startBothChannels, startProblems, toggleMarket, type ChannelInfo } from "@/owner-panel/markets";
 import { candle, series } from "./helpers/candles";
 
 const PUBLIC = -1008001;
@@ -125,7 +125,7 @@ beforeEach(async () => {
   clock = WEDNESDAY;
   requests = [];
   await sql(`delete from system_settings where key in ('signal_markets_public','signal_markets_vip','market_state','calculation_lots','vip_teaser_enabled',
-    'session_cards_enabled','event_alerts_enabled','reward_check_target','vip_stars_price','min_stop_atr','strategies_off')`);
+    'session_cards_enabled','event_alerts_enabled','reward_check_target','vip_stars_price','min_stop_atr','strategies_off','public_charts_chosen')`);
   await sql("update signals set status = 'CANCELLED', closed_at = coalesce(closed_at, now())");
   await sql("delete from market_candles");
   await setSetting("signal_channel_id", String(PUBLIC));
@@ -153,6 +153,33 @@ describe("market lists", () => {
     const rows = await sql<{ symbol: string; digits: number }>("select symbol, price_precision::int as digits from instruments where symbol = any($1::text[])", [DEFAULT_VIP]);
     expect(rows).toHaveLength(15);
     expect(rows.find((row) => row.symbol === "GBPJPY")?.digits).toBe(3);
+  });
+});
+
+describe("the short public list", () => {
+  it("waits for the start, is set once and leaves VIP and later panel changes alone", async () => {
+    expect(await applyPublicChoice()).toBe(false);
+    expect((await loadMarketLists()).started).toBe(false);
+    await start();
+    expect(await applyPublicChoice()).toBe(true);
+    expect(await loadMarketLists()).toEqual({ started: true, public: PUBLIC_CHOICE, vip: DEFAULT_VIP });
+    await toggleMarket("ETHUSD", OWNER); // VIP to off
+    await toggleMarket("ETHUSD", OWNER); // off to public and VIP
+    expect(await applyPublicChoice()).toBe(false);
+    expect((await loadMarketLists()).public).toContain("ETHUSD");
+  });
+  it("sends new signals of a removed chart to VIP only, and still posts the result of an open one in public", async () => {
+    await start();
+    const running = await makeSignal("EURUSD", { entry: 1.1, stopLoss: 1.099, tp1: 1.101, tp2: 1.102 }, "ACTIVE");
+    await post(running, PUBLIC, VIP);
+    await applyPublicChoice();
+    expect(await destinationChats("EURUSD")).toEqual({ all: [VIP], teaser: PUBLIC });
+    expect(await destinationChats("NAS100")).toEqual({ all: [PUBLIC, VIP], teaser: null });
+    await close(running, 1.099, "STOP_LOSS_HIT");
+    const ended = (await loadSignalByPublicId(running.public_id))!;
+    expect(await publishSignalUpdate(ended, "STOP_LOSS_HIT", 1.099, null, `stop:${running.public_id}`)).toBe(true);
+    const chats = await sql<{ chat: string }>("select d.chat_id::text as chat from broadcast_recipients d join broadcast_jobs j on j.id = d.job_id where j.payload->>'signalId' = $1", [running.id]);
+    expect(chats.map((row) => Number(row.chat)).sort()).toEqual([PUBLIC, VIP].sort());
   });
 });
 

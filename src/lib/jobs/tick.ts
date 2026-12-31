@@ -10,7 +10,7 @@ import { drainBroadcastQueue } from "@/lib/broadcast/queue";
 import { runMarkets } from "@/lib/jobs/markets";
 import { loadMarketLists } from "@/lib/market/instruments";
 import { saveMarketStates } from "@/lib/market/state";
-import { switchOnAskedExtras, switchOnAskedStrategies } from "@/lib/signals/extras";
+import { applyPublicChoice, switchOnAskedExtras, switchOnAskedStrategies } from "@/lib/signals/extras";
 import { runSignalEngine } from "@/lib/signals/engine";
 import { monitorOpenSignals } from "@/lib/signals/monitor";
 import { sendApprovalCard } from "@/lib/signals/approval-card";
@@ -67,7 +67,7 @@ export async function runTick(): Promise<Record<string, unknown>> {
       error instanceof Error ? error.message : "membership jobs failed",
     ]);
   }
-  await switchOnAskedStrategies().then(switchOnAskedExtras).catch((error) => enqueueOwnerLog("errors", `Asked settings could not be switched on: ${error instanceof Error ? error.message : "failed"}`).catch(() => undefined));
+  await switchOnAskedStrategies().then(switchOnAskedExtras).then(applyPublicChoice).catch((error) => enqueueOwnerLog("errors", `Asked settings could not be switched on: ${error instanceof Error ? error.message : "failed"}`).catch(() => undefined));
   try {
     const stored = await persistMarketSnapshot();
     const { quote } = await loadQuote();
