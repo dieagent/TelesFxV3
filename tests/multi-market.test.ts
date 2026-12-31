@@ -36,7 +36,7 @@ const SATURDAY = new Date("2026-01-17T15:00:00Z");
 const STEP: Record<string, number> = { "5m": 5 * MIN, "15m": 15 * MIN, "1h": 60 * MIN, "4h": 240 * MIN, "1d": 1440 * MIN };
 
 // ---- market feed mock ----
-type Feed = { mid: number; spread?: number; stale?: boolean; state?: string; ageMs?: number; fail?: boolean; trend?: boolean };
+type Feed = { mid: number; spread?: number; stale?: boolean; state?: string; ageMs?: number; fail?: boolean; trend?: boolean; dayBreak?: boolean };
 const PRICES: Record<string, number> = {
   XAUUSD: 2650, BTCUSD: 95000, BTCUSDT: 95010, USTEC: 21000, ETHUSD: 3300, ETHUSDT: 3301, EURUSD: 1.1, GBPUSD: 1.25, USDJPY: 156.25,
   US30: 43000, XAGUSD: 30, XAGUSDT: 30.01, US500: 5900, USOIL: 72, GBPJPY: 213, AUDUSD: 0.62, USDCAD: 1.44, USDCHF: 0.91,
@@ -59,7 +59,9 @@ const quietBars = (mid: number, count: number) => Array.from({ length: count }, 
 
 function bars(feed: Feed, frame: string, count: number, now: Date) {
   const last = Math.floor(now.getTime() / STEP[frame]) * STEP[frame] - STEP[frame];
-  return (feed.trend ? trendBars(feed.mid, frame, count) : quietBars(feed.mid, count)).map((bar, i) => ({
+  // A quiet range 2% lower, left by the last finished daily candle.
+  const broken = feed.dayBreak && frame === "1d" ? [...quietBars(feed.mid * 0.98, count - 1), { open: feed.mid * 0.98, close: feed.mid, wick: 0 }] : null;
+  return (broken ?? (feed.trend ? trendBars(feed.mid, frame, count) : quietBars(feed.mid, count))).map((bar, i) => ({
     openTime: new Date(last - (count - 1 - i) * STEP[frame]).toISOString(),
     open: bar.open, close: bar.close, high: Math.max(bar.open, bar.close) + bar.wick, low: Math.min(bar.open, bar.close) - bar.wick,
     volume: 1, tickVolume: 1, isOpen: false,
@@ -529,6 +531,35 @@ describe("market job", () => {
     expect(requests.filter((path) => path.endsWith("/ohlc"))).toEqual([]);
     expect((await loadMarketStates()).NAS100).toMatchObject({ price: 21050, note: "Feed is good" });
     expect((await run(later(5))).analysed).toHaveLength(14);
+  });
+  it("posts a daily breakout once, keeps its stop after a target and closes it by time", async () => {
+    await start();
+    feeds.BTCUSD.dayBreak = true;
+    const posts: Post[] = [];
+    const night = new Date("2026-01-14T01:00:00Z");
+    const first = await run(night, recorder(posts));
+    expect(first.created).toHaveLength(1);
+    const signal = (await loadSignalByPublicId(first.created[0]))!;
+    expect(signal).toMatchObject({ strategy_code: "crypto_breakout", direction: "LONG", timeframe: "D1", status: "PENDING_ENTRY", source_evidence: { keepStop: true, closeAfter: "2026-02-13T00:00:00.000Z" } });
+    expect(posts.map((row) => row.chat)).toEqual([PUBLIC, VIP]);
+    expect(posts[0].html).toContain("closes by itself");
+    // The same daily candle never gives a second post, also when the first signal is over.
+    expect((await run(new Date("2026-01-14T01:05:00Z"), recorder(posts))).created).toEqual([]);
+    await sql("update signals set published_at = '2026-01-14T00:59:00Z', status = 'ACTIVE' where id = $1", [signal.id]);
+    const [entry, stop] = [Number(signal.entry), Number(signal.stop_loss)];
+    const tp1 = entry + (entry - stop);
+    await monitorOpenSignals({ now: new Date("2026-01-14T02:00:00Z"), candles: [candle({ symbol: "BTCUSD", openTime: "2026-01-14T01:30:00Z", open: entry + 1, high: tp1 + 1, low: entry - 1, close: entry + 5 })] });
+    expect(await loadSignalByPublicId(signal.public_id)).toMatchObject({ status: "TP1_HIT", break_even_applied: false, closed_at: null });
+    await monitorOpenSignals({ now: new Date("2026-02-13T00:15:00Z"), candles: [candle({ symbol: "BTCUSD", openTime: "2026-02-13T00:00:00Z", open: entry + 5, high: entry + 20, low: entry - 1, close: entry + 10 })] });
+    const ended = (await loadSignalByPublicId(signal.public_id))!;
+    expect(ended).toMatchObject({ status: "CLOSED", outcome: "win" });
+    expect(Number(ended.exit_price)).toBeCloseTo(entry + 10, 2);
+    expect((await run(new Date("2026-01-14T01:10:00Z"), recorder(posts))).created).toEqual([]);
+    expect(posts).toHaveLength(2);
+    await setSetting("strategies_off", ["crypto_breakout"]);
+    await sql("delete from telegram_messages where signal_id = $1", [signal.id]);
+    await sql("update signals set published_at = null where id = $1", [signal.id]);
+    expect((await run(new Date("2026-01-14T01:15:00Z"), recorder(posts))).created).toEqual([]);
   });
   it("keeps the other markets going when one feed fails", async () => {
     await start();

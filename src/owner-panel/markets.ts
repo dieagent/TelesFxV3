@@ -192,13 +192,15 @@ export function scoreOf(closed: LedgerRow[], open: number): Score {
   };
 }
 
-/** All five strategies of the engine, in plain names. */
+/** All strategies of the engine, in plain names. */
 export const STRATEGY_NAMES: Record<string, string> = {
   trend_continuation: "Trend",
   pullback_entry: "Pullback",
   breakout_retest: "Breakout",
   liquidity_sweep: "Liquidity sweep",
   range_bound: "Range",
+  index_dip: "Index dip (daily)",
+  crypto_breakout: "Crypto breakout (daily)",
 };
 const FEW = 20;
 /** A percentage never stands alone: it carries the number of decided signals behind it. */
@@ -361,8 +363,9 @@ export async function rewardRuleScreen(notice = ""): Promise<PanelScreen> {
     "<h3>{e:risk_guard} Signal rule</h3>", note(notice),
     table(["Rule", "Now"], [["Minimum reward / risk", String(settings.minRewardRisk)], ["Checked on", second ? "TP2" : "TP1"], ["Largest spread", `${Math.round(settings.maxSpreadShare * 100)}% of the stop`], ["Smallest stop", `${settings.minStopAtr} x hourly range`], ["Open per market", String(Math.min(settings.maxConcurrent, settings.maxPerMarket))]]),
     table(["Strategy", "Now"], Object.entries(STRATEGY_NAMES).map(([code, name]) => [name, off.has(code) ? "off" : "on"])),
-    `<p><b>Why this matters:</b> four of the five strategies put TP1 at 1R. With the check on TP1 and a minimum of ${settings.minRewardRisk}, those four can never send a signal. Only the range strategy can.</p>`,
-    "<p><b>Checked on TP2:</b> all five can send signals. Entry, stop and target prices stay the same. On past prices all five together stayed a little below break-even, so watch the accuracy screen.</p>",
+    `<p><b>Why this matters:</b> four of the five fast strategies put TP1 at 1R. With the check on TP1 and a minimum of ${settings.minRewardRisk}, those four can never send a signal. Only the range strategy can.</p>`,
+    "<p><b>Checked on TP2:</b> all five fast ones can send signals. Entry, stop and target prices stay the same. On past prices these five together stayed a little below break-even, so watch the accuracy screen.</p>",
+    "<p><b>The two daily strategies</b> have their own fixed targets and don't use this check. Index dip: NAS100, US500, US30. Crypto breakout: BTCUSD, ETHUSD. Together about one signal a week.</p>",
   ].join(""), withNav(keyboard, copy, "op:mk"));
 }
 

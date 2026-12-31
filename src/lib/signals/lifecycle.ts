@@ -29,6 +29,8 @@ export type MonitoredSignal = {
   expiresAt?: string | null;
   breakEvenAfterTp1?: boolean;
   breakEvenApplied?: boolean;
+  /** The signal closes at the market price of the first candle that ends after this time. */
+  closeAfter?: string | null;
 };
 
 export type MonitorEvent = {
@@ -122,6 +124,9 @@ export function monitorCandle(signal: MonitoredSignal, candle: Candle, now = new
   }
   if (hit.length && hit.length === remaining.length) {
     events.push({ key: `closed:${candle.openTime}`, toStatus: "CLOSED", price: hit.at(-1)!.price });
+  }
+  if (signal.closeAfter && !hit.length && Date.parse(signal.closeAfter) <= now.getTime()) {
+    events.push({ key: `time:${candle.openTime}`, toStatus: "CLOSED", price: candle.close });
   }
   void status;
   return events;

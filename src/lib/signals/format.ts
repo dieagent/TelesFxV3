@@ -28,6 +28,7 @@ export function formatSignalPost(input: {
       ...[1,2,3].map(i=>cell(`{e:tp} Take profit ${i}`,code(marketPrice(input.targets.find(t=>t.index===i)?.price,s.symbol)))),
       cell("{e:stats} Reward / risk",code(s.reward_risk)), ...(s.confidence?[cell("{e:analysis} Confidence",code(s.confidence))]:[])]),
     `<blockquote>{e:time} Waiting for the entry zone. Levels are monitored from recorded market candles.</blockquote>`,
+    ...(s.source_evidence?.closeAfter?[`<blockquote>{e:info} Daily signal. The stop stays where it is, also after a target. It closes by itself on ${escapeHtml(formatAbsoluteTime(String(s.source_evidence.closeAfter))??"the time limit")} at the latest.</blockquote>`]:[]),
     s.analysis_summary||s.invalidation ? `<details><summary>{e:analysis} Setup breakdown</summary>${s.analysis_summary?`<p>${escapeHtml(s.analysis_summary)}</p>`:""}${s.invalidation?`<p><b>Invalidation:</b> ${escapeHtml(s.invalidation)}</p>`:""}</details>`:"",
     `<footer>${escapeHtml(input.brand??"TELES FX V3")} · ${escapeHtml(formatAbsoluteTime(String(s.data_timestamp))??"Time unavailable")} · ${escapeHtml(s.provider_code)}</footer>`,riskFooter,
   ].join("");
@@ -53,8 +54,9 @@ export function formatResultPost(input: {
   signal: SignalRow; status:string; price:number|null; eventKey?:string; eventPips?:number; eventR?:number|null;
 }):string {
   const arm=input.eventKey?.startsWith("be-arm:");
-  const early=Boolean(input.eventKey?.startsWith("owner-close:"));
-  const copy=early?earlyCopy[input.status==="CLOSED"?"CLOSED":"CANCELLED"]:arm?{icon:"risk_guard",title:"Stop moved to entry",note:"Break-even protection armed. The trade remains open; this is not a close."}:
+  const timed=Boolean(input.eventKey?.startsWith("time:"));
+  const early=timed||Boolean(input.eventKey?.startsWith("owner-close:"));
+  const copy=timed?{icon:"time",title:"Closed by time limit",note:"The planned holding time is over, so the signal ends at the last candle price. Tracking has ended."}:early?earlyCopy[input.status==="CLOSED"?"CLOSED":"CANCELLED"]:arm?{icon:"risk_guard",title:"Stop moved to entry",note:"Break-even protection armed. The trade remains open; this is not a close."}:
     eventCopy[input.status]??{icon:"info",title:label(input.status),note:"Recorded lifecycle update."};
   const measure=!arm&&/^(TP[123]_HIT|STOP_LOSS_HIT|CLOSED|BREAK_EVEN)$/.test(input.status);
   const pips=input.eventPips??(input.signal.pips==null?NaN:Number(input.signal.pips));

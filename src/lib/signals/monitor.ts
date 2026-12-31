@@ -33,6 +33,7 @@ function eventTypeFor(status: SignalState): DeskEventType {
 }
 
 export function toMonitored(signal: SignalRow, targets: Array<{ index: number; price: number; hit: boolean }>, breakEvenAfterTp1: boolean): MonitoredSignal {
+  const plan = signal.source_evidence as { keepStop?: boolean; closeAfter?: string } | null | undefined;
   return {
     direction: signal.direction,
     status: signal.status,
@@ -43,7 +44,8 @@ export function toMonitored(signal: SignalRow, targets: Array<{ index: number; p
     entryZoneHigh: signal.entry_zone_high === null ? null : Number(signal.entry_zone_high),
     targets,
     expiresAt: signal.expires_at,
-    breakEvenAfterTp1,
+    breakEvenAfterTp1: breakEvenAfterTp1 && plan?.keepStop !== true,
+    closeAfter: plan?.closeAfter ?? null,
     breakEvenApplied: signal.break_even_applied,
   };
 }

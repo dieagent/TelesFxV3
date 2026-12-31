@@ -68,3 +68,16 @@ In the same replay this cut the loss per signal to about 0.07 of the risk. It is
 The monitor also counts a stop that the price jumped over, at the opening price. Known limit: a stop touched and left again in the first minutes after posting, before the first full M15 candle, is not seen.
 
 /panel, Markets, Accuracy, Old and new rules compares the bot's own signals made before and after these limits went live (`NEW_RULES_SINCE`), by the time a signal was made, not when it ended.
+
+## Daily strategies (branch of 31 December 2026)
+
+`src/lib/analysis/swing.ts` adds two slow strategies on daily candles. They were picked on prices up to 2022 and then checked on 2023 to 2026 and on other markets. "R" is the first risk; spread and overnight cost are paid.
+
+| Strategy | Markets | Rule | Stop / final target / time limit | Past result |
+|---|---|---|---|---|
+| `index_dip` | NAS100, US500, US30 | buy after three lower daily closes | 3 / 1 daily ATR, 8 trading days | 557 signals since 2012: 74.5% wins, +0.06R. 2023 to 2026: 73.1%, +0.08R. Nine other indices: +0.02R |
+| `crypto_breakout` | BTCUSD, ETHUSD | daily close outside the previous 100 days, on the right side of EMA100 | 2 / 6 daily ATR, 30 days | 85 signals since September 2019: 50% wins, +0.43R. Fourteen other coins: 36.5%, +0.14R |
+
+The time limit of the breakout was picked among seven exits, so the result on the other coins is the more careful estimate. Random buys with the same exits made +0.02R (indices) and +0.15R (BTC and ETH). Past results are not a promise.
+
+The stop does not move to entry after TP1: that lowered the breakout result. Both have their own place in a market next to the fast strategies, post at most once per daily candle, and only in the first six trading hours after the daily close. A fast signal against an open daily signal is refused. Each one has its switch in /panel, Markets, Signal rule.

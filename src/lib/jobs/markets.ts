@@ -1,3 +1,4 @@
+import { hasSwingStrategy } from "@/lib/analysis/swing";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 import type { Timeframe } from "@/lib/config";
 import { fetchCalendarRange } from "@/lib/market/biquote";
@@ -114,8 +115,8 @@ async function analyse(
 ): Promise<{ created: string[]; issues: string[] }> {
   const frames = await Promise.all(FRAMES.map((timeframe) => fetchMarketCandles(market, timeframe)));
   const candles = Object.fromEntries(FRAMES.map((timeframe, index) => [timeframe, frames[index]])) as Partial<Record<Timeframe, Candle[]>>;
-  // The signal card and the result monitor read these two.
-  await storeCandles(market.symbol, [...(candles.M15 ?? []), ...(candles.H1 ?? []).slice(-90)]);
+  // The signal card and the result monitor read these. A daily signal shows daily candles.
+  await storeCandles(market.symbol, [...(candles.M15 ?? []), ...(candles.H1 ?? []).slice(-90), ...(hasSwingStrategy(market.symbol) ? (candles.D1 ?? []).slice(-90) : [])]);
   const issues = [...new Set(FRAMES.flatMap((timeframe) => validateCandles((candles[timeframe] ?? []).filter((candle) => candle.complete), timeframe).map((issue) => `${timeframe} ${issue}`)))];
   if (!search) return { created: [], issues };
   const engine = await runSignalEngine({

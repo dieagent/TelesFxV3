@@ -5,6 +5,7 @@ import {
   runStrategies,
   type SetupProposal,
 } from "@/lib/analysis/setups";
+import { isSwing, runSwingStrategies } from "@/lib/analysis/swing";
 import { draftSignalCommentary } from "@/lib/ai/features";
 import type { Timeframe } from "@/lib/config";
 import { emitDeskEvent } from "@/lib/events";
@@ -22,6 +23,7 @@ import {
   insertProposal,
   insertStrategyResult,
   loadOpenSignals,
+  postedForDay,
   publishedInHour,
   transitionSignal,
   type SignalRow,
@@ -98,7 +100,10 @@ export async function runSignalEngine(options?: {
   const now = options?.now ?? new Date();
   const ctx = buildStrategyContext(bundle.candles, gold ? settings : { ...settings, digits: market.digits, minZonePad: market.pip * 2 }, now);
   // A strategy that is switched off neither posts nor blocks another one by disagreeing with it.
-  const outcomes = runStrategies(ctx).filter((outcome) => !settings.strategiesOff.includes(outcome.strategyCode));
+  const outcomes = [
+    ...runStrategies(ctx),
+    ...runSwingStrategies({ symbol: market.symbol, daily: bundle.candles.D1 ?? [], m5: bundle.candles.M5 ?? [], digits: market.digits }),
+  ].filter((outcome) => !settings.strategiesOff.includes(outcome.strategyCode));
   const frames = Object.values(ctx.evidence).filter(Boolean);
   const summary = summarizeEvidence(frames as NonNullable<(typeof frames)[number]>[], market.digits);
   const dataCutoff = bundle.candles.M15?.filter((candle) => candle.complete).at(-1)?.openTime ?? bundle.quote.sourceTimestamp;
@@ -121,7 +126,7 @@ export async function runSignalEngine(options?: {
   const hourAtr = ctx.evidence.H1?.atr ?? null;
   let sentThisHour = outcomes.some((outcome) => outcome.proposal)
     && await publishedInHour(market.symbol, now);
-  const conflict = conflictingSetups(outcomes);
+  const conflict = conflictingSetups(outcomes.filter((outcome) => !isSwing(outcome.strategyCode)));
 
   for (const outcome of outcomes) {
     if (gold || outcome.proposal) await insertStrategyResult(analysisRunId, outcome.strategyCode, outcome.proposal?.direction ?? null, outcome.status, {
@@ -129,6 +134,10 @@ export async function runSignalEngine(options?: {
       proposal: outcome.proposal,
     });
     if (!outcome.proposal) continue;
+    // The slow daily strategies and the fast ones each have their own place in a market.
+    const swing = isSwing(outcome.strategyCode);
+    if (swing && await postedForDay(market.symbol, outcome.strategyCode, String(outcome.proposal.evidence.day))) continue;
+    const againstSwing = !swing && open.some((signal) => isSwing(signal.strategy_code) && signal.direction !== outcome.proposal!.direction);
     const validation = validatePublicationGate({
       draft: {
         direction: outcome.proposal.direction,
@@ -138,7 +147,8 @@ export async function runSignalEngine(options?: {
         tp2: outcome.proposal.tp2,
         tp3: outcome.proposal.tp3,
       },
-      minRewardRisk: settings.minRewardRisk,
+      // The tested index dip has a small target and a high hit rate, so the minimum is not for it.
+      minRewardRisk: swing ? 0 : settings.minRewardRisk,
       rewardRisk: outcome.proposal.rewardRisk,
       duplicateDistance: settings.duplicateDistance,
       spread: bundle.quote.spread,
@@ -146,11 +156,11 @@ export async function runSignalEngine(options?: {
       stale: bundle.stale,
       candleIssues: bundle.candleIssues,
       killSwitch: settings.killSwitch,
-      openSignals: open.map((signal) => ({ direction: signal.direction, status: signal.status, entry: Number(signal.entry) })),
+      openSignals: open.filter((signal) => isSwing(signal.strategy_code) === swing).map((signal) => ({ direction: signal.direction, status: signal.status, entry: Number(signal.entry) })),
       maxConcurrent: Math.min(settings.maxConcurrent, settings.maxPerMarket),
       maxSpreadShare: settings.maxSpreadShare,
       minStopDistance: hourAtr === null ? null : hourAtr * settings.minStopAtr,
-      sentThisHour,
+      sentThisHour: swing ? false : sentThisHour,
       atr: ctx.evidence.M15?.atr ?? ctx.evidence.H1?.atr ?? null,
       minAtr: settings.minAtr,
       maxAtr: settings.maxAtr,
@@ -160,7 +170,7 @@ export async function runSignalEngine(options?: {
       newsBlackoutMinutesBefore: settings.newsBlackoutMinutesBefore,
       newsBlackoutMinutesAfter: settings.newsBlackoutMinutesAfter,
       now,
-      strategyConflict: conflict,
+      strategyConflict: swing ? false : conflict || againstSwing,
     });
     // A refused setup is never shown to anyone, so no text is drafted for it.
     const commentary = validation.status === "APPROVED"
@@ -214,7 +224,7 @@ export async function runSignalEngine(options?: {
       const published = await publishSignal(signal, options?.transport ?? null, { automatic: true })
         .catch((error: unknown): PublishResult => ({ published: false, reason: `error: ${safeErrorMessage(error)}` }));
       // An unconfirmed post may be in the channel: it stays open, so the same setup is not posted twice.
-      if (published.published) sentThisHour = true;
+      if (published.published && !swing) sentThisHour = true;
       const reached = !published.published && (published.uncertain || (await loadSignalMessages(signal.id)).some((row) => Number(row.chat_id) < 0));
       if (reached) blocked.push(`${signal.public_id}:${published.reason}`);
       else if (!published.published) {

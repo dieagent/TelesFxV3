@@ -1,0 +1,125 @@
+import type { SetupProposal, StrategyCode, StrategyOutcome } from "@/lib/analysis/setups";
+import type { Candle } from "@/lib/market/types";
+
+/**
+ * Two slow strategies on daily candles. They hold for days, keep their first stop until the end and close
+ * by themselves when the time limit is over. Numbers behind the rules: docs/13-signal-engine.md.
+ */
+export const SWING_STRATEGIES = ["index_dip", "crypto_breakout"] as const;
+export type SwingCode = (typeof SWING_STRATEGIES)[number];
+export function isSwing(code: string): code is SwingCode {
+  return (SWING_STRATEGIES as readonly string[]).includes(code);
+}
+
+const DIP_MARKETS = new Set(["NAS100", "US500", "US30"]);
+const BREAKOUT_MARKETS = new Set(["BTCUSD", "ETHUSD"]);
+/** Markets whose daily candles are needed for the signal card too. */
+export function hasSwingStrategy(symbol: string): boolean {
+  return DIP_MARKETS.has(symbol) || BREAKOUT_MARKETS.has(symbol);
+}
+const DAY = 86_400_000;
+const ATR_LENGTH = 20;
+const LOOKBACK = 100;
+/** A setup belongs to the first six hours of trading after the daily close, counted in M5 candles. */
+const FRESH_CANDLES = 72;
+/** After a bigger move than this since the daily close, in daily ATR, the tested entry is gone. */
+const MAX_DRIFT = 0.5;
+
+export type SwingInput = { symbol: string; daily: Candle[]; m5: Candle[]; digits: number };
+
+export function dailyAtr(candles: Candle[], length = ATR_LENGTH): number | null {
+  if (candles.length <= length) return null;
+  let value = 0;
+  candles.forEach((candle, index) => {
+    const before = candles[index - 1]?.close ?? candle.open;
+    const range = Math.max(candle.high - candle.low, Math.abs(candle.high - before), Math.abs(candle.low - before));
+    value = index === 0 ? range : value + (range - value) / length;
+  });
+  return value;
+}
+
+function ema(values: number[], length: number): number {
+  const weight = 2 / (length + 1);
+  return values.reduce((sum, value, index) => (index === 0 ? value : sum + (value - sum) * weight), 0);
+}
+
+/** Some feeds add a short candle for Sunday evening. It is not a trading day. */
+function tradingDays(candles: Candle[], everyDay: boolean): Candle[] {
+  return candles.filter((candle) => {
+    if (!candle.complete) return false;
+    const at = new Date(candle.openTime);
+    return everyDay || !([0, 6].includes(at.getUTCDay()) && at.getUTCHours() === 0);
+  });
+}
+
+function addTradingDays(from: number, days: number): number {
+  let at = from;
+  for (let left = days; left > 0;) {
+    at += DAY;
+    if (![0, 6].includes(new Date(at - 1).getUTCDay())) left -= 1;
+  }
+  return at;
+}
+
+const no = (strategyCode: StrategyCode, reason: string): StrategyOutcome => ({ strategyCode, status: "no_trade", proposal: null, reasons: [reason] });
+
+function build(input: SwingInput, code: SwingCode, direction: "LONG" | "SHORT", daily: Candle[], plan: {
+  stop: number; targets: [number, number, number | null]; closeAfter: (dayEnd: number) => number; invalidation: string; reasons: string[];
+}): StrategyOutcome {
+  const lastDay = daily.at(-1)!;
+  const atr = dailyAtr(daily);
+  if (!atr) return no(code, "atr_unavailable");
+  const dayEnd = Date.parse(lastDay.openTime) + DAY;
+  const since = input.m5.filter((candle) => candle.complete && Date.parse(candle.openTime) >= dayEnd);
+  if (!since.length) return no(code, "waiting_for_market_open");
+  if (since.length > FRESH_CANDLES) return no(code, "daily_setup_too_old");
+  const entry = since.at(-1)!.close;
+  if (Math.abs(entry - lastDay.close) > atr * MAX_DRIFT) return no(code, "price_moved_away");
+  const sign = direction === "LONG" ? 1 : -1;
+  const price = (value: number) => Number(value.toFixed(input.digits));
+  const at = (distance: number | null) => (distance === null ? null : price(entry + sign * distance * atr));
+  const finalTarget = plan.targets[2] ?? plan.targets[1];
+  const proposal: SetupProposal = {
+    strategyCode: code, direction, timeframe: "D1", entry: price(entry),
+    entryZoneLow: price(entry - atr * 0.05), entryZoneHigh: price(entry + atr * 0.05),
+    stopLoss: at(-plan.stop)!, tp1: at(plan.targets[0])!, tp2: at(plan.targets[1])!, tp3: at(plan.targets[2]),
+    rewardRisk: Math.round((finalTarget / plan.stop) * 100) / 100,
+    confidence: 50, invalidation: plan.invalidation, reasonCodes: plan.reasons,
+    evidence: { dailyClose: lastDay.close, dailyAtr: atr, day: lastDay.openTime, keepStop: true, closeAfter: new Date(plan.closeAfter(dayEnd)).toISOString() },
+  };
+  return { strategyCode: code, status: "setup", proposal, reasons: proposal.reasonCodes };
+}
+
+/** US indices: buy after three lower daily closes in a row. Small target, wide stop, eight trading days. */
+export function evaluateIndexDip(input: SwingInput): StrategyOutcome {
+  const daily = tradingDays(input.daily, false);
+  if (!DIP_MARKETS.has(input.symbol)) return no("index_dip", "not_for_this_market");
+  if (daily.length < ATR_LENGTH * 3) return no("index_dip", "missing_daily_data");
+  const [a, b, c, d] = daily.slice(-4).map((candle) => candle.close);
+  if (!(b < a && c < b && d < c)) return no("index_dip", "no_three_lower_closes");
+  return build(input, "index_dip", "LONG", daily, {
+    stop: 3, targets: [0.5, 1, null], closeAfter: (dayEnd) => addTradingDays(dayEnd, 8),
+    invalidation: "Closes by itself after 8 trading days", reasons: ["THREE_LOWER_DAILY_CLOSES"],
+  });
+}
+
+/** Bitcoin and Ethereum: follow a daily close outside the previous 100 days, up to 30 days. */
+export function evaluateCryptoBreakout(input: SwingInput): StrategyOutcome {
+  const daily = tradingDays(input.daily, true);
+  if (!BREAKOUT_MARKETS.has(input.symbol)) return no("crypto_breakout", "not_for_this_market");
+  if (daily.length < LOOKBACK + ATR_LENGTH) return no("crypto_breakout", "missing_daily_data");
+  const close = daily.at(-1)!.close;
+  const before = daily.slice(-LOOKBACK - 1, -1);
+  const average = ema(daily.map((candle) => candle.close), LOOKBACK);
+  const up = close > Math.max(...before.map((candle) => candle.high)) && close > average;
+  const down = close < Math.min(...before.map((candle) => candle.low)) && close < average;
+  if (!up && !down) return no("crypto_breakout", "inside_100_day_range");
+  return build(input, "crypto_breakout", up ? "LONG" : "SHORT", daily, {
+    stop: 2, targets: [2, 4, 6], closeAfter: (dayEnd) => dayEnd + 30 * DAY,
+    invalidation: "Closes by itself after 30 days", reasons: [up ? "CLOSE_ABOVE_100_DAY_HIGH" : "CLOSE_BELOW_100_DAY_LOW"],
+  });
+}
+
+export function runSwingStrategies(input: SwingInput): StrategyOutcome[] {
+  return [evaluateIndexDip(input), evaluateCryptoBreakout(input)].filter((outcome) => !outcome.reasons.includes("not_for_this_market"));
+}

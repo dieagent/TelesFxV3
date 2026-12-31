@@ -214,7 +214,7 @@ export async function publishSignalUpdate(
   if (!messages.some(row => Number(row.chat_id) < 0)) return false;
   const previous = await sqlOne("select id from broadcast_jobs where payload->>'signalId'=$1 and payload->>'eventKey'=$2", [signal.id, eventKey]);
   if (previous) return false;
-  const early = eventKey.startsWith("owner-close:") && status === "CLOSED" && price !== null;
+  const early = /^(owner-close|time):/.test(eventKey) && status === "CLOSED" && price !== null;
   const recordedResult = early || /^(TP[123]_HIT|STOP_LOSS_HIT)$/.test(status) && price !== null;
   let photo: Buffer | undefined, eventPips: number | undefined, eventR: number | null | undefined;
   if (recordedResult && price !== null) {

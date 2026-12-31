@@ -280,6 +280,14 @@ export async function publishedInHour(symbol: string, at: Date): Promise<boolean
   ));
 }
 
+/** Whether a slow strategy already posted its setup of this daily candle, also when that signal is over. */
+export async function postedForDay(symbol: string, strategyCode: string, day: string): Promise<boolean> {
+  return Boolean(await sqlOne(
+    "select signals.id from signals join instruments on instruments.id = signals.instrument_id where instruments.symbol = $1 and signals.strategy_code = $2 and signals.published_at is not null and signals.source_evidence->>'day' = $3 limit 1",
+    [symbol, strategyCode, day],
+  ));
+}
+
 export async function loadMonitorableSignals(): Promise<SignalRow[]> {
   return sql<SignalRow>(
     `${SELECT_SIGNAL}

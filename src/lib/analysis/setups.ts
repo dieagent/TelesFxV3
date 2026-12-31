@@ -18,7 +18,9 @@ export type StrategyCode =
   | "pullback_entry"
   | "breakout_retest"
   | "liquidity_sweep"
-  | "range_bound";
+  | "range_bound"
+  | "index_dip"
+  | "crypto_breakout";
 
 export type SetupProposal = {
   strategyCode: StrategyCode;
