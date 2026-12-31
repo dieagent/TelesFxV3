@@ -187,7 +187,7 @@ export async function statsSignalsScreen(): Promise<PanelScreen> {
     ]),
     `<details><summary>Definition</summary><p>${escapeHtml(stats.winRateDefinition)}</p></details>`,
   ].join("");
-  return screen(html, nav(copy, "op:stats"));
+  return screen(html, withNav(new InlineKeyboard().text("Old and new rules", "op:mk:rules"), copy, "op:stats"));
 }
 
 export async function statsReferralsScreen(): Promise<PanelScreen> {

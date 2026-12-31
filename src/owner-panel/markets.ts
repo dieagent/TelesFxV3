@@ -207,6 +207,13 @@ export function countedRate(score: Score): string {
   return decided ? `${score.rate} (${decided}${decided < FEW ? ", too few" : ""})` : "no closes yet";
 }
 
+function split(closed: LedgerRow[], running: LedgerRow[], first: string, groups: Array<{ name: string; match: (row: LedgerRow) => boolean }>): string {
+  return table([first, "Sent", "W / L", "Accuracy", "P/L"], groups.map(({ name, match }) => {
+    const score = scoreOf(closed.filter(match), running.filter(match).length);
+    return [name, String(score.sent), `${score.wins} / ${score.losses}`, countedRate(score), money(score.net)];
+  }));
+}
+
 export async function accuracyScreen(): Promise<PanelScreen> {
   const copy = await loadOwnerPanelCopy();
   const ids = { Public: Number(await storedChatId("signal_channel_id")), VIP: Number(await storedVipChannelId()) };
@@ -216,11 +223,6 @@ export async function accuracyScreen(): Promise<PanelScreen> {
     return { name, closed, open, score: scoreOf(closed, open.length) };
   }));
   const [open, vip] = data.map((row) => row.score);
-  const split = (closed: LedgerRow[], running: LedgerRow[], first: string, groups: Array<{ name: string; match: (row: LedgerRow) => boolean }>) =>
-    table([first, "Sent", "W / L", "Accuracy", "P/L"], groups.map(({ name, match }) => {
-      const score = scoreOf(closed.filter(match), running.filter(match).length);
-      return [name, String(score.sent), `${score.wins} / ${score.losses}`, countedRate(score), money(score.net)];
-    }));
   const detail = data.map(({ name, closed, open: running }) => {
     const rows = [...closed, ...running];
     const symbols = DEFAULT_VIP.filter((symbol) => rows.some((row) => row.symbol === symbol));
@@ -234,7 +236,8 @@ export async function accuracyScreen(): Promise<PanelScreen> {
         ? split(closed, running, "Chart", symbols.map((symbol) => ({ name: symbol, match: (row) => row.symbol === symbol })))
         : "<p>No signal has been posted here yet.</p>"}</details>`;
   }).join("");
-  const keyboard = new InlineKeyboard().text("Profit and loss", "op:mk:pl:0").text("Accuracy", "op:mk:acc").row();
+  const keyboard = new InlineKeyboard().text("Profit and loss", "op:mk:pl:0").text("Accuracy", "op:mk:acc").row()
+    .text("Old and new rules", "op:mk:rules").row();
   return screen([
     "<h3>{e:stats} Accuracy: public and VIP</h3>",
     table(["", "Public", "VIP"], [
@@ -250,6 +253,41 @@ export async function accuracyScreen(): Promise<PanelScreen> {
     ]),
     detail,
     "<details><summary>How it is counted</summary><p>Only signals that were really posted in that channel count. Accuracy is wins divided by wins and losses. Break-even and unclear results stay out of it. The number in brackets is how many signals the figure rests on: under 20 it can still change a lot. VIP also gets every public market, so a public signal counts in both columns.</p></details>",
+  ].join(""), withNav(keyboard, copy, "op:mk"));
+}
+
+/** When the spread, stop and one-per-market limits went live. A signal belongs to the rules it was made under. */
+export const NEW_RULES_SINCE = "2026-12-31T00:26:00.000Z";
+
+/** The bot's own signals before and after the limits. Signals made by hand never pass them, so they stay out. */
+export async function rulesScreen(): Promise<PanelScreen> {
+  const copy = await loadOwnerPanelCopy();
+  const ids = { Public: Number(await storedChatId("signal_channel_id")), VIP: Number(await storedVipChannelId()) };
+  const isNew = (row: LedgerRow) => Date.parse(row.createdAt) >= Date.parse(NEW_RULES_SINCE);
+  const data = await Promise.all((["VIP", "Public"] as const).map(async (name) => {
+    const chatId = ids[name] < 0 ? ids[name] : 0;
+    const automatic = (rows: LedgerRow[]) => rows.filter((row) => Object.hasOwn(STRATEGY_NAMES, row.strategyCode));
+    const [closed, open] = [automatic(await loadLedger({ chatId })), automatic(await loadLedger({ chatId, open: true }))];
+    const part = (match: (row: LedgerRow) => boolean) => scoreOf(closed.filter(match), open.filter(match).length);
+    return { name, closed: closed.filter(isNew), open: open.filter(isNew), before: part((row) => !isNew(row)), after: part(isNew) };
+  }));
+  const keyboard = new InlineKeyboard().text("Accuracy", "op:mk:acc").text("Old and new rules", "op:mk:rules").row();
+  return screen([
+    "<h3>{e:stats} Old and new rules</h3>",
+    `<p>New rules count from ${escapeHtml(formatDeskTime(NEW_RULES_SINCE, "Asia/Kolkata"))}.</p>`,
+    ...data.map(({ name, before, after }) => table([name, "Old rules", "New rules"], [
+      ["Accuracy", countedRate(before), countedRate(after)],
+      ["Signals sent", String(before.sent), String(after.sent)],
+      ["Running", String(before.open), String(after.open)],
+      ["Wins", String(before.wins), String(after.wins)],
+      ["Losses", String(before.losses), String(after.losses)],
+      ["Break-even", String(before.even), String(after.even)],
+      ["Average result", before.averageR, after.averageR],
+      ["Calculated P/L", money(before.net), money(after.net)],
+    ])),
+    ...data.map(({ name, closed, open }) => `<details><summary>${name}, new rules by strategy</summary>${split(closed, open, "Strategy",
+      Object.entries(STRATEGY_NAMES).map(([code, label]) => ({ name: label, match: (row) => row.strategyCode === code })))}</details>`),
+    "<details><summary>How it is counted</summary><p>A signal belongs to the rules it was made under, also when it ends later. Only signals the bot made itself and really posted count, so these numbers can be lower than on the other screens. Accuracy is wins divided by wins and losses. Under 20 results it can still change a lot. The average result shows it better: above 0R earns, below 0R loses.</p></details>",
   ].join(""), withNav(keyboard, copy, "op:mk"));
 }
 

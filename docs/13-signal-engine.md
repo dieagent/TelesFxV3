@@ -66,3 +66,5 @@ A replay of the five strategies on real prices (2023 to 2026, all 15 markets) ga
 In the same replay this cut the loss per signal to about 0.07 of the risk. It is still below break-even: these limits remove bad signals, they do not create an advantage. Each strategy can be switched off in /panel, Markets, Signal rule (`strategies_off`).
 
 The monitor also counts a stop that the price jumped over, at the opening price. Known limit: a stop touched and left again in the first minutes after posting, before the first full M15 candle, is not seen.
+
+/panel, Markets, Accuracy, Old and new rules compares the bot's own signals made before and after these limits went live (`NEW_RULES_SINCE`), by the time a signal was made, not when it ended.

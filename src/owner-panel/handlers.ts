@@ -155,6 +155,7 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     }
     if (data === "op:mk:l") return present("mk:l", await markets.marketListScreen());
     if (data.startsWith("op:mk:t:")) return present("mk:l", await markets.marketListScreen(await markets.toggleMarket(data.slice(8), actor)));
+    if (data === "op:mk:rules") return present("mk:rules", await markets.rulesScreen());
     if (data === "op:mk:acc") return present("mk:acc", await markets.accuracyScreen());
     if (data.startsWith("op:mk:pl:")) return present("mk:pl", await markets.ledgerScreen(Number(data.slice(9))));
     if (data.startsWith("op:mk:lot:")) {

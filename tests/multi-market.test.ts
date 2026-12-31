@@ -23,7 +23,7 @@ import { setSetting, SIGNAL_SETTING_DEFAULTS } from "@/lib/signals/settings";
 import { persistClosedMetrics } from "@/lib/signals/stats";
 import { createSignalFromProposal, loadSignalByPublicId, loadSignalMessages, saveTelegramMessage, type SignalRow } from "@/lib/signals/store";
 import { upsertTelegramUser } from "@/lib/users";
-import { accuracyScreen, ledgerScreen, startBothChannels, startProblems, type ChannelInfo } from "@/owner-panel/markets";
+import { accuracyScreen, ledgerScreen, NEW_RULES_SINCE, rulesScreen, startBothChannels, startProblems, type ChannelInfo } from "@/owner-panel/markets";
 import { candle, series } from "./helpers/candles";
 
 const PUBLIC = -1008001;
@@ -390,6 +390,31 @@ describe("owner panel", () => {
     expect(cells(html, "Calculated P/L")).toEqual(["+$200.00", "+$100.00"]);
     expect(html.split("Public, by chart")[1].split("VIP, by strategy")[0]).not.toContain("AUDUSD");
     for (const name of ["Trend", "Pullback", "Breakout", "Liquidity sweep", "Range"]) expect(html.split("VIP, by strategy")[1]).toContain(`<td>${name}</td>`);
+  });
+  it("splits results by the rules a signal was made under, not by when it ended", async () => {
+    await start();
+    const before = new Date(Date.parse(NEW_RULES_SINCE) - 1000).toISOString();
+    const made = async (at: string, exit: number | null, strategy = "pullback_entry", chats = [PUBLIC, VIP]) => {
+      const signal = await makeSignal("EURUSD", EUR, "ACTIVE");
+      await sql("update signals set created_at = $2::timestamptz, strategy_code = $3 where id = $1", [signal.id, at, strategy]);
+      await post(signal, ...chats);
+      if (exit !== null) await close(signal, exit, exit > EUR.entry ? "CLOSED" : "STOP_LOSS_HIT");
+    };
+    await made(before, 1.099); // made before, ends now: old rules
+    await made(before, null);
+    await made(NEW_RULES_SINCE, 1.102);
+    await made(NEW_RULES_SINCE, 1.099, "breakout_retest", [VIP]);
+    await made(NEW_RULES_SINCE, 1.102, "manual"); // by hand: in neither column
+    const { html, buttons } = await rulesScreen();
+    const [vip, open] = [html.split("<td>Accuracy</td>")[1], html.split("<td>Accuracy</td>")[2]].map((part) => `<tr><td>Accuracy</td>${part}`);
+    expect(cells(vip, "Accuracy")).toEqual(["0% (1, too few)", "50% (2, too few)"]);
+    expect(cells(vip, "Signals sent")).toEqual(["2", "2"]);
+    expect(cells(vip, "Running")).toEqual(["1", "0"]);
+    expect(cells(vip, "Average result")).toEqual(["-1.00R", "0.50R"]);
+    expect(cells(open, "Accuracy")).toEqual(["0% (1, too few)", "100% (1, too few)"]);
+    expect(cells(html.split("VIP, new rules by strategy")[1], "Breakout")).toEqual(["1", "0 / 1", "0% (1, too few)", "-$100.00"]);
+    expect(html).toContain("5:56");
+    expect(buttons).toContain("Accuracy");
   });
   it("shows closed and running signals in the profit screen", async () => {
     await start();

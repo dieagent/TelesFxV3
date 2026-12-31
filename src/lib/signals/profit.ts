@@ -70,16 +70,16 @@ export async function recordTradeResult(signalId: string, direction: "LONG" | "S
 
 export type LedgerRow = {
   publicId: string; symbol: string; strategyCode: string; direction: "LONG" | "SHORT"; status: string; outcome: string | null;
-  entry: number; exit: number | null; pips: number | null; rMultiple: number | null; closedAt: string | null; result: TradeResult | null;
+  entry: number; exit: number | null; pips: number | null; rMultiple: number | null; closedAt: string | null; createdAt: string; result: TradeResult | null;
 };
 
 /** Signals that were really posted. `chatId` keeps only the full signals of that channel, not VIP previews. */
 export async function loadLedger(options: { chatId?: number; open?: boolean; limit?: number; offset?: number; since?: string } = {}): Promise<LedgerRow[]> {
   const rows = await sql<{
     public_id: string; symbol: string; strategy_code: string | null; direction: "LONG" | "SHORT"; status: string; outcome: string | null; entry: string;
-    exit_price: string | null; pips: string | null; r_multiple: string | null; closed_at: string | Date | null; source_evidence: unknown;
+    exit_price: string | null; pips: string | null; r_multiple: string | null; closed_at: string | Date | null; created_at: string | Date; source_evidence: unknown;
   }>(
-    `select s.public_id, i.symbol, s.strategy_code, s.direction, s.status, s.outcome, s.entry::text, s.exit_price::text, s.pips::text, s.r_multiple::text, s.closed_at, s.source_evidence
+    `select s.public_id, i.symbol, s.strategy_code, s.direction, s.status, s.outcome, s.entry::text, s.exit_price::text, s.pips::text, s.r_multiple::text, s.closed_at, s.created_at, s.source_evidence
      from signals s join instruments i on i.id = s.instrument_id
      where s.published_at is not null and (s.closed_at is null) = $1
        and ($1 or s.status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN','AMBIGUOUS'))
@@ -98,6 +98,7 @@ export async function loadLedger(options: { chatId?: number; open?: boolean; lim
       publicId: row.public_id, symbol: row.symbol, strategyCode: row.strategy_code ?? "", direction: row.direction, status: row.status, outcome: row.outcome,
       entry, exit, pips: value(row.pips), rMultiple: value(row.r_multiple),
       closedAt: row.closed_at ? new Date(row.closed_at).toISOString() : null,
+      createdAt: new Date(row.created_at).toISOString(),
       result: stored ?? (exit === null || market.quote !== "USD" ? null : tradeResult({ market, direction: row.direction, entry, exit, plan: readPlan(row.source_evidence, row.symbol), rate: 1 })),
     };
   });
