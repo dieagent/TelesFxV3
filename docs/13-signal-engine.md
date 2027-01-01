@@ -81,3 +81,7 @@ The monitor also counts a stop that the price jumped over, at the opening price.
 The time limit of the breakout was picked among seven exits, so the result on the other coins is the more careful estimate. Random buys with the same exits made +0.02R (indices) and +0.15R (BTC and ETH). Past results are not a promise.
 
 The stop does not move to entry after TP1: that lowered the breakout result. Both have their own place in a market next to the fast strategies, post at most once per daily candle, and only in the first six trading hours after the daily close. A fast signal against an open daily signal is refused. Each one has its switch in /panel, Markets, Signal rule.
+
+## Private BTC and ETH check
+
+`src/notifications/owner-check.ts` runs at the end of every tick and writes only to the owner's private chat, never to a channel. It sends one status report (signals on or off, strategies, market lists, feed, last signal, most common reason for a held setup). After that it only writes when the BTCUSD or ETHUSD feed is bad for 30 minutes, and once more when it has been fine for 15. It can't tell the owner when the whole tick stops being called.

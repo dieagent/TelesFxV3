@@ -210,6 +210,13 @@ export async function runTick(): Promise<Record<string, unknown>> {
     await enqueueOwnerLog("errors", error instanceof Error ? error.message : "tick failed");
     throw error;
   } finally {
+    // Here, so the owner also hears about it when the tick itself keeps failing.
+    try {
+      const { maybeTellOwner } = await import("@/notifications/owner-check");
+      if (await renewJobLease("market-tick", holder)) await maybeTellOwner((await resolveBotToken()) ? optionalBotTransport() : null);
+    } catch (error) {
+      await enqueueOwnerLog("errors", `The private BTC and ETH check failed: ${error instanceof Error ? error.message : "unknown"}`).catch(() => undefined);
+    }
     await releaseJobLease("market-tick", holder).catch(() => undefined);
   }
 }
