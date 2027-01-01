@@ -20,7 +20,8 @@ export type StrategyCode =
   | "liquidity_sweep"
   | "range_bound"
   | "index_dip"
-  | "crypto_breakout";
+  | "crypto_breakout"
+  | "gold_daily";
 
 export type SetupProposal = {
   strategyCode: StrategyCode;

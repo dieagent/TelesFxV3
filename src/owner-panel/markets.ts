@@ -1,5 +1,6 @@
 import type { Bot } from "grammy";
 import { InlineKeyboard } from "grammy";
+import { waitingForRule } from "@/lib/analysis/swing";
 import { escapeHtml } from "@/lib/bot/format";
 import { sql } from "@/lib/db";
 import { DEFAULT_PUBLIC, DEFAULT_VIP, loadMarketLists, MARKETS, marketPrice, marketSpec, saveMarketLists } from "@/lib/market/instruments";
@@ -10,7 +11,7 @@ import { storedChatId } from "@/lib/owner-ids";
 import { loadAutomationState, setAutomation } from "@/lib/signals/automation";
 import { CHANNEL_EXTRAS } from "@/lib/signals/extras";
 import { calculationLots, loadLedger, LOT_CHOICES, money, readPlan, sumNet, tradeResult, usdRate, type LedgerRow } from "@/lib/signals/profit";
-import { loadSignalSettings, setSetting } from "@/lib/signals/settings";
+import { loadSignalSettings, readSetting, setSetting, STRATEGIES_OFF_BY_DEFAULT } from "@/lib/signals/settings";
 import { classifyOutcome } from "@/lib/signals/stats";
 import { applyProfile, BOT_BIO, BOT_DESCRIPTION, currentProfile } from "@/lib/telegram/profile";
 import { formatDeskTime } from "@/lib/time/display";
@@ -201,6 +202,7 @@ export const STRATEGY_NAMES: Record<string, string> = {
   range_bound: "Range",
   index_dip: "Index dip (daily)",
   crypto_breakout: "Crypto breakout (daily)",
+  gold_daily: "Gold daily",
 };
 const FEW = 20;
 /** A percentage never stands alone: it carries the number of decided signals behind it. */
@@ -362,19 +364,25 @@ export async function rewardRuleScreen(notice = ""): Promise<PanelScreen> {
   return screen([
     "<h3>{e:risk_guard} Signal rule</h3>", note(notice),
     table(["Rule", "Now"], [["Minimum reward / risk", String(settings.minRewardRisk)], ["Checked on", second ? "TP2" : "TP1"], ["Largest spread", `${Math.round(settings.maxSpreadShare * 100)}% of the stop`], ["Smallest stop", `${settings.minStopAtr} x hourly range`], ["Open per market", String(Math.min(settings.maxConcurrent, settings.maxPerMarket))]]),
-    table(["Strategy", "Now"], Object.entries(STRATEGY_NAMES).map(([code, name]) => [name, off.has(code) ? "off" : "on"])),
+    table(["Strategy", "Now"], Object.entries(STRATEGY_NAMES).map(([code, name]) => [name, `${off.has(code) ? "off" : "on"}${waitingForRule(code) ? " (no tested rule yet, never fires)" : ""}`])),
     `<p><b>Why this matters:</b> four of the five fast strategies put TP1 at 1R. With the check on TP1 and a minimum of ${settings.minRewardRisk}, those four can never send a signal. Only the range strategy can.</p>`,
     "<p><b>Checked on TP2:</b> all five fast ones can send signals. Entry, stop and target prices stay the same. On past prices these five together stayed a little below break-even, so watch the accuracy screen.</p>",
-    "<p><b>The two daily strategies</b> have their own fixed targets and don't use this check. Index dip: NAS100, US500, US30. Crypto breakout: BTCUSD, ETHUSD. Together about one signal a week.</p>",
+    "<p><b>The daily strategies</b> have their own fixed targets and don't use this check. Index dip: NAS100, US500, US30. Crypto breakout: BTCUSD, ETHUSD. Together about one signal a week. Gold daily: XAUUSD only, starts off until a tested rule is in.</p>",
   ].join(""), withNav(keyboard, copy, "op:mk"));
 }
+
+const asCodes = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 
 /** Switches one strategy on or off for new signals. Open signals keep running to their result. */
 export async function toggleStrategy(code: string, actor: number): Promise<string> {
   if (!Object.hasOwn(STRATEGY_NAMES, code)) return "";
   const { strategiesOff } = await loadSignalSettings();
   const on = strategiesOff.includes(code);
-  await setSetting("strategies_off", on ? strategiesOff.filter((item) => item !== code) : [...strategiesOff, code], actor);
+  const [storedOff, storedOn] = [asCodes(await readSetting<unknown>("strategies_off")), asCodes(await readSetting<unknown>("strategies_on"))];
+  await setSetting("strategies_off", on ? storedOff.filter((item) => item !== code) : [...new Set([...storedOff, code])], actor);
+  // A strategy that starts off also needs to be remembered as switched on.
+  const nextOn = on && STRATEGIES_OFF_BY_DEFAULT.includes(code) ? [...new Set([...storedOn, code])] : storedOn.filter((item) => on || item !== code);
+  if (nextOn.length !== storedOn.length) await setSetting("strategies_on", nextOn, actor);
   return `${STRATEGY_NAMES[code]} is ${on ? "on" : "off"} for new signals.`;
 }
 

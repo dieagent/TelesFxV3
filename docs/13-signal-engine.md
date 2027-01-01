@@ -84,6 +84,14 @@ The time limit of the breakout was picked among seven exits, so the result on th
 
 The stop does not move to entry after TP1: that lowered the breakout result. Both have their own place in a market next to the fast strategies, post at most once per daily candle, and only in the first six trading hours after the daily close. A fast signal against an open daily signal is refused. Each one has its switch in /panel, Markets, Signal rule.
 
+## Gold daily slot (branch gold-daily-strategies)
+
+`gold_daily` ("Gold daily", XAUUSD only) is a third daily strategy with no rule yet. `evaluateGoldDaily(input, rule)` in `src/lib/analysis/swing.ts` runs whatever `GOLD_DAILY_RULE` says, with the same entry window, drift check, fixed stop and time limit as the other two. The plugged-in rule is `GOLD_DAILY_PLACEHOLDER`, which never fires, so nothing changes until a tested rule replaces it.
+
+A rule is `{ entry(view) => "LONG" | "SHORT" | null, stop, targets: [tp1, tp2, tp3 | null], days, reason, minDays? }`. `view` holds the closed trading days, oldest first (`closes`, `highs`, `lows`, `daily`). Distances are daily ATR(20); `days` counts trading days after the daily close. A rule that throws, or has a stop of 0 or targets out of order, gives no_trade.
+
+It starts off: `STRATEGIES_OFF_BY_DEFAULT` in `src/lib/signals/settings.ts`. Turning it on in /panel, Markets, Signal rule stores it in the `strategies_on` setting (no migration: `system_settings` is key/value). While the placeholder is in, the panel says "no tested rule yet" and the private BTC and ETH report does not count it. Offline check: `node --experimental-strip-types scripts/gold-daily-check.ts`.
+
 ## Private BTC and ETH check
 
 `src/notifications/owner-check.ts` runs at the end of every tick and writes only to the owner's private chat, never to a channel. It sends one status report (signals on or off, strategies, market lists, feed, last signal, most common reason for a held setup). After that it only writes when the BTCUSD or ETHUSD feed is bad for 30 minutes, and once more when it has been fine for 15. It can't tell the owner when the whole tick stops being called.

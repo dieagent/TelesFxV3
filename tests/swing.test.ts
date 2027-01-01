@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyAtr, evaluateCryptoBreakout, evaluateIndexDip, runSwingStrategies, strengthExitTime, type SwingInput } from "@/lib/analysis/swing";
+import { dailyAtr, evaluateCryptoBreakout, evaluateGoldDaily, evaluateIndexDip, GOLD_DAILY_READY, runSwingStrategies, strengthExitTime, waitingForRule, type GoldDailyRule, type SwingInput } from "@/lib/analysis/swing";
 import type { Candle } from "@/lib/market/types";
 import { formatResultPost, formatSignalPost } from "@/lib/signals/format";
 import { monitorCandle, type MonitoredSignal } from "@/lib/signals/lifecycle";
@@ -56,6 +56,33 @@ describe("index dip", () => {
     const daily = days([...calm(97), 998, 996, 994], "2026-03-06T00:00:00Z");
     const extra = [make(Date.parse("2026-03-08T00:00:00Z"), 997, "D1"), make(Date.parse("2026-03-09T00:00:00Z"), 999, "D1", false)];
     expect(evaluateIndexDip(dip({ daily: [...daily, ...extra], m5: m5("2026-03-08T23:00:00Z", 2, 995) })).status).toBe("setup");
+  });
+});
+
+describe("gold daily slot", () => {
+  const gold = (extra: Partial<SwingInput> = {}): SwingInput => ({
+    symbol: "XAUUSD", digits: 2, daily: days(calm(100).map((v) => v + 1650), "2026-03-04T00:00:00Z"), m5: m5("2026-03-05T00:00:00Z", 3, 2651), ...extra,
+  });
+  const rule: GoldDailyRule = { entry: () => "LONG", stop: 1.5, targets: [1, 2, 3], days: 5, reason: "TEST_RULE" };
+  it("never fires with the placeholder and starts as a waiting slot", () => {
+    expect(GOLD_DAILY_READY).toBe(false);
+    expect(waitingForRule("gold_daily")).toBe(true);
+    expect(evaluateGoldDaily(gold())).toMatchObject({ strategyCode: "gold_daily", status: "no_trade", proposal: null, reasons: ["no_gold_setup"] });
+    expect(runSwingStrategies(gold()).map((o) => o.strategyCode)).toEqual(["gold_daily"]);
+    expect(runSwingStrategies(dip()).some((o) => o.strategyCode === "gold_daily")).toBe(false);
+  });
+  it("turns a plugged-in rule into a daily setup with its stop, targets and time limit", () => {
+    const { proposal } = evaluateGoldDaily(gold(), rule);
+    const atr = dailyAtr(gold().daily)!;
+    expect(proposal).toMatchObject({ strategyCode: "gold_daily", direction: "LONG", timeframe: "D1", entry: 2651, rewardRisk: 2, reasonCodes: ["TEST_RULE"] });
+    expect(proposal!.stopLoss).toBeCloseTo(2651 - 1.5 * atr, 1);
+    expect(proposal!.tp3).toBeCloseTo(2651 + 3 * atr, 1);
+    expect(proposal!.evidence).toMatchObject({ keepStop: true, closeAfter: "2026-03-12T00:00:00.000Z" });
+  });
+  it("refuses broken rules and short history", () => {
+    expect(evaluateGoldDaily(gold(), { ...rule, targets: [2, 1, null] }).reasons).toEqual(["rule_not_valid"]);
+    expect(evaluateGoldDaily(gold(), { ...rule, entry: () => { throw new Error("bad"); } }).reasons).toEqual(["rule_failed"]);
+    expect(evaluateGoldDaily(gold(), { ...rule, minDays: 200 }).reasons).toEqual(["missing_daily_data"]);
   });
 });
 

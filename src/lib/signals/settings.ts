@@ -28,9 +28,21 @@ export type SignalSettings = {
   minStopAtr: number;
   /** Open signals allowed in one market. */
   maxPerMarket: number;
-  /** Strategies the owner switched off in the panel. */
+  /** Strategies that are off now: switched off in the panel, or off by default and never switched on. */
   strategiesOff: string[];
 };
+
+/**
+ * New strategies start off. The owner turns one on in the panel, which stores it in `strategies_on`.
+ * Kept apart from `strategies_off` so a market with a stored `strategies_off` list still gets the default.
+ */
+export const STRATEGIES_OFF_BY_DEFAULT: readonly string[] = ["gold_daily"];
+
+/** Off = switched off, plus off-by-default ones that were never switched on. */
+export function effectiveStrategiesOff(switchedOff: string[], switchedOn: string[]): string[] {
+  const extra = STRATEGIES_OFF_BY_DEFAULT.filter((code) => !switchedOn.includes(code) && !switchedOff.includes(code));
+  return [...switchedOff, ...extra];
+}
 
 const DEFAULTS: SignalSettings = {
   killSwitch: false,
@@ -54,7 +66,7 @@ const DEFAULTS: SignalSettings = {
   maxSpreadShare: 0.15,
   minStopAtr: 1,
   maxPerMarket: 1,
-  strategiesOff: [],
+  strategiesOff: [...STRATEGIES_OFF_BY_DEFAULT],
 };
 
 function asBoolean(value: unknown, fallback: boolean): boolean {
@@ -102,7 +114,7 @@ export async function loadSignalSettings(): Promise<SignalSettings> {
       maxSpreadShare: asNumber(map.get("max_spread_share"), DEFAULTS.maxSpreadShare),
       minStopAtr: asNumber(map.get("min_stop_atr"), DEFAULTS.minStopAtr),
       maxPerMarket: asNumber(map.get("max_signals_per_market"), DEFAULTS.maxPerMarket),
-      strategiesOff: asList(map.get("strategies_off")),
+      strategiesOff: effectiveStrategiesOff(asList(map.get("strategies_off")), asList(map.get("strategies_on"))),
     };
   } catch {
     return { ...DEFAULTS };

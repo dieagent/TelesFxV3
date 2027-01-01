@@ -1,3 +1,4 @@
+import { waitingForRule } from "@/lib/analysis/swing";
 import { escapeHtml } from "@/lib/bot/format";
 import type { TelegramTransport } from "@/lib/broadcast/queue";
 import { sql, sqlOne } from "@/lib/db";
@@ -67,8 +68,10 @@ async function tellOwner(transport: TelegramTransport, html: string): Promise<bo
 export async function formatReport(now: Date): Promise<string> {
   const [lists, states, settings] = [await loadMarketLists(), await loadMarketStates(), await loadSignalSettings()];
   const sending = settings.publicationEnabled && !settings.killSwitch;
-  const off = Object.entries(STRATEGY_NAMES).filter(([code]) => settings.strategiesOff.includes(code)).map(([, name]) => name);
-  const total = Object.keys(STRATEGY_NAMES).length;
+  // A slot that has no tested rule yet (gold daily with its placeholder) can't send anything, so it is not counted.
+  const counted = Object.entries(STRATEGY_NAMES).filter(([code]) => !waitingForRule(code));
+  const off = counted.filter(([code]) => settings.strategiesOff.includes(code)).map(([, name]) => name);
+  const total = counted.length;
   const rows: string[] = [];
   const fixes: string[] = [];
   for (const symbol of WATCHED) {

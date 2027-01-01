@@ -28,8 +28,8 @@ describe("signal quality gate", () => {
     expect(validatePublicationGate({ ...gate, openSignals: [{ direction: "LONG", status: "ACTIVE", entry: 90 }] }).status).toBe("REJECTED");
     expect(validatePublicationGate({ ...gate, sentThisHour: true }).status).toBe("REJECTED");
   });
-  it("starts with the tested limits and every strategy on", () => {
-    expect(SIGNAL_SETTING_DEFAULTS).toMatchObject({ maxSpreadShare: 0.15, minStopAtr: 1, maxPerMarket: 1, strategiesOff: [] });
+  it("starts with the tested limits, every tested strategy on and the gold slot off", () => {
+    expect(SIGNAL_SETTING_DEFAULTS).toMatchObject({ maxSpreadShare: 0.15, minStopAtr: 1, maxPerMarket: 1, strategiesOff: ["gold_daily"] });
   });
 });
 

@@ -2,10 +2,10 @@ import type { SetupProposal, StrategyCode, StrategyOutcome } from "@/lib/analysi
 import type { Candle } from "@/lib/market/types";
 
 /**
- * Two slow strategies on daily candles. They hold for days, keep their first stop until the end and close
+ * Slow strategies on daily candles. They hold for days, keep their first stop until the end and close
  * by themselves when the time limit is over. Numbers behind the rules: docs/13-signal-engine.md.
  */
-export const SWING_STRATEGIES = ["index_dip", "crypto_breakout"] as const;
+export const SWING_STRATEGIES = ["index_dip", "crypto_breakout", "gold_daily"] as const;
 export type SwingCode = (typeof SWING_STRATEGIES)[number];
 export function isSwing(code: string): code is SwingCode {
   return (SWING_STRATEGIES as readonly string[]).includes(code);
@@ -18,9 +18,10 @@ const DIP_MARKETS = new Set(["NAS100", "US500", "US30"]);
  */
 export const STRENGTH_EXIT_MARKETS = new Set(["NAS100", "US500"]);
 const BREAKOUT_MARKETS = new Set(["BTCUSD", "ETHUSD"]);
+const GOLD_MARKETS = new Set(["XAUUSD"]);
 /** Markets whose daily candles are needed for the signal card too. */
 export function hasSwingStrategy(symbol: string): boolean {
-  return DIP_MARKETS.has(symbol) || BREAKOUT_MARKETS.has(symbol);
+  return DIP_MARKETS.has(symbol) || BREAKOUT_MARKETS.has(symbol) || GOLD_MARKETS.has(symbol);
 }
 const DAY = 86_400_000;
 const ATR_LENGTH = 20;
@@ -144,6 +145,58 @@ export function strengthExitTime(candles: Candle[], signalDay: string): string |
   return null;
 }
 
+/** What a gold rule sees: completed trading days only, oldest first, the last one is the day that just closed. */
+export type GoldDailyView = { closes: number[]; highs: number[]; lows: number[]; daily: Candle[] };
+
+/**
+ * A gold daily rule. `entry` reads the closed days and answers the direction or null. Distances are in daily ATR(20):
+ * `stop` below (LONG) or above (SHORT) the entry, `targets` TP1, TP2 and an optional TP3 (null = none, TP2 is final).
+ * `days` is the time limit in trading days after the daily close; the stop stays where it is until then.
+ */
+export type GoldDailyRule = {
+  entry: (view: GoldDailyView) => "LONG" | "SHORT" | null;
+  stop: number;
+  targets: [number, number, number | null];
+  days: number;
+  reason: string;
+  /** Closed days the rule needs before it can answer. At least 60 (three ATR lengths). */
+  minDays?: number;
+};
+
+/** Placeholder until a tested rule exists: it never fires, so nothing changes. */
+export const GOLD_DAILY_PLACEHOLDER: GoldDailyRule = {
+  entry: () => null, stop: 1, targets: [1, 2, null], days: 5, reason: "GOLD_DAILY_PLACEHOLDER",
+};
+/** The rule the live engine uses. Replace this one constant with a tested rule (see docs/13-signal-engine.md). */
+export const GOLD_DAILY_RULE: GoldDailyRule = GOLD_DAILY_PLACEHOLDER;
+/** False while the placeholder is plugged in. The owner panel says so next to the switch. */
+export const GOLD_DAILY_READY: boolean = (GOLD_DAILY_RULE as GoldDailyRule) !== GOLD_DAILY_PLACEHOLDER;
+/** A strategy slot that exists but has no tested rule yet, so it can never send a signal. */
+export function waitingForRule(code: string): boolean {
+  return code === "gold_daily" && !GOLD_DAILY_READY;
+}
+
+/** Gold: whatever the plugged-in rule says, on the same entry window, drift check and exits as the other daily strategies. */
+export function evaluateGoldDaily(input: SwingInput, rule: GoldDailyRule = GOLD_DAILY_RULE): StrategyOutcome {
+  if (!GOLD_MARKETS.has(input.symbol)) return no("gold_daily", "not_for_this_market");
+  const daily = tradingDays(input.daily, false);
+  if (daily.length < Math.max(ATR_LENGTH * 3, rule.minDays ?? 0)) return no("gold_daily", "missing_daily_data");
+  const valid = rule.stop > 0 && rule.days >= 1 && Number.isInteger(rule.days) && rule.targets[0] > 0 && rule.targets[1] >= rule.targets[0]
+    && (rule.targets[2] === null || rule.targets[2] >= rule.targets[1]);
+  if (!valid) return no("gold_daily", "rule_not_valid");
+  let direction: "LONG" | "SHORT" | null;
+  try {
+    direction = rule.entry({ closes: daily.map((c) => c.close), highs: daily.map((c) => c.high), lows: daily.map((c) => c.low), daily });
+  } catch {
+    return no("gold_daily", "rule_failed");
+  }
+  if (direction !== "LONG" && direction !== "SHORT") return no("gold_daily", "no_gold_setup");
+  return build(input, "gold_daily", direction, daily, {
+    stop: rule.stop, targets: rule.targets, closeAfter: (dayEnd) => addTradingDays(dayEnd, rule.days),
+    invalidation: `Closes by itself after ${rule.days} trading day${rule.days === 1 ? "" : "s"}`, reasons: [rule.reason],
+  });
+}
+
 export function runSwingStrategies(input: SwingInput): StrategyOutcome[] {
-  return [evaluateIndexDip(input), evaluateCryptoBreakout(input)].filter((outcome) => !outcome.reasons.includes("not_for_this_market"));
+  return [evaluateIndexDip(input), evaluateCryptoBreakout(input), evaluateGoldDaily(input)].filter((outcome) => !outcome.reasons.includes("not_for_this_market"));
 }
