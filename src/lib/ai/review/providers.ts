@@ -15,17 +15,19 @@ export type ReviewProvider = {
   jsonMode: "json_object" | "json_schema" | "none";
   /** Some providers refuse a temperature with structured output. */
   temperature: boolean;
+  /** Thinking models: asked to think briefly, so the answer fits and stays cheap. */
+  reasoning: boolean;
 };
 
 export const REVIEW_PROVIDERS: ReviewProvider[] = [
-  { code: "groq", label: "Groq", keyEnv: "GROQ_API_KEY", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "openai/gpt-oss-120b", jsonMode: "json_object", temperature: true },
-  { code: "gemini", label: "Google Gemini", keyEnv: "GEMINI_API_KEY", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", defaultModel: "gemini-flash-latest", jsonMode: "json_schema", temperature: true },
-  { code: "cerebras", label: "Cerebras", keyEnv: "CEREBRAS_API_KEY", baseUrl: "https://api.cerebras.ai/v1", defaultModel: "gpt-oss-120b", jsonMode: "json_object", temperature: true },
-  { code: "openrouter", label: "OpenRouter", keyEnv: "OPENROUTER_API_KEY", baseUrl: "https://openrouter.ai/api/v1", defaultModel: "openrouter/free", jsonMode: "json_object", temperature: true },
-  { code: "deepseek", label: "DeepSeek", keyEnv: "DEEPSEEK_API_KEY", baseUrl: "https://api.deepseek.com", defaultModel: "deepseek-chat", jsonMode: "json_object", temperature: true },
-  { code: "openai", label: "OpenAI", keyEnv: "OPENAI_API_KEY", baseUrl: "https://api.openai.com/v1", defaultModel: "gpt-5-mini", jsonMode: "json_schema", temperature: false },
-  { code: "anthropic", label: "Anthropic Claude", keyEnv: "ANTHROPIC_API_KEY", baseUrl: "https://api.anthropic.com/v1", defaultModel: "claude-haiku-5-5", jsonMode: "json_schema", temperature: false },
-  { code: "mistral", label: "Mistral", keyEnv: "MISTRAL_API_KEY", baseUrl: "https://api.mistral.ai/v1", defaultModel: "mistral-small-latest", jsonMode: "json_object", temperature: true },
+  { code: "groq", label: "Groq", keyEnv: "GROQ_API_KEY", baseUrl: "https://api.groq.com/openai/v1", defaultModel: "openai/gpt-oss-120b", jsonMode: "json_object", temperature: true, reasoning: true },
+  { code: "gemini", label: "Google Gemini", keyEnv: "GEMINI_API_KEY", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", defaultModel: "gemini-flash-latest", jsonMode: "json_schema", temperature: true, reasoning: true },
+  { code: "cerebras", label: "Cerebras", keyEnv: "CEREBRAS_API_KEY", baseUrl: "https://api.cerebras.ai/v1", defaultModel: "gpt-oss-120b", jsonMode: "json_object", temperature: true, reasoning: true },
+  { code: "openrouter", label: "OpenRouter", keyEnv: "OPENROUTER_API_KEY", baseUrl: "https://openrouter.ai/api/v1", defaultModel: "openrouter/free", jsonMode: "json_object", temperature: true, reasoning: false },
+  { code: "deepseek", label: "DeepSeek", keyEnv: "DEEPSEEK_API_KEY", baseUrl: "https://api.deepseek.com", defaultModel: "deepseek-chat", jsonMode: "json_object", temperature: true, reasoning: false },
+  { code: "openai", label: "OpenAI", keyEnv: "OPENAI_API_KEY", baseUrl: "https://api.openai.com/v1", defaultModel: "gpt-5-mini", jsonMode: "json_schema", temperature: false, reasoning: true },
+  { code: "anthropic", label: "Anthropic Claude", keyEnv: "ANTHROPIC_API_KEY", baseUrl: "https://api.anthropic.com/v1", defaultModel: "claude-haiku-5-5", jsonMode: "json_schema", temperature: false, reasoning: false },
+  { code: "mistral", label: "Mistral", keyEnv: "MISTRAL_API_KEY", baseUrl: "https://api.mistral.ai/v1", defaultModel: "mistral-small-latest", jsonMode: "json_object", temperature: true, reasoning: false },
 ];
 
 /** Any other OpenAI-style provider: base URL, key and model, all three in Vercel. */
@@ -42,7 +44,7 @@ function customProvider(): ActiveProvider | null {
   const key = env(CUSTOM_PROVIDER_ENV.key);
   const model = env(CUSTOM_PROVIDER_ENV.model);
   if (!baseUrl.startsWith("https://") || !key || !model) return null;
-  return { code: "custom", label: "Custom", keyEnv: CUSTOM_PROVIDER_ENV.key, baseUrl, defaultModel: model, jsonMode: "json_object", temperature: true, model, key };
+  return { code: "custom", label: "Custom", keyEnv: CUSTOM_PROVIDER_ENV.key, baseUrl, defaultModel: model, jsonMode: "json_object", temperature: true, reasoning: false, model, key };
 }
 
 /** Which providers have a key, in the order the review uses them. Never returns more than the limit. */

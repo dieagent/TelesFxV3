@@ -16,6 +16,8 @@ export async function reviewNews(): Promise<NewsItem[]> {
 export async function cryptoMood(fetcher: typeof fetch = fetch): Promise<string | null> {
   const cached = memo.telesAiFng;
   if (cached && Date.now() - cached.at < 30 * 60_000) return cached.line;
+  // Tests never reach the real site.
+  if (process.env.VITEST && fetcher === fetch) return null;
   let line: string | null = null;
   try {
     const controller = new AbortController();

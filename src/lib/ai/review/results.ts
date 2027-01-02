@@ -89,7 +89,7 @@ export async function reviewPastSignals(limit = 12, fetcher?: typeof fetch): Pro
      join instruments i on i.id = s.instrument_id
      join signal_proposals p on p.id = s.proposal_id
      where s.closed_at is not null and s.status in ('CLOSED','STOP_LOSS_HIT','TP3_HIT','BREAK_EVEN')
-       and not exists (select 1 from ai_drafts d where d.kind = 'signal_review' and d.evidence->>'kind' = 'replay' and d.evidence->>'signal' = s.public_id)
+       and not exists (select 1 from ai_drafts d where d.kind = 'signal_review' and d.evidence->>'kind' = 'replay' and d.status <> 'none' and d.evidence->>'signal' = s.public_id)
      order by s.created_at desc`,
   );
   let errors = 0;

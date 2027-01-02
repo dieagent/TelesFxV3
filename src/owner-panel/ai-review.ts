@@ -22,11 +22,11 @@ export async function aiReviewScreen(notice = ""): Promise<PanelScreen> {
   const live = results.live;
   const decided = live.take.wins + live.take.losses + live.skip.wins + live.skip.losses;
   const keyboard = new InlineKeyboard();
-  if (mode !== "shadow") keyboard.text("Watch only", "op:ai:rv:shadow");
-  if (mode !== "filter") keyboard.text("Use as filter", "op:ai:rv:filter");
-  if (mode !== "off") keyboard.text("Turn off", "op:ai:rv:off");
+  if (mode !== "shadow") keyboard.text("Watch only", "op:mk:ai:shadow");
+  if (mode !== "filter") keyboard.text("Use as filter", "op:mk:ai:filter");
+  if (mode !== "off") keyboard.text("Turn off", "op:mk:ai:off");
   keyboard.row();
-  if (models.length) keyboard.text("Check past signals", "op:ai:rv:past").row();
+  if (models.length) keyboard.text("Check past signals", "op:mk:ai:past").row();
   return screen([
     "<h3>{e:analysis} AI signal check</h3>",
     note(notice),
@@ -45,11 +45,11 @@ export async function aiReviewScreen(notice = ""): Promise<PanelScreen> {
   ].join(""), withNav(keyboard, copy, "op:mk"));
 }
 
-export function filterConfirmScreen(copyBack = "op:ai:rv"): Promise<PanelScreen> {
+export function filterConfirmScreen(copyBack = "op:mk:ai"): Promise<PanelScreen> {
   return loadOwnerPanelCopy().then((copy) => screen([
     "<h3>{e:analysis} Use the AI as a filter?</h3>",
     "<p>Signals that most AI models want to skip will not be posted in either channel. Nobody has proven yet that the AI picks better than the rules, so this can also hold back good signals. You can switch back to Watch only any time.</p>",
-  ].join(""), withNav(new InlineKeyboard().text("Yes, use as filter", "op:ai:rv:filter:yes").danger().text("Cancel", copyBack), copy, copyBack)));
+  ].join(""), withNav(new InlineKeyboard().text("Yes, use as filter", "op:mk:ai:filter:yes").danger().text("Cancel", copyBack), copy, copyBack)));
 }
 
 export async function setMode(mode: ReviewMode, actor: number): Promise<string> {
@@ -58,7 +58,7 @@ export async function setMode(mode: ReviewMode, actor: number): Promise<string> 
 }
 
 export async function runPastCheck(): Promise<string> {
-  const result = await reviewPastSignals(12);
+  const result = await reviewPastSignals(4);
   if (!result.done) return "No closed signal is left to check, or no key is set.";
   return `Checked ${result.done} past signals${result.errors ? `, ${result.errors} got no answer` : ""}. ${result.left ? `${result.left} left: tap again.` : "All done."}`;
 }

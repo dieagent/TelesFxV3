@@ -101,7 +101,7 @@ type Fetcher = typeof fetch;
 
 async function askOne(provider: ActiveProvider, prompt: string, fetcher: Fetcher, timeoutMs: number): Promise<ModelVote> {
   const started = Date.now();
-  const send = async (jsonMode: ActiveProvider["jsonMode"]) => {
+  const send = async (jsonMode: ActiveProvider["jsonMode"], extras: boolean) => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
@@ -111,9 +111,11 @@ async function askOne(provider: ActiveProvider, prompt: string, fetcher: Fetcher
           { role: "system", content: SYSTEM },
           { role: "user", content: prompt },
         ],
-        max_tokens: 400,
       };
+      // OpenAI's newer models only take max_completion_tokens. Room is left for a short thought before the answer.
+      body[provider.code === "openai" ? "max_completion_tokens" : "max_tokens"] = 1500;
       if (provider.temperature) body.temperature = 0;
+      if (provider.reasoning && extras) body.reasoning_effort = "low";
       if (jsonMode === "json_object") body.response_format = { type: "json_object" };
       if (jsonMode === "json_schema") body.response_format = { type: "json_schema", json_schema: VERDICT_JSON_SCHEMA };
       const response = await fetcher(`${provider.baseUrl}/chat/completions`, {
@@ -140,9 +142,9 @@ async function askOne(provider: ActiveProvider, prompt: string, fetcher: Fetcher
     }
   };
   try {
-    let answer = await send(provider.jsonMode);
-    // A provider that refuses the JSON setting is asked once more without it; our parser checks the answer.
-    if (!answer.ok && answer.status === 400 && provider.jsonMode !== "none") answer = await send("none");
+    let answer = await send(provider.jsonMode, true);
+    // A provider that refuses the JSON or thinking setting is asked once more without both; our parser checks the answer.
+    if (!answer.ok && answer.status === 400 && (provider.jsonMode !== "none" || provider.reasoning)) answer = await send("none", false);
     if (!answer.ok) return { provider: provider.code, model: provider.model, verdict: null, error: answer.error, latencyMs: Date.now() - started };
     const verdict = parseVerdict(answer.text);
     return { provider: provider.code, model: provider.model, verdict, error: verdict ? undefined : "answer was not a valid verdict", latencyMs: Date.now() - started };

@@ -8,7 +8,8 @@ import {
 import { isSwing, runSwingStrategies } from "@/lib/analysis/swing";
 import { draftSignalCommentary } from "@/lib/ai/features";
 import { cryptoMood, isCoin, reviewNews } from "@/lib/ai/review/context";
-import { heldBackRecently, loadReviewMode, recordReview, reviewCandidate, type ReviewOutcome } from "@/lib/ai/review/review";
+import { heldBackRecently, loadReviewMode, recordReview, reviewCandidate, type ReviewMode, type ReviewOutcome }
+import { activeProviders } from "@/lib/ai/review/providers"; from "@/lib/ai/review/review";
 import type { Timeframe } from "@/lib/config";
 import { emitDeskEvent } from "@/lib/events";
 import { fetchCalendar } from "@/lib/market/biquote";
@@ -89,10 +90,8 @@ function commentaryEvidence(proposal: SetupProposal, quote: Quote): string {
 }
 
 /** Never throws and never waits on a missing key: no key or mode off means no review at all. */
-async function aiReview(proposal: SetupProposal, bundle: MarketBundle, summary: string, now: Date, symbol: string): Promise<ReviewOutcome | null> {
+async function aiReview(proposal: SetupProposal, bundle: MarketBundle, summary: string, now: Date, symbol: string, mode: ReviewMode): Promise<ReviewOutcome | null> {
   try {
-    const { activeProviders } = await import("@/lib/ai/review/providers");
-    if (!activeProviders().length) return null;
     const mood = isCoin(symbol) ? await cryptoMood() : null;
     return await reviewCandidate({
       symbol,
@@ -112,7 +111,7 @@ async function aiReview(proposal: SetupProposal, bundle: MarketBundle, summary: 
       news: await reviewNews(),
       calendar: bundle.calendar ?? [],
       extra: mood ? [mood] : [],
-    });
+    }, { mode });
   } catch {
     return null;
   }
@@ -158,6 +157,9 @@ export async function runSignalEngine(options?: {
   const hourAtr = ctx.evidence.H1?.atr ?? null;
   let sentThisHour = outcomes.some((outcome) => outcome.proposal)
     && await publishedInHour(market.symbol, now);
+  // No key means no review at all, also no record of an earlier one. Two reviews per market and tick at most.
+  const reviewMode: ReviewMode = activeProviders().length ? await loadReviewMode() : "off";
+  let reviewsLeft = 2;
   const conflict = conflictingSetups(outcomes.filter((outcome) => !isSwing(outcome.strategyCode)));
 
   for (const outcome of outcomes) {
@@ -204,17 +206,18 @@ export async function runSignalEngine(options?: {
       now,
       strategyConflict: swing ? false : conflict || againstSwing,
     });
-    // The AI only looks at setups the rules already passed. In shadow mode its answer is kept and changes nothing.
-    const heldBefore = validation.status === "APPROVED"
-      && (await loadReviewMode()) === "filter"
-      && await heldBackRecently(market.symbol, outcome.strategyCode, outcome.proposal.direction, swing ? 20 : 4);
-    if (heldBefore) {
+    // The AI only looks at setups the rules already passed. As a filter it answers before the post;
+    // in watch-only mode it answers after the post, so it never slows a signal down.
+    const filterOn = validation.status === "APPROVED" && reviewMode === "filter";
+    if (filterOn && await heldBackRecently(market.symbol, outcome.strategyCode, outcome.proposal.direction, swing ? 20 : 4)) {
       blocked.push(`${outcome.strategyCode}:AI_SKIP:earlier`);
       continue;
     }
-    const review = validation.status === "APPROVED"
-      ? await aiReview(outcome.proposal, bundle, summary, now, market.symbol)
-      : null;
+    let review: ReviewOutcome | null = null;
+    if (filterOn && reviewsLeft > 0) {
+      reviewsLeft -= 1;
+      review = await aiReview(outcome.proposal, bundle, summary, now, market.symbol, "filter");
+    }
     // A refused setup is never shown to anyone, so no text is drafted for it.
     const commentary = validation.status === "APPROVED" && !review?.blocks
       ? await draftSignalCommentary(commentaryEvidence(outcome.proposal, bundle.quote))
@@ -282,6 +285,11 @@ export async function runSignalEngine(options?: {
         await transitionSignal(signal, "CANCELLED", `unpublished:${signal.public_id}`, null, { reason: published.reason });
         open.pop();
       }
+    }
+    if (reviewMode === "shadow" && reviewsLeft > 0) {
+      reviewsLeft -= 1;
+      const late = await aiReview(outcome.proposal, bundle, summary, now, market.symbol, "shadow");
+      if (late) await recordReview({ outcome: late, kind: "live", proposalId, signalPublicId: signal.public_id, symbol: market.symbol, strategyCode: outcome.strategyCode, direction: outcome.proposal.direction });
     }
   }
 

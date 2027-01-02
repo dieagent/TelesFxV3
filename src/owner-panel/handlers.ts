@@ -157,16 +157,16 @@ export async function handleOwnerPanelCallback(bot: Bot, ctx: Context, data: str
     if (data.startsWith("op:mk:t:")) return present("mk:l", await markets.marketListScreen(await markets.toggleMarket(data.slice(8), actor)));
     if (data === "op:mk:rules") return present("mk:rules", await markets.rulesScreen());
     if (data === "op:mk:acc") return present("mk:acc", await markets.accuracyScreen());
-    if (data.startsWith("op:ai:rv")) {
+    if (data.startsWith("op:mk:ai")) {
       const ai = await import("@/owner-panel/ai-review");
-      if (data === "op:ai:rv:filter") return present("ai:rv:filter", await ai.filterConfirmScreen());
+      if (data === "op:mk:ai:filter") return present("mk:ai:filter", await ai.filterConfirmScreen());
       let notice = "";
       // Only the button on the confirm screen may turn the filter on.
-      if (data === "op:ai:rv:filter:yes" && previous === "ai:rv:filter") notice = await ai.setMode("filter", actor);
-      if (data === "op:ai:rv:shadow") notice = await ai.setMode("shadow", actor);
-      if (data === "op:ai:rv:off") notice = await ai.setMode("off", actor);
-      if (data === "op:ai:rv:past") notice = await ai.runPastCheck();
-      return present("ai:rv", await ai.aiReviewScreen(notice));
+      if (data === "op:mk:ai:filter:yes" && previous === "mk:ai:filter") notice = await ai.setMode("filter", actor);
+      if (data === "op:mk:ai:shadow") notice = await ai.setMode("shadow", actor);
+      if (data === "op:mk:ai:off") notice = await ai.setMode("off", actor);
+      if (data === "op:mk:ai:past") notice = await ai.runPastCheck();
+      return present("mk:ai", await ai.aiReviewScreen(notice));
     }
     if (data.startsWith("op:mk:pl:")) return present("mk:pl", await markets.ledgerScreen(Number(data.slice(9))));
     if (data.startsWith("op:mk:lot:")) {

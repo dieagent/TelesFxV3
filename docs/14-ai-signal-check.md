@@ -6,8 +6,8 @@ The AI reviews signals that the rules already made. It never makes a signal and 
 Any of: `GROQ_API_KEY`, `GEMINI_API_KEY`, `CEREBRAS_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, or `AI_CUSTOM_BASE_URL` + `AI_CUSTOM_API_KEY` + `AI_CUSTOM_MODEL`. The first three found are used (`AI_REVIEW_MAX_MODELS`, order with `AI_REVIEW_PROVIDERS`). A model name can be set per provider with `AI_REVIEW_MODEL_<PROVIDER>`. A redeploy is needed after adding keys.
 
 ## Modes (owner panel > Markets > AI signal check)
-- Watch only (default once a key exists): all models are asked at the same time; the answer is saved; the signal goes out as the rules say.
-- Filter: a signal is held back when most models that answered say skip (two answers needed when two or more keys are set). A held-back setup is not asked again for 4 hours (20 for daily strategies). A tie or no answer keeps the signal.
+- Watch only (default once a key exists): all models are asked at the same time, right after the signal is posted, so it never slows a post; the answer is saved.
+- Filter: a signal is held back when most models that answered say skip (two answers needed when two or more keys are set). A held-back setup is not asked again for 4 hours (20 for daily strategies). A tie or no answer keeps the signal. At most two reviews per market in one tick; with no key, nothing runs.
 - Off.
 
 ## What the model sees
