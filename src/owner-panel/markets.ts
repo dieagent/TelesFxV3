@@ -71,6 +71,7 @@ export async function marketsScreen(channels: Channels, notice = ""): Promise<Pa
   else keyboard.text("Start both channels", "op:mk:go").success().row();
   keyboard.text("Accuracy", "op:mk:acc").text("Profit and loss", "op:mk:pl:0").row();
   keyboard.text("Market lists", "op:mk:l").text("Signal rule", "op:mk:rr").row();
+  keyboard.text("AI signal check", "op:ai:rv").row();
   if (!(await sql("select key from system_settings where key = 'vip_test_round'")).length) keyboard.text("One test round for VIP", "op:mk:vt").row();
   return screen([
     "<h3>{e:chart_up} Markets and signals</h3>",

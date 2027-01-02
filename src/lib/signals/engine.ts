@@ -7,6 +7,8 @@ import {
 } from "@/lib/analysis/setups";
 import { isSwing, runSwingStrategies } from "@/lib/analysis/swing";
 import { draftSignalCommentary } from "@/lib/ai/features";
+import { cryptoMood, isCoin, reviewNews } from "@/lib/ai/review/context";
+import { heldBackRecently, loadReviewMode, recordReview, reviewCandidate, type ReviewOutcome } from "@/lib/ai/review/review";
 import type { Timeframe } from "@/lib/config";
 import { emitDeskEvent } from "@/lib/events";
 import { fetchCalendar } from "@/lib/market/biquote";
@@ -84,6 +86,36 @@ function commentaryEvidence(proposal: SetupProposal, quote: Quote): string {
     `reasons ${proposal.reasonCodes.join(",")}`,
     `quote ${quote.mid} at ${quote.sourceTimestamp} from ${quote.provider}`,
   ].join("\n");
+}
+
+/** Never throws and never waits on a missing key: no key or mode off means no review at all. */
+async function aiReview(proposal: SetupProposal, bundle: MarketBundle, summary: string, now: Date, symbol: string): Promise<ReviewOutcome | null> {
+  try {
+    const { activeProviders } = await import("@/lib/ai/review/providers");
+    if (!activeProviders().length) return null;
+    const mood = isCoin(symbol) ? await cryptoMood() : null;
+    return await reviewCandidate({
+      symbol,
+      strategyCode: proposal.strategyCode,
+      direction: proposal.direction,
+      timeframe: proposal.timeframe,
+      entry: proposal.entry,
+      stopLoss: proposal.stopLoss,
+      tp1: proposal.tp1,
+      tp2: proposal.tp2,
+      tp3: proposal.tp3,
+      rewardRisk: proposal.rewardRisk,
+      reasonCodes: proposal.reasonCodes,
+      evidence: summary,
+      madeAt: now,
+      spread: bundle.quote.spread,
+      news: await reviewNews(),
+      calendar: bundle.calendar ?? [],
+      extra: mood ? [mood] : [],
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function runSignalEngine(options?: {
@@ -172,8 +204,19 @@ export async function runSignalEngine(options?: {
       now,
       strategyConflict: swing ? false : conflict || againstSwing,
     });
+    // The AI only looks at setups the rules already passed. In shadow mode its answer is kept and changes nothing.
+    const heldBefore = validation.status === "APPROVED"
+      && (await loadReviewMode()) === "filter"
+      && await heldBackRecently(market.symbol, outcome.strategyCode, outcome.proposal.direction, swing ? 20 : 4);
+    if (heldBefore) {
+      blocked.push(`${outcome.strategyCode}:AI_SKIP:earlier`);
+      continue;
+    }
+    const review = validation.status === "APPROVED"
+      ? await aiReview(outcome.proposal, bundle, summary, now, market.symbol)
+      : null;
     // A refused setup is never shown to anyone, so no text is drafted for it.
-    const commentary = validation.status === "APPROVED"
+    const commentary = validation.status === "APPROVED" && !review?.blocks
       ? await draftSignalCommentary(commentaryEvidence(outcome.proposal, bundle.quote))
       : { text: "", model: "fallback" };
     const proposalId = await insertProposal({
@@ -196,6 +239,11 @@ export async function runSignalEngine(options?: {
       blocked.push(`${outcome.strategyCode}:${validation.status}:${validation.reasons.join(",")}`);
       continue;
     }
+    if (review?.blocks) {
+      await recordReview({ outcome: review, kind: "live", proposalId, symbol: market.symbol, strategyCode: outcome.strategyCode, direction: outcome.proposal.direction });
+      blocked.push(`${outcome.strategyCode}:AI_SKIP:${review.combined.skips}-${review.combined.takes}`);
+      continue;
+    }
     approved += 1;
     const expiresAt = new Date(now.getTime() + settings.signalExpiryHours * 3600_000).toISOString();
     const status = settings.publishMode === "auto" ? "VALIDATING" : "PENDING_APPROVAL";
@@ -210,6 +258,7 @@ export async function runSignalEngine(options?: {
       dataTimestamp: bundle.quote.sourceTimestamp,
       expiresAt,
     });
+    if (review) await recordReview({ outcome: review, kind: "live", proposalId, signalPublicId: signal.public_id, symbol: market.symbol, strategyCode: outcome.strategyCode, direction: outcome.proposal.direction });
     created.push(signal.public_id);
     open.push(signal);
     if (settings.publishMode === "manual") {
