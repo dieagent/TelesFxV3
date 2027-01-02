@@ -12,6 +12,11 @@ export function isSwing(code: string): code is SwingCode {
 }
 
 const DIP_MARKETS = new Set(["NAS100", "US500", "US30"]);
+/**
+ * Index dip markets that close the rest of the trade on strength: after a daily close above the day before's high,
+ * the signal ends at the next price. TP2 then sits further away (2 ATR). US30 keeps the old exits (it tested worse).
+ */
+export const STRENGTH_EXIT_MARKETS = new Set(["NAS100", "US500"]);
 const BREAKOUT_MARKETS = new Set(["BTCUSD", "ETHUSD"]);
 /** Markets whose daily candles are needed for the signal card too. */
 export function hasSwingStrategy(symbol: string): boolean {
@@ -44,7 +49,7 @@ function ema(values: number[], length: number): number {
 }
 
 /** Some feeds add a short candle for Sunday evening. It is not a trading day. */
-function tradingDays(candles: Candle[], everyDay: boolean): Candle[] {
+export function tradingDays(candles: Candle[], everyDay: boolean): Candle[] {
   return candles.filter((candle) => {
     if (!candle.complete) return false;
     const at = new Date(candle.openTime);
@@ -64,7 +69,7 @@ function addTradingDays(from: number, days: number): number {
 const no = (strategyCode: StrategyCode, reason: string): StrategyOutcome => ({ strategyCode, status: "no_trade", proposal: null, reasons: [reason] });
 
 function build(input: SwingInput, code: SwingCode, direction: "LONG" | "SHORT", daily: Candle[], plan: {
-  stop: number; targets: [number, number, number | null]; closeAfter: (dayEnd: number) => number; invalidation: string; reasons: string[];
+  stop: number; targets: [number, number, number | null]; closeAfter: (dayEnd: number) => number; invalidation: string; reasons: string[]; closeOnStrength?: boolean;
 }): StrategyOutcome {
   const lastDay = daily.at(-1)!;
   const atr = dailyAtr(daily);
@@ -85,7 +90,7 @@ function build(input: SwingInput, code: SwingCode, direction: "LONG" | "SHORT", 
     stopLoss: at(-plan.stop)!, tp1: at(plan.targets[0])!, tp2: at(plan.targets[1])!, tp3: at(plan.targets[2]),
     rewardRisk: Math.round((finalTarget / plan.stop) * 100) / 100,
     confidence: 50, invalidation: plan.invalidation, reasonCodes: plan.reasons,
-    evidence: { dailyClose: lastDay.close, dailyAtr: atr, day: lastDay.openTime, keepStop: true, closeAfter: new Date(plan.closeAfter(dayEnd)).toISOString() },
+    evidence: { dailyClose: lastDay.close, dailyAtr: atr, day: lastDay.openTime, keepStop: true, closeAfter: new Date(plan.closeAfter(dayEnd)).toISOString(), ...(plan.closeOnStrength ? { closeOnStrength: true } : {}) },
   };
   return { strategyCode: code, status: "setup", proposal, reasons: proposal.reasonCodes };
 }
@@ -97,9 +102,13 @@ export function evaluateIndexDip(input: SwingInput): StrategyOutcome {
   if (daily.length < ATR_LENGTH * 3) return no("index_dip", "missing_daily_data");
   const [a, b, c, d] = daily.slice(-4).map((candle) => candle.close);
   if (!(b < a && c < b && d < c)) return no("index_dip", "no_three_lower_closes");
+  const strength = STRENGTH_EXIT_MARKETS.has(input.symbol);
   return build(input, "index_dip", "LONG", daily, {
-    stop: 3, targets: [0.5, 1, null], closeAfter: (dayEnd) => addTradingDays(dayEnd, 8),
-    invalidation: "Closes by itself after 8 trading days", reasons: ["THREE_LOWER_DAILY_CLOSES"],
+    stop: 3, targets: strength ? [0.5, 2, null] : [0.5, 1, null], closeAfter: (dayEnd) => addTradingDays(dayEnd, 8),
+    invalidation: strength
+      ? "Closes after the first daily close above the day before's high, or after 8 trading days at the latest"
+      : "Closes by itself after 8 trading days",
+    reasons: ["THREE_LOWER_DAILY_CLOSES"], closeOnStrength: strength,
   });
 }
 
@@ -118,6 +127,21 @@ export function evaluateCryptoBreakout(input: SwingInput): StrategyOutcome {
     stop: 2, targets: [2, 4, 6], closeAfter: (dayEnd) => dayEnd + 30 * DAY,
     invalidation: "Closes by itself after 30 days", reasons: [up ? "CLOSE_ABOVE_100_DAY_HIGH" : "CLOSE_BELOW_100_DAY_LOW"],
   });
+}
+
+/**
+ * Exit on strength for a long daily signal made on the daily candle that opened at `signalDay`.
+ * Returns the time (end of that daily candle) of the first completed trading day after it whose close is above
+ * the previous trading day's high, or null while there is none.
+ */
+export function strengthExitTime(candles: Candle[], signalDay: string): string | null {
+  const daily = tradingDays(candles, false).sort((a, b) => Date.parse(a.openTime) - Date.parse(b.openTime));
+  const start = daily.findIndex((candle) => Date.parse(candle.openTime) === Date.parse(signalDay));
+  if (start < 0) return null;
+  for (let index = start + 1; index < daily.length; index += 1) {
+    if (daily[index].close > daily[index - 1].high) return new Date(Date.parse(daily[index].openTime) + DAY).toISOString();
+  }
+  return null;
 }
 
 export function runSwingStrategies(input: SwingInput): StrategyOutcome[] {

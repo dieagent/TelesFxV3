@@ -31,6 +31,8 @@ export type MonitoredSignal = {
   breakEvenApplied?: boolean;
   /** The signal closes at the market price of the first candle that ends after this time. */
   closeAfter?: string | null;
+  /** Exit on strength: the rest closes at the market price of the first candle that ends after this time. */
+  closeOnStrengthAt?: string | null;
 };
 
 export type MonitorEvent = {
@@ -125,8 +127,10 @@ export function monitorCandle(signal: MonitoredSignal, candle: Candle, now = new
   if (hit.length && hit.length === remaining.length) {
     events.push({ key: `closed:${candle.openTime}`, toStatus: "CLOSED", price: hit.at(-1)!.price });
   }
-  if (signal.closeAfter && !hit.length && Date.parse(signal.closeAfter) <= now.getTime()) {
-    events.push({ key: `time:${candle.openTime}`, toStatus: "CLOSED", price: candle.close });
+  const strengthDue = Boolean(signal.closeOnStrengthAt && Date.parse(signal.closeOnStrengthAt) <= now.getTime());
+  const timeDue = Boolean(signal.closeAfter && Date.parse(signal.closeAfter) <= now.getTime());
+  if (!hit.length && (strengthDue || timeDue)) {
+    events.push({ key: `${strengthDue && !timeDue ? "strength" : "time"}:${candle.openTime}`, toStatus: "CLOSED", price: candle.close });
   }
   void status;
   return events;

@@ -1,4 +1,5 @@
 import { emitDeskEvent, type DeskEventType } from "@/lib/events";
+import { strengthExitTime } from "@/lib/analysis/swing";
 import { loadStoredCandlesAfter } from "@/lib/market/store";
 import type { Candle } from "@/lib/market/types";
 import { applyMonitorEvents, monitorCandle, type MonitoredSignal, type SignalState } from "@/lib/signals/lifecycle";
@@ -32,8 +33,10 @@ function eventTypeFor(status: SignalState): DeskEventType {
   return "monitor.tick";
 }
 
-export function toMonitored(signal: SignalRow, targets: Array<{ index: number; price: number; hit: boolean }>, breakEvenAfterTp1: boolean): MonitoredSignal {
-  const plan = signal.source_evidence as { keepStop?: boolean; closeAfter?: string } | null | undefined;
+type DailyPlan = { keepStop?: boolean; closeAfter?: string; closeOnStrength?: boolean; day?: string };
+
+export function toMonitored(signal: SignalRow, targets: Array<{ index: number; price: number; hit: boolean }>, breakEvenAfterTp1: boolean, closeOnStrengthAt: string | null = null): MonitoredSignal {
+  const plan = signal.source_evidence as DailyPlan | null | undefined;
   return {
     direction: signal.direction,
     status: signal.status,
@@ -46,6 +49,7 @@ export function toMonitored(signal: SignalRow, targets: Array<{ index: number; p
     expiresAt: signal.expires_at,
     breakEvenAfterTp1: breakEvenAfterTp1 && plan?.keepStop !== true,
     closeAfter: plan?.closeAfter ?? null,
+    closeOnStrengthAt,
     breakEvenApplied: signal.break_even_applied,
   };
 }
@@ -66,7 +70,13 @@ export async function monitorOpenSignals(options?: {
     const duration = 15 * 60_000;
     const source = options?.candles ?? await loadStoredCandlesAfter("M15", cursor, 200, signal.symbol);
     const candles = [...new Map(source.filter(c => c.complete && c.timeframe === "M15" && Date.parse(c.openTime) > Date.parse(String(cursor)) && Date.parse(c.openTime) + duration <= now.getTime()).map(c => [c.openTime,c])).values()].sort((a,b) => Date.parse(a.openTime)-Date.parse(b.openTime));
-    let monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1);
+    const plan = signal.source_evidence as DailyPlan | null | undefined;
+    let strengthAt: string | null = null;
+    if (plan?.closeOnStrength && plan.day && signal.direction === "LONG") {
+      const daily = await loadStoredCandlesAfter("D1", new Date(Date.parse(plan.day) - 1).toISOString(), 30, signal.symbol);
+      strengthAt = strengthExitTime(daily, plan.day);
+    }
+    let monitored = toMonitored(signal, await loadTargets(signal.id), settings.breakEvenAfterTp1, strengthAt);
     for (const candle of candles) {
       const eventTime = new Date(Date.parse(candle.openTime) + duration);
       const events = monitorCandle(monitored, candle, eventTime);

@@ -76,6 +76,8 @@ The monitor also counts a stop that the price jumped over, at the opening price.
 | Strategy | Markets | Rule | Stop / final target / time limit | Past result |
 |---|---|---|---|---|
 | `index_dip` | NAS100, US500, US30 | buy after three lower daily closes | 3 / 1 daily ATR, 8 trading days | 557 signals since 2012: 74.5% wins, +0.06R. 2023 to 2026: 73.1%, +0.08R. Nine other indices: +0.02R |
+
+**Exit on strength (NAS100, US500; 2 Jan 2027).** Same entry and 3 ATR stop. Half closes at +0.5 ATR, TP2 moves to +2 ATR, and the rest closes at the next price after the first daily close above the day before's high (result post "Closed on strength"), or after 8 trading days. US30 keeps the old exits. Tested with spread and overnight cost, picked on 2012-2022 and checked on 2023-24, then opened once on 2025 to Nov 2026 (NAS100, 24 signals): live-like old exits +0.04R, new exits +0.07 to +0.08R; 2012-2026 +0.085R vs +0.056R, deepest run of losses 3.1R vs 4.0R. Not proven: 24 recent signals, below the 95th percentile of random entries. Past results do not promise future ones.
 | `crypto_breakout` | BTCUSD, ETHUSD | daily close outside the previous 100 days, on the right side of EMA100 | 2 / 6 daily ATR, 30 days | 85 signals since September 2019: 50% wins, +0.43R. Fourteen other coins: 36.5%, +0.14R |
 
 The time limit of the breakout was picked among seven exits, so the result on the other coins is the more careful estimate. Random buys with the same exits made +0.02R (indices) and +0.15R (BTC and ETH). Past results are not a promise.

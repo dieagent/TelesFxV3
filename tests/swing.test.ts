@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dailyAtr, evaluateCryptoBreakout, evaluateIndexDip, runSwingStrategies, type SwingInput } from "@/lib/analysis/swing";
+import { dailyAtr, evaluateCryptoBreakout, evaluateIndexDip, runSwingStrategies, strengthExitTime, type SwingInput } from "@/lib/analysis/swing";
 import type { Candle } from "@/lib/market/types";
 import { formatResultPost, formatSignalPost } from "@/lib/signals/format";
 import { monitorCandle, type MonitoredSignal } from "@/lib/signals/lifecycle";
@@ -34,9 +34,14 @@ describe("index dip", () => {
     expect(proposal).toMatchObject({ direction: "LONG", timeframe: "D1", entry: 995, tp3: null });
     expect(proposal!.stopLoss).toBeCloseTo(995 - 3 * atr, 1);
     expect(proposal!.tp1).toBeCloseTo(995 + 0.5 * atr, 1);
-    expect(proposal!.tp2).toBeCloseTo(995 + atr, 1);
+    expect(proposal!.tp2).toBeCloseTo(995 + 2 * atr, 1);
     // Wednesday's candle: the eighth trading day after it is Monday 16 March.
-    expect(proposal!.evidence).toMatchObject({ keepStop: true, closeAfter: "2026-03-17T00:00:00.000Z" });
+    expect(proposal!.evidence).toMatchObject({ keepStop: true, closeAfter: "2026-03-17T00:00:00.000Z", closeOnStrength: true });
+  });
+  it("keeps the old exits on US30", () => {
+    const { proposal } = evaluateIndexDip(dip({ symbol: "US30" }));
+    expect(proposal!.tp2).toBeCloseTo(995 + dailyAtr(dip().daily)!, 1);
+    expect(proposal!.evidence).not.toHaveProperty("closeOnStrength");
   });
   it("waits without three lower closes, on other markets, and before the market opens", () => {
     expect(evaluateIndexDip(dip({ daily: days([...calm(97), 998, 996, 996], "2026-03-04T00:00:00Z") })).reasons).toEqual(["no_three_lower_closes"]);
@@ -88,5 +93,26 @@ describe("a daily signal after posting", () => {
     expect(formatSignalPost({ signal: row, targets })).toContain("closes by itself");
     expect(formatSignalPost({ signal: { ...row, source_evidence: null }, targets })).not.toContain("closes by itself");
     expect(formatResultPost({ signal: row, status: "CLOSED", price: 106, eventKey: "time:x", eventPips: 60, eventR: 0.6 })).toContain("Closed by time limit");
+    expect(formatResultPost({ signal: row, status: "CLOSED", price: 106, eventKey: "strength:x", eventPips: 60, eventR: 0.6 })).toContain("Closed on strength");
+    expect(formatSignalPost({ signal: { ...row, source_evidence: { ...(row.source_evidence as object), closeOnStrength: true } }, targets })).toContain("first daily close above the day before's high");
+  });
+});
+
+describe("exit on strength", () => {
+  const signalDay = "2026-03-04T00:00:00Z";
+  // Wednesday 4 March is the signal day (close 994, high 999). Thursday closes 998 (below 999), Friday 1006 (above Thursday's 1003).
+  const daily = [make(Date.parse(signalDay), 994, "D1"), make(Date.parse("2026-03-05T00:00:00Z"), 998, "D1"), make(Date.parse("2026-03-06T00:00:00Z"), 1006, "D1")];
+  it("finds the first daily close above the day before's high", () => {
+    expect(strengthExitTime(daily, signalDay)).toBe("2026-03-07T00:00:00.000Z");
+    expect(strengthExitTime(daily.slice(0, 2), signalDay)).toBeNull();
+    expect(strengthExitTime([...daily.slice(0, 2), make(Date.parse("2026-03-06T00:00:00Z"), 1006, "D1", false)], signalDay)).toBeNull();
+    expect(strengthExitTime(daily.slice(1), signalDay)).toBeNull();
+  });
+  it("closes the rest at the next candle after that time, with its own result post", () => {
+    const signal: MonitoredSignal = { direction: "LONG", status: "TP1_HIT", entry: 995, stopLoss: 960, targets: [{ index: 1, price: 1000, hit: true }, { index: 2, price: 1020, hit: false }], closeAfter: "2026-03-17T00:00:00.000Z", closeOnStrengthAt: "2026-03-07T00:00:00.000Z" };
+    const candle = make(Date.parse("2026-03-09T00:00:00Z"), 1005, "M15", true, 2);
+    expect(monitorCandle(signal, candle, new Date("2026-03-06T23:00:00Z"))).toEqual([]);
+    expect(monitorCandle(signal, candle, new Date("2026-03-09T00:15:00Z"))).toEqual([{ key: `strength:${candle.openTime}`, toStatus: "CLOSED", price: 1005 }]);
+    expect(monitorCandle({ ...signal, closeOnStrengthAt: null }, candle, new Date("2026-03-17T00:15:00Z"))[0].key).toMatch(/^time:/);
   });
 });
