@@ -40,8 +40,17 @@ const atr = dailyAtr(input.daily.filter((c) => c.complete))!;
 
 check("gold_daily is a swing strategy", SWING_STRATEGIES.includes("gold_daily") && isSwing("gold_daily"));
 check("XAUUSD keeps daily candles", hasSwingStrategy("XAUUSD"));
-check("placeholder is plugged in (not ready)", GOLD_DAILY_READY === false);
+check("tested pre-holiday rule is plugged in (ready)", GOLD_DAILY_READY === true);
 
+// Wednesday 23 Dec 2026 is two weekdays before Christmas: the rule buys.
+const xmas = { ...input, daily: days(closes, "2026-12-23T00:00:00Z"), m5: m5("2026-12-24T00:00:00Z", 3, 2651) };
+const hit = evaluateGoldDaily(xmas);
+const xatr = dailyAtr(xmas.daily)!;
+check("pre-holiday day gives a LONG setup", hit.status === "setup" && hit.proposal?.direction === "LONG", hit);
+check("pre-holiday stop is 2 ATR, TP2 is 3 ATR", !!hit.proposal && near(hit.proposal.entry - hit.proposal.stopLoss, 2 * xatr) && near(hit.proposal.tp2 - hit.proposal.entry, 3 * xatr), hit.proposal);
+check("pre-holiday closes after 2 trading days, skipping Christmas", String(hit.proposal?.evidence.closeAfter).startsWith("2026-12-29"), hit.proposal?.evidence);
+const mlk = evaluateGoldDaily({ ...input, daily: days(closes, "2027-01-14T00:00:00Z"), m5: m5("2027-01-15T00:00:00Z", 3, 2651) });
+check("MLK: signal on Thu 14 Jan 2027, closes after Fri and Mon", mlk.status === "setup" && String(mlk.proposal?.evidence.closeAfter).startsWith("2027-01-19"), mlk.proposal?.evidence);
 const placeholder = evaluateGoldDaily(input);
 check("placeholder returns no_trade", placeholder.status === "no_trade" && placeholder.proposal === null, placeholder);
 check("placeholder reason is no_gold_setup", placeholder.reasons[0] === "no_gold_setup", placeholder.reasons);

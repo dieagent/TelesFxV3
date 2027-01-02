@@ -64,9 +64,9 @@ describe("gold daily slot", () => {
     symbol: "XAUUSD", digits: 2, daily: days(calm(100).map((v) => v + 1650), "2026-03-04T00:00:00Z"), m5: m5("2026-03-05T00:00:00Z", 3, 2651), ...extra,
   });
   const rule: GoldDailyRule = { entry: () => "LONG", stop: 1.5, targets: [1, 2, 3], days: 5, reason: "TEST_RULE" };
-  it("never fires with the placeholder and starts as a waiting slot", () => {
-    expect(GOLD_DAILY_READY).toBe(false);
-    expect(waitingForRule("gold_daily")).toBe(true);
+  it("has the tested pre-holiday rule plugged in and stays quiet on an ordinary day", () => {
+    expect(GOLD_DAILY_READY).toBe(true);
+    expect(waitingForRule("gold_daily")).toBe(false);
     expect(evaluateGoldDaily(gold())).toMatchObject({ strategyCode: "gold_daily", status: "no_trade", proposal: null, reasons: ["no_gold_setup"] });
     expect(runSwingStrategies(gold()).map((o) => o.strategyCode)).toEqual(["gold_daily"]);
     expect(runSwingStrategies(dip()).some((o) => o.strategyCode === "gold_daily")).toBe(false);

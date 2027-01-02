@@ -95,3 +95,6 @@ It starts off: `STRATEGIES_OFF_BY_DEFAULT` in `src/lib/signals/settings.ts`. Tur
 ## Private BTC and ETH check
 
 `src/notifications/owner-check.ts` runs at the end of every tick and writes only to the owner's private chat, never to a channel. It sends one status report (signals on or off, strategies, market lists, feed, last signal, most common reason for a held setup). After that it only writes when the BTCUSD or ETHUSD feed is bad for 30 minutes, and once more when it has been fine for 15. It can't tell the owner when the whole tick stops being called.
+
+### Gold daily rule (round 3, 2 Jan 2027)
+`GOLD_PRE_HOLIDAY`: buy gold at the daily close two weekdays before a US market holiday; stop 2 x ATR20, TP1 1.5 / TP2 3 x ATR20, closes after 2 trading days (25 Dec, 1 Jan and Good Friday not counted). Past prices after spread: 2003-22 +0.10R on 179 signals (t 3.5), 2023-24 +0.19R on 18, sealed 2025-Nov 2026 +0.12R on 15; random buys with the same exits +0.01 / +0.06 / +0.06. About 9 signals a year. Off by default (`STRATEGIES_OFF_BY_DEFAULT`). Three other gold ideas (inside-day breakout, EMA20 pullback in uptrend, 20-day breakout with EURUSD filter) passed the first checks but lost to random buys on 2025-26 and are not used.

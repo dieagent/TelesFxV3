@@ -58,11 +58,11 @@ export function tradingDays(candles: Candle[], everyDay: boolean): Candle[] {
   });
 }
 
-function addTradingDays(from: number, days: number): number {
+function addTradingDays(from: number, days: number, closed?: (dayStart: number) => boolean): number {
   let at = from;
   for (let left = days; left > 0;) {
     at += DAY;
-    if (![0, 6].includes(new Date(at - 1).getUTCDay())) left -= 1;
+    if (![0, 6].includes(new Date(at - 1).getUTCDay()) && !closed?.(at - DAY)) left -= 1;
   }
   return at;
 }
@@ -161,6 +161,8 @@ export type GoldDailyRule = {
   reason: string;
   /** Closed days the rule needs before it can answer. At least 60 (three ATR lengths). */
   minDays?: number;
+  /** Weekdays the market is shut, skipped when counting `days` (day start, UTC ms). */
+  closed?: (dayStart: number) => boolean;
 };
 
 /** Placeholder until a tested rule exists: it never fires, so nothing changes. */
@@ -168,7 +170,41 @@ export const GOLD_DAILY_PLACEHOLDER: GoldDailyRule = {
   entry: () => null, stop: 1, targets: [1, 2, null], days: 5, reason: "GOLD_DAILY_PLACEHOLDER",
 };
 /** The rule the live engine uses. Replace this one constant with a tested rule (see docs/13-signal-engine.md). */
-export const GOLD_DAILY_RULE: GoldDailyRule = GOLD_DAILY_PLACEHOLDER;
+/** US market holidays tested with the gold rule: New Year, MLK, Presidents, Good Friday, Memorial, July 4, Labor, Thanksgiving, Christmas. UTC dates. */
+export function usHolidays(year: number): number[] {
+  const utc = (m: number, d: number) => Date.UTC(year, m, d);
+  const observed = (at: number) => { const w = new Date(at).getUTCDay(); return w === 6 ? at - DAY : w === 0 ? at + DAY : at; };
+  const nth = (m: number, weekday: number, n: number) => { let at = utc(m, 1); while (new Date(at).getUTCDay() !== weekday) at += DAY; return at + (n - 1) * 7 * DAY; };
+  const last = (m: number, weekday: number) => { let at = utc(m + 1, 0); while (new Date(at).getUTCDay() !== weekday) at -= DAY; return at; };
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4;
+  const l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const easter = Date.UTC(year, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1);
+  return [observed(utc(0, 1)), nth(0, 1, 3), nth(1, 1, 3), easter - 2 * DAY, last(4, 1), observed(utc(6, 4)), nth(8, 1, 1), nth(10, 4, 4), observed(utc(11, 25))];
+}
+const previousWeekday = (at: number) => { let x = at - DAY; while ([0, 6].includes(new Date(x).getUTCDay())) x -= DAY; return x; };
+/** True when the day that just closed is two weekdays before a US holiday (the signal day of the tested rule). */
+export function isPreHolidaySignalDay(dayOpenTime: string): boolean {
+  const day = Date.parse(dayOpenTime.slice(0, 10) + "T00:00:00Z");
+  const year = new Date(day).getUTCFullYear();
+  return [year, year + 1].flatMap(usHolidays).some((holiday) => previousWeekday(previousWeekday(holiday)) === day);
+}
+/** Days gold has no daily candle in the tested data: 25 Dec, 1 Jan and Good Friday. */
+export function goldClosed(dayStart: number): boolean {
+  const at = new Date(dayStart); const md = `${at.getUTCMonth() + 1}-${at.getUTCDate()}`;
+  return md === "12-25" || md === "1-1" || usHolidays(at.getUTCFullYear())[3] === dayStart;
+}
+/**
+ * Tested gold rule (round 3, Jan 2027): buy at the close two weekdays before a US market holiday, stop 2 ATR, target 3 ATR, out after 2 trading days.
+ * Past prices after spread: 2003-22 +0.10R (179 signals), 2023-24 +0.16R (17), sealed 2025-26 +0.12R (15); random buys with the same exits +0.01/+0.06/+0.06.
+ * About 9 signals a year. A small edge, not a promise.
+ */
+export const GOLD_PRE_HOLIDAY: GoldDailyRule = {
+  entry: ({ daily }) => (isPreHolidaySignalDay(daily.at(-1)!.openTime) ? "LONG" : null),
+  stop: 2, targets: [1.5, 3, null], days: 2, reason: "TWO_DAYS_BEFORE_US_HOLIDAY",
+  closed: goldClosed,
+};
+export const GOLD_DAILY_RULE: GoldDailyRule = GOLD_PRE_HOLIDAY;
 /** False while the placeholder is plugged in. The owner panel says so next to the switch. */
 export const GOLD_DAILY_READY: boolean = (GOLD_DAILY_RULE as GoldDailyRule) !== GOLD_DAILY_PLACEHOLDER;
 /** A strategy slot that exists but has no tested rule yet, so it can never send a signal. */
@@ -192,7 +228,7 @@ export function evaluateGoldDaily(input: SwingInput, rule: GoldDailyRule = GOLD_
   }
   if (direction !== "LONG" && direction !== "SHORT") return no("gold_daily", "no_gold_setup");
   return build(input, "gold_daily", direction, daily, {
-    stop: rule.stop, targets: rule.targets, closeAfter: (dayEnd) => addTradingDays(dayEnd, rule.days),
+    stop: rule.stop, targets: rule.targets, closeAfter: (dayEnd) => addTradingDays(dayEnd, rule.days, rule.closed),
     invalidation: `Closes by itself after ${rule.days} trading day${rule.days === 1 ? "" : "s"}`, reasons: [rule.reason],
   });
 }
